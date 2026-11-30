@@ -1334,3 +1334,5 @@ def test_llm_named_switches_only_known_text_models():
     assert only_identity_wrong({"score": 79, "defects": [k1], "identity_capped": True}, 80)
     assert not only_identity_wrong({"score": 79, "defects": [k1, {"code": "AI-06", "severity": "critical", "note": "글자"}]}, 80)
     assert not only_identity_wrong({"score": 40, "defects": [k1]}, 80)
+    # 구도(C-1) 주요 결함이 남아 있으면 인물만 고쳐도 소용없어요
+    assert not only_identity_wrong({"score": 58, "defects": [k1, k1, k1, {"code": "C-1", "severity": "major", "note": "각도"}]}, 80)

@@ -745,7 +745,9 @@ def only_identity_wrong(c: dict[str, Any], pass_score: int) -> bool:
     if not ids:
         return False
     others = [d for d in c.get("defects") or [] if d not in ids]
-    if any(d.get("severity") == "critical" for d in others):
+    # 다른 주요·치명 결함(구도, 손, 연속성)이 남아 있으면 인물만 고쳐도 합격하지 못해요. 비교 시험에서 이런 컷을
+    # 고쳐 그렸다가 두 번 모두 돈만 쓰고 떨어졌어요. 그럴 때는 새로 그리는 쪽에 맡겨요.
+    if any(d.get("severity") in ("major", "critical") for d in others):
         return False
     # 인물 결함을 빼면 합격선 근처인지: 인물 결함 하나에 15점씩 깎인 것으로 봐요
     return c.get("score", 0) + 15 * len(ids) >= pass_score or c.get("identity_capped", False)
