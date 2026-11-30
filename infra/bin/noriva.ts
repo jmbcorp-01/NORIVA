@@ -34,7 +34,7 @@ new NorivaStack(app, `Noriva-${stage}`, {
 // 평소 배포(--all)에는 들어가지 않아요.
 if (app.node.tryGetContext("githubDeploy")) {
   new NorivaGithubDeployStack(app, "Noriva-GithubDeploy", {
-    repo: "jmbcorp-01/NORIVA",
+    repoSubjects: ["repo:jmbcorp-01@146903547/NORIVA@1461593529", "repo:jmbcorp-01/NORIVA"],
     existingProvider: app.node.tryGetContext("githubOidc") === "existing",
     env: { account, region: "ap-northeast-2" },
   });

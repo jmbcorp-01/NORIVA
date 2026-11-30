@@ -2,8 +2,11 @@ import { CfnOutput, Duration, Stack, type StackProps, aws_iam as iam } from "aws
 import type { Construct } from "constructs";
 
 type Props = StackProps & {
-  /** GitHub 저장소 (소유자/이름) */
-  repo: string;
+  /**
+   * GitHub이 보내는 저장소 이름표. 저장소가 '바뀌지 않는 ID' 방식(use_immutable_subject)을 쓰면
+   * repo:소유자@숫자ID/이름@숫자ID 형식이에요. 두 형식을 모두 넣어 둬요.
+   */
+  repoSubjects: string[];
   /** 같은 계정에 GitHub 연결(OIDC 제공자)이 이미 있으면 true. 다른 프로젝트가 먼저 만들었을 수 있어요. */
   existingProvider: boolean;
 };
@@ -28,7 +31,7 @@ export class NorivaGithubDeployStack extends Stack {
       assumedBy: new iam.WebIdentityPrincipal(provider.oidcProviderArn, {
         StringEquals: {
           [`${host}:aud`]: "sts.amazonaws.com",
-          [`${host}:sub`]: `repo:${props.repo}:ref:refs/heads/main`,
+          [`${host}:sub`]: props.repoSubjects.map((r) => `${r}:ref:refs/heads/main`),
         },
       }),
     });
