@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .llm import TruncatedError
 from .visual import _arr, _obj, _report
 from .voice import stage_rules as voice_rules
 from .voice import voice_of
@@ -123,9 +124,16 @@ def write_checked(stage: str, ctx: dict[str, Any], writer: Any, system: str, tas
     if failed:
         _report(ctx, f"걸린 규칙 {len(failed)}개 고쳐 쓰는 중")
         lines = "\n".join(f"- {i['code']}: {i['note']}" for i in failed)
-        r2 = writer.write(system, task + REVISE_NOTE.format(draft=draft, failed=lines))
-        costs.append(r2.cost_entry())
-        if r2.text.strip():
+        try:
+            r2 = writer.write(system, task + REVISE_NOTE.format(draft=draft, failed=lines))
+        except TruncatedError as e:
+            # 고쳐 쓰기가 비면 첫 초안을 그대로 써요 (쓴 비용은 장부에 남겨요)
+            r2 = None
+            if e.result is not None:
+                costs.append(e.result.cost_entry())
+        if r2 is not None:
+            costs.append(r2.cost_entry())
+        if r2 is not None and r2.text.strip():
             draft = r2.text
             revised = True
             check, cost = _check(writer, system, draft, stage, ctx)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .llm import TruncatedError
 from .textcheck import write_checked
 from .visual import StageInputError, _arr, _obj, _report
 from .voice import LEVELS, analyze, clamp_level, render_voice, voice_of
@@ -65,9 +66,16 @@ def run_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str) -> 
             if st["chars"] < HARD_MIN
             else "반복 설명과 늘어지는 묘사를 줄여라. 장면은 빼지 마라."
         )
-        r = writer.write(system, task + LENGTH_NOTE.format(draft=body["markdown"], chars=st["chars"], lo=TARGET_MIN, hi=TARGET_MAX, how=how))
-        costs.append(r.cost_entry())
-        if r.text.strip():
+        try:
+            r = writer.write(system, task + LENGTH_NOTE.format(draft=body["markdown"], chars=st["chars"], lo=TARGET_MIN, hi=TARGET_MAX, how=how))
+        except TruncatedError as e:
+            # 분량 맞추기가 비면 앞 원고를 그대로 써요 (쓴 비용은 장부에 남겨요)
+            r = None
+            if e.result is not None:
+                costs.append(e.result.cost_entry())
+        if r is not None:
+            costs.append(r.cost_entry())
+        if r is not None and r.text.strip():
             fixed = stats(r.text)
             # 고친 쪽이 기준에 더 가까울 때만 바꿔요
             if abs(fixed["chars"] - (TARGET_MIN + TARGET_MAX) / 2) < abs(st["chars"] - (TARGET_MIN + TARGET_MAX) / 2):
