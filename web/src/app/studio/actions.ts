@@ -17,7 +17,7 @@ import {
   StudioError,
 } from "@/lib/studio";
 import { ALL_STAGES, IMAGE_MODELS, restGate, type Stage } from "@/lib/pipeline";
-import { publishEpisode, unpublishEpisode } from "@/lib/studio-publish";
+import { publishEasyText, publishEpisode, unpublishEpisode } from "@/lib/studio-publish";
 import { addCredit, deleteCredit, seriesCreditsOf, updateCredit, type CreditInput } from "@/lib/credits-store";
 import { enqueueJob, notifyWorker } from "@/lib/queue";
 import { putPrivate } from "@/lib/private-media";
@@ -30,6 +30,7 @@ import { totpSecret } from "@/lib/studio-2fa";
 import { setScoutAuto } from "@/lib/scout-auto";
 import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
+import { cleanVoice, clampLevel, type VoiceStyle } from "@/lib/voice";
 
 const seriesSale = (format: "webtoon" | "novel") => {
   const d = saleDefaults(format);
@@ -246,6 +247,8 @@ export async function createSeries(formData: FormData) {
       ageRating: z.enum(["all", "12", "15"]).parse(formData.get("ageRating") ?? "15"),
       audience: String(formData.get("audience") ?? ""),
       memo: String(formData.get("memo") ?? ""),
+      // 문체·난이도: 모든 글 단계가 읽어요 (lib/voice.ts)
+      voice: cleanVoice({ style: String(formData.get("style") ?? "") as VoiceStyle, level: Number(formData.get("level") ?? 3) }),
     };
     const [row] = await db
       .insert(schema.series)
@@ -1250,4 +1253,120 @@ export async function removeCredit(formData: FormData) {
   }
   revalidatePath(path);
   redirect(path);
+}
+
+/* ─── 문체·난이도 ─── */
+
+/** 작품 문체 프로필 저장: 문체, 어휘 난이도, 문체 샘플, 웹툰 대사·내레이션·효과음, 작화 톤, 인물 말투 카드, 작품 용어 */
+export async function saveVoice(formData: FormData) {
+  const owner = await requireOwner();
+  const seriesId = String(formData.get("seriesId"));
+  const path = `/studio/series/${seriesId}/voice`;
+  try {
+    const [s] = await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId));
+    if (!s) throw new StudioError("작품을 찾을 수 없어요");
+    const get = (k: string) => String(formData.get(k) ?? "");
+    const part = (p: string) => ({ style: get(`${p}_style`) as VoiceStyle, level: get(`${p}_level`) === "" ? undefined : clampLevel(get(`${p}_level`)) });
+    const map: Record<string, string> = {};
+    for (const [k, v] of formData.entries()) if (k.startsWith("tone_") && k !== "tone_on" && typeof v === "string" && v) map[k.slice(5)] = v;
+    const speech = [];
+    for (let i = 0; i < 20; i++) {
+      if (!formData.has(`sp_name_${i}`)) continue;
+      speech.push({
+        name: get(`sp_name_${i}`),
+        politeness: get(`sp_pol_${i}`) as "formal",
+        dialect: get(`sp_dialect_${i}`),
+        archaic: formData.get(`sp_archaic_${i}`) === "on",
+        tics: get(`sp_tics_${i}`),
+        sample: get(`sp_sample_${i}`),
+      });
+    }
+    // 작품 용어: 한 줄에 '용어: 뜻' (또는 '용어 | 뜻')
+    const glossary = lines(formData.get("glossary")).map((l) => {
+      const m = l.match(/^(.+?)\s*[:|]\s*(.+)$/);
+      return m ? { term: m[1], meaning: m[2] } : { term: "", meaning: "" };
+    });
+    const voice = cleanVoice({
+      style: get("style") as VoiceStyle,
+      level: Number(get("level") || 3),
+      sample: get("sample"),
+      parts: { dialogue: part("d"), narration: part("n"), sfx: { style: get("x_style") as VoiceStyle } },
+      artTone: { on: formData.get("tone_on") === "on", map },
+      speech,
+      glossary,
+    });
+    await db.transaction(async (tx) => {
+      await tx.update(schema.series).set({ brief: { ...s.brief, voice }, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
+      await tx.insert(schema.decisionLedger).values({ seriesId, actor: owner.email, action: "voice", before: s.brief.voice ?? null, after: voice, note: "문체·난이도 설정" });
+    });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(`${path}?saved=1`);
+}
+
+/** ⑥ 집필: 지금 원고를 고른 난이도로 다시 써요 (쓰기 한 번, 플롯은 그대로) */
+export async function rewriteManuscript(formData: FormData) {
+  const owner = await requireOwner();
+  const path = String(formData.get("back"));
+  try {
+    const base = String(formData.get("artifactId"));
+    const level = clampLevel(formData.get("level"));
+    await startStage({
+      seriesId: String(formData.get("seriesId")),
+      episodeId: String(formData.get("episodeId")),
+      stage: "manuscript",
+      actor: owner.email,
+      instruction: String(formData.get("instruction") ?? "").trim() || `${level}단계 난이도로 다시 쓰기`,
+      extra: { rewrite_level: level, base_artifact_id: base },
+    });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(path);
+}
+
+/** ⑥ 집필: 장면마다 문체를 잠깐 바꿔 다시 써요 (예: 전투 장면은 하드보일드로 짧게) */
+export async function writeWithScenes(formData: FormData) {
+  const owner = await requireOwner();
+  const path = String(formData.get("back"));
+  try {
+    const scenes = [];
+    for (let i = 0; i < 6; i++) {
+      const scene = Number(formData.get(`scene_${i}`));
+      const style = String(formData.get(`scene_style_${i}`) ?? "");
+      const level = String(formData.get(`scene_level_${i}`) ?? "");
+      const note = String(formData.get(`scene_note_${i}`) ?? "").trim().slice(0, 200);
+      if (!Number.isInteger(scene) || scene < 1 || scene > 30 || (!style && !level && !note)) continue;
+      scenes.push({ scene, style, ...(level ? { level: clampLevel(level) } : {}), note });
+    }
+    if (!scenes.length) throw new StudioError("바꿀 장면을 하나 이상 적어 주세요 (장면 번호와 문체)");
+    await startStage({
+      seriesId: String(formData.get("seriesId")),
+      episodeId: String(formData.get("episodeId")),
+      stage: "manuscript",
+      actor: owner.email,
+      instruction: String(formData.get("instruction") ?? "").trim(),
+      extra: { voice_scenes: scenes },
+    });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(path);
+}
+
+/** 웹소설: 다시 쓴 쉬운 원고를 독자 '쉬운 글로 보기'로 공개해요 (본 공개본은 그대로) */
+export async function publishEasyVersion(formData: FormData) {
+  const owner = await requireOwner();
+  const path = String(formData.get("back"));
+  try {
+    await publishEasyText(String(formData.get("episodeId")), String(formData.get("artifactId")), owner.email, formData.get("reviewed") === "on");
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(`${path}${path.includes("?") ? "&" : "?"}easy=1`);
 }

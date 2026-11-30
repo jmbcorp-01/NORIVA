@@ -131,6 +131,36 @@ export type SeriesBrief = {
   styleChoice?: number[];
   /** AI 표지 후보 (작업기가 그림 한 장마다 바로 저장해요). 대표가 고르면 series.coverUrl이 돼요 */
   coverAI?: { jobId: string; prompt: string; idea: string; images: string[]; direction?: string; done?: boolean; at: string };
+  /** 문체·난이도 설정. 없으면 예전처럼 작품 톤만 따라요 */
+  voice?: VoiceProfile;
+};
+
+/** 작품 문체 프로필 (문체·난이도 설정). 모든 글 단계가 읽어요. 기준표는 lib/voice-data.json */
+export type VoiceStyle = "plain" | "colloquial" | "classical" | "lyrical" | "hardboiled" | "humor";
+export type VoicePart = { style?: VoiceStyle | ""; level?: number };
+/** 인물 말투 카드: 대사가 회차마다 같은 말투로 이어지게 해요 */
+export type SpeechCard = {
+  name: string;
+  politeness: "formal" | "casual" | "mixed" | "";
+  dialect: string;
+  archaic: boolean;
+  tics: string;
+  sample: string;
+};
+export type VoiceProfile = {
+  /** 비우면 작품 톤을 따라요 */
+  style: VoiceStyle | "";
+  /** 어휘 난이도 1~5단계 */
+  level: number;
+  /** 대표가 직접 쓴 문체 샘플 문단. 에이전트가 이 문체를 따라 써요 */
+  sample?: string;
+  /** 웹툰: 대사·내레이션·효과음 따로 (비우면 작품 기본값) */
+  parts?: { dialogue?: VoicePart; narration?: VoicePart; sfx?: VoicePart };
+  /** 웹툰: 장면 분위기별 작화 톤 프리셋. on일 때만 컷 지시에 들어가요 */
+  artTone?: { on: boolean; map?: Record<string, string> };
+  speech?: SpeechCard[];
+  /** 작품 용어 풀이. 독자가 길게 누르면 뜻이 보여요 */
+  glossary?: { term: string; meaning: string }[];
 };
 
 export type StyleWork = {

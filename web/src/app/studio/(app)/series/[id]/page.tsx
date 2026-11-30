@@ -11,6 +11,7 @@ import { FORMAT_LABEL, isApproved, seriesStagesFor, type SeriesFormat, type Stag
 import { seriesCreditsOf } from "@/lib/credits-store";
 import { creditBlockers, headlineCredits } from "@/lib/credits";
 import { AGE_RATING, SERIES_STATUS, SOURCE_CATEGORY } from "@/lib/labels";
+import { voiceOf, voiceSummary } from "@/lib/voice";
 import { createEpisode, fillSeriesMeta, pickCoverAI, saveSeriesPublic, startCoverAI, uploadCover } from "../../../actions";
 
 const DAYS = [
@@ -85,6 +86,7 @@ export default async function SeriesPage({
     .limit(1);
   const coverBusy = coverJob && (coverJob.status === "queued" || coverJob.status === "running");
   const coverAI = s.brief.coverAI;
+  const voice = voiceOf(s.brief);
   const toL = (st: Stage) => (latest[st] ? { id: latest[st]!.id, stage: st, status: latest[st]!.status } : undefined);
   const readyForEpisodes = isApproved(toL("story")) && isApproved(toL("characters"));
   const back = `/studio/series/${id}`;
@@ -119,6 +121,9 @@ export default async function SeriesPage({
         </Link>
         <Link href={`${`/studio/series/${id}`}/history`} className="text-indigo underline-offset-4 hover:underline">
           제작 이력
+        </Link>
+        <Link href={`/studio/series/${id}/voice`} className="text-indigo underline-offset-4 hover:underline">
+          문체·난이도{voice ? ` (${voiceSummary(voice)})` : " 정하기"}
         </Link>
       </div>
       <div className="mb-8 flex flex-wrap items-center gap-2 text-[13px] text-ink-soft">

@@ -1,0 +1,285 @@
+"""작품 문체 프로필과 어휘 난이도 (문체·난이도 설정).
+
+대표가 작품마다 정한 문체(담백체, 구어체 …)와 어휘 난이도(1~5단계)를 글 단계 과제에 넣고,
+글 점검(textcheck)에 난이도 규칙을 더하고, 결과 글의 난이도를 어림해 대표에게 보여 줘요.
+기준표와 어휘 사전은 voice_data.json에 있고 웹(web/src/lib/voice-data.json)과 같은 파일이에요.
+난이도 어림은 글자 수와 사전만 보는 계산이라 돈이 들지 않아요 (CLAUDE.md 1-5: 그리기 전에 글로 검사).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+DATA: dict[str, Any] = json.loads((Path(__file__).parent / "voice_data.json").read_text(encoding="utf-8"))
+STYLES: dict[str, dict[str, str]] = DATA["styles"]
+LEVELS: dict[int, dict[str, Any]] = {int(k): v for k, v in DATA["levels"].items()}
+MOODS: dict[str, str] = DATA["moods"]
+TONES: dict[str, dict[str, str]] = DATA["tones"]
+MOOD_TONE: dict[str, str] = DATA["moodTone"]
+LEXICON: list[dict[str, Any]] = DATA["lexicon"]
+POLITENESS = {"formal": "존댓말", "casual": "반말", "mixed": "상대에 따라 존댓말·반말"}
+
+_NOISE = re.compile(r"^\s*(#.*|\*\s*\*\s*\*|-{3,}|={3,})\s*$")
+_SENT = re.compile(r"(?<=[.!?…])[\"'”’」』)]*\s+")
+_HANJA = re.compile(r"[一-鿿]")
+
+
+def match_key(word: str) -> str:
+    """'괴이하다'처럼 활용하는 말은 줄기('괴이')로 찾아요 (괴이한, 괴이했다)."""
+    if word.endswith("스럽다"):
+        return word[:-2]
+    if word.endswith("하다") and len(word) > 3:
+        return word[:-2]
+    return word
+
+
+def clamp_level(v: Any, default: int = 3) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return min(5, max(1, n))
+
+
+def voice_of(series: dict[str, Any] | None) -> dict[str, Any] | None:
+    """작품의 문체 프로필. 설정하지 않은 작품은 None이라 예전과 똑같이 만들어요."""
+    v = ((series or {}).get("brief") or {}).get("voice")
+    if not isinstance(v, dict):
+        return None
+    out = dict(v)
+    out["level"] = clamp_level(v.get("level"))
+    out["style"] = v.get("style") if v.get("style") in STYLES else ""
+    return out
+
+
+def part_of(voice: dict[str, Any], part: str) -> dict[str, Any]:
+    """웹툰 대사·내레이션·효과음 각각의 문체와 난이도 (비우면 작품 기본값)"""
+    p = ((voice.get("parts") or {}).get(part) or {}) if isinstance(voice.get("parts"), dict) else {}
+    style = p.get("style") if p.get("style") in STYLES else voice.get("style", "")
+    return {"style": style, "level": clamp_level(p.get("level"), voice["level"])}
+
+
+def bubble_cap(voice: dict[str, Any], part: str = "dialogue") -> int:
+    lv = part_of(voice, part)["level"]
+    return int(LEVELS[lv]["narration" if part == "narration" else "bubble"])
+
+
+def _style_line(style: str) -> str:
+    if not style:
+        return "작품 톤을 따른다"
+    s = STYLES[style]
+    return f"{s['label']}: {s['desc']}"
+
+
+def _level_lines(lv: int) -> list[str]:
+    L = LEVELS[lv]
+    return [
+        f"- 어휘 난이도: {L['label']} ({L['reader']})",
+        f"  - 문장 길이: 평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자를 넘기지 않는다",
+        f"  - 한자어: {L['hanja']}",
+        f"  - 전문용어·고어: {L['jargon']}",
+    ]
+
+
+def hard_words_for(lv: int, limit: int = 40) -> list[dict[str, Any]]:
+    return [w for w in LEXICON if w["level"] > lv][:limit]
+
+
+def render_voice(voice: dict[str, Any] | None, fmt: str, stage: str, payload: dict[str, Any] | None = None) -> str:
+    """글 단계 과제에 붙는 '문체·난이도' 절. 프로필이 없으면 빈 문자열."""
+    if not voice:
+        return ""
+    lv = voice["level"]
+    out = ["", "## 문체·난이도 (작품 문체 프로필, 모든 회차에 적용)", f"- 문체: {_style_line(voice.get('style', ''))}"]
+    out += _level_lines(lv)
+    if fmt == "webtoon":
+        d, n, x = part_of(voice, "dialogue"), part_of(voice, "narration"), part_of(voice, "sfx")
+        out += [
+            f"- 대사: {_style_line(d['style'])} / {LEVELS[d['level']]['label']} / 말풍선 하나에 {bubble_cap(voice, 'dialogue')}자 이내",
+            f"- 내레이션: {_style_line(n['style'])} / {LEVELS[n['level']]['label']} / 한 칸에 {bubble_cap(voice, 'narration')}자 이내",
+            f"- 효과음: {_style_line(x['style'])}. 짧은 의성어·의태어로 쓴다",
+            "- 위 글자 수가 지침의 말풍선 글자 수보다 우선한다. 넘치면 말풍선을 둘로 나누거나 더 짧게 쓴다.",
+        ]
+    hard = hard_words_for(lv, 30)
+    if hard:
+        out.append("- 이 단계에서 피하거나 쉬운 말로 바꿀 말 (꼭 써야 하면 앞뒤 문장에서 뜻이 드러나게 쓴다): " + ", ".join(f"{w['word']}→{w['easy']}" for w in hard))
+    sample = (voice.get("sample") or "").strip()
+    if sample:
+        out += [
+            "",
+            "### 대표의 문체 샘플 (이 문체를 따라 쓴다)",
+            "아래 글의 문장 길이, 어미, 리듬, 어휘 고르기, 묘사와 대사의 비율을 따라라. 내용과 표현을 그대로 베끼지는 마라.",
+            "```",
+            sample[:2000],
+            "```",
+        ]
+    cards = [c for c in voice.get("speech") or [] if isinstance(c, dict) and (c.get("name") or "").strip()]
+    if cards:
+        out += ["", "### 인물 말투 카드 (대사는 반드시 이 말투로)"]
+        for c in cards[:12]:
+            bits = [POLITENESS.get(c.get("politeness") or "", "")]
+            if c.get("dialect"):
+                bits.append(f"사투리: {c['dialect']}")
+            if c.get("archaic"):
+                bits.append("옛말투(사극 어미)")
+            if c.get("tics"):
+                bits.append(f"말버릇: {c['tics']}")
+            line = f"- {c['name']}: " + ", ".join(b for b in bits if b)
+            if c.get("sample"):
+                line += f" (예: {c['sample']})"
+            out.append(line)
+    gl = [g for g in voice.get("glossary") or [] if isinstance(g, dict) and g.get("term")]
+    if gl:
+        out += ["", "### 작품 용어 (독자에게는 눌러서 뜻이 보여요. 뜻이 바뀌게 쓰지 마라)"]
+        out += [f"- {g['term']}: {g.get('meaning', '')}" for g in gl[:30]]
+    scenes = [s for s in (payload or {}).get("voice_scenes") or [] if isinstance(s, dict) and s.get("scene")]
+    if scenes and stage in ("manuscript", "plot", "storyboard"):
+        out += ["", "### 이번 회차 장면별 문체 (이 장면만 작품 문체 대신 이것을 따른다)"]
+        for s in scenes[:10]:
+            style = s.get("style") if s.get("style") in STYLES else ""
+            lvl = f", {LEVELS[clamp_level(s['level'])]['label']}" if s.get("level") else ""
+            note = f". {s['note']}" if s.get("note") else ""
+            out.append(f"- {int(s['scene'])}번째 장면: {_style_line(style)}{lvl}{note}")
+    return "\n".join(out)
+
+
+# 글 점검(textcheck)에 더하는 난이도·말투 규칙. 지침에 없어도 늘 주요(major)로 봐요.
+def stage_rules(voice: dict[str, Any] | None, stage: str, fmt: str) -> list[tuple[str, str]]:
+    if not voice or stage not in ("plot", "storyboard", "manuscript"):
+        return []
+    lv = voice["level"]
+    L = LEVELS[lv]
+    rules: list[tuple[str, str]] = []
+    if fmt == "webtoon":
+        rules.append(
+            (
+                "VC-1",
+                f"대사는 말풍선 하나에 {bubble_cap(voice, 'dialogue')}자, 내레이션은 한 칸에 {bubble_cap(voice, 'narration')}자를 넘지 않고, "
+                f"'문체·난이도' 절의 대사·내레이션 문체와 난이도를 지킨다. 넘친 대사를 note에 적는다.",
+            )
+        )
+    else:
+        rules.append(
+            (
+                "VC-1",
+                f"문장이 {L['label']} 기준(평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자 이하)에 맞고, "
+                f"'문체·난이도' 절에서 피하라고 한 말이 뜻풀이 없이 쓰이지 않았다. 어긴 문장을 note에 적는다.",
+            )
+        )
+    if voice.get("style") or (voice.get("sample") or "").strip():
+        rules.append(("VC-2", "'문체·난이도' 절의 문체(와 대표의 문체 샘플)를 처음부터 끝까지 지킨다."))
+    if any((c or {}).get("name") for c in voice.get("speech") or []):
+        rules.append(("VC-3", "모든 인물 대사가 인물 말투 카드(존댓말·반말, 사투리, 옛말투, 말버릇)를 지킨다. 어긴 대사를 note에 적는다."))
+    return rules
+
+
+# ── 난이도 어림 (웹 lib/voice.ts의 analyzeText와 같은 계산) ─────────────────
+
+
+def _r(x: float) -> float:
+    return math.floor(x * 10 + 0.5) / 10
+
+
+def _round(x: float) -> int:
+    return int(math.floor(x + 0.5))
+
+
+def sentences(text: str) -> list[str]:
+    out: list[str] = []
+    for ln in (text or "").splitlines():
+        if not ln.strip() or _NOISE.match(ln):
+            continue
+        for s in _SENT.split(ln.strip()):
+            s = s.strip().strip("\"'“”‘’「」『』").strip()
+            if s:
+                out.append(s)
+    return out
+
+
+def length_score(avg: float) -> float:
+    t = [LEVELS[i]["avgSentence"] for i in range(1, 6)]
+    if avg <= t[0]:
+        return 1.0
+    for i in range(1, 5):
+        if avg <= t[i]:
+            return i + (avg - t[i - 1]) / (t[i] - t[i - 1])
+    return 5.0
+
+
+def find_words(text: str) -> list[dict[str, Any]]:
+    """사전에 있는 말이 글에 몇 번 나오는지 (긴 말부터 찾아 '박수무당' 안의 '무당'을 두 번 세지 않아요)"""
+    rest = text or ""
+    hits = []
+    for w in sorted(LEXICON, key=lambda w: -len(match_key(w["word"]))):
+        key = match_key(w["word"])
+        n = rest.count(key)
+        if n:
+            hits.append({**w, "count": n})
+            rest = rest.replace(key, " " * len(key))
+    return hits
+
+
+def analyze(text: str, target: int = 3) -> dict[str, Any]:
+    """글의 난이도 어림. score는 1.0~5.0, status는 목표보다 쉬움(easy)·맞음(ok)·어려움(hard)."""
+    target = clamp_level(target)
+    sents = sentences(text)
+    chars = sum(len(s) for s in sents)
+    avg = chars / len(sents) if sents else 0.0
+    max_len = LEVELS[target]["maxSentence"]
+    long = [s for s in sents if len(s) > max_len]
+    words = find_words("\n".join(sents))
+    per_k = 1000 / chars if chars else 0.0
+    # 2단계까지의 말은 누구나 아는 말로 보고, 3단계부터 어려울수록 무겁게 세요 (1천 자당)
+    density = sum(max(0, w["level"] - 2) * w["count"] for w in words) * per_k
+    word_score = min(5.0, 1 + density / 3)
+    hanja = len(_HANJA.findall(text or ""))
+    bump = 0.5 if hanja * per_k > 2 else 0.0
+    score = max(1.0, min(5.0, 0.5 * length_score(avg) + 0.5 * word_score + bump))
+    status = "hard" if score > target + 0.75 else "easy" if score < target - 0.75 else "ok"
+    hard = sorted((w for w in words if w["level"] > target and w["easy"] != w["word"]), key=lambda w: (-w["level"], -w["count"]))
+    return {
+        "target": target,
+        "score": _r(score),
+        "level": _round(score),
+        "status": status,
+        "sentences": len(sents),
+        "avg_sentence": _r(avg),
+        "long_sentences": len(long),
+        "long_examples": [s[:80] for s in long[:3]],
+        "hanja_chars": hanja,
+        "hard_words": [{"word": w["word"], "easy": w["easy"], "level": w["level"], "count": w["count"]} for w in hard[:20]],
+    }
+
+
+def bubble_checks(panels: list[dict[str, Any]], voice: dict[str, Any] | None) -> dict[str, Any] | None:
+    """말풍선 결과에서 글자 수 상한을 넘은 말풍선 (대사·내레이션 따로). 고치지 않고 대표에게 보여요."""
+    if not voice:
+        return None
+    caps = {"dialogue": bubble_cap(voice, "dialogue"), "narration": bubble_cap(voice, "narration")}
+    over = []
+    for p in panels:
+        for b in p.get("bubbles") or []:
+            part = "narration" if b.get("shape") == "narration" or b.get("speaker") == "narration" else "dialogue"
+            ko = ((b.get("text") or {}).get("ko") or "").strip()
+            if len(ko) > caps[part]:
+                over.append({"panel": p.get("index"), "part": part, "text": ko, "chars": len(ko), "cap": caps[part]})
+    all_ko = "\n".join(((b.get("text") or {}).get("ko") or "") for p in panels for b in p.get("bubbles") or [])
+    return {"caps": caps, "over": over, "analysis": analyze(all_ko, part_of(voice, "dialogue")["level"])}
+
+
+def tone_prompt(voice: dict[str, Any] | None, mood: Any) -> str:
+    """작화 톤 프리셋: 장면 분위기(mood)에 맞는 색·빛 지시 (영어). 작품에서 켠 경우에만 써요."""
+    if not voice or not isinstance(mood, str) or mood not in MOODS:
+        return ""
+    art = voice.get("artTone") or {}
+    if not isinstance(art, dict) or not art.get("on"):
+        return ""
+    key = (art.get("map") or {}).get(mood) or MOOD_TONE.get(mood)
+    if key == "none":
+        return ""
+    t = TONES.get(key or "")
+    return t["prompt"] if t else ""
