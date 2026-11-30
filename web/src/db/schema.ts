@@ -552,6 +552,8 @@ export const readerIdentities = pgTable(
     provider: text("provider").notNull(), // kakao | naver | google | apple | dev
     providerUserId: text("provider_user_id").notNull(),
     email: text("email"),
+    // 탈퇴 때 로그인 연결을 끊는 토큰 (Apple refresh token). lib/secret-box.ts로 암호화해서 둬요
+    revokeToken: text("revoke_token"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("reader_identities_provider_user").on(t.provider, t.providerUserId)],

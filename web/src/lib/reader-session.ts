@@ -35,7 +35,7 @@ export async function verifyReader(token: string | undefined): Promise<{ readerI
 export const PENDING_COOKIE = "noriva_signup";
 export const PENDING_MAX_AGE = 60 * 30; // 30분
 
-export type PendingSignup = { provider: string; id: string; email: string | null; name: string | null; locale?: string };
+export type PendingSignup = { provider: string; id: string; email: string | null; name: string | null; locale?: string; revokeToken?: string | null };
 
 export async function signPending(p: PendingSignup): Promise<string> {
   return new SignJWT({ p })

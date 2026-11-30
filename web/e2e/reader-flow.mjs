@@ -97,6 +97,19 @@ async function main() {
     check(marks.length === 1, "마지막 화 끝에서 관심 작품 담기");
     await page.goto(`${BASE}/library?tab=saved`);
     check(await page.getByText("시험 작품 E2E").first().isVisible(), "서재 관심 목록에 보임");
+
+    // 탈퇴: 회원은 지워지고, 결제 기록은 탈퇴 시점 회원 번호와 함께 남아요
+    const [prod] = await q(`select id from coin_products limit 1`);
+    const [pay] = await q(`insert into payments (reader_id, kind, product_id, amount_krw, store, store_transaction_id, status) values ($1, 'coin', $2, 1000, 'test', $3, 'paid') returning id`, [reader.reader_id, prod.id, `e2e-del-${slug}`]);
+    await page.goto(`${BASE}/me/account`);
+    await page.getByText("회원 탈퇴").first().click();
+    await page.locator("#confirm").fill("탈퇴");
+    await Promise.all([page.waitForURL(`${BASE}/`), page.locator("form").filter({ has: page.locator("#confirm") }).getByRole("button").click()]);
+    const gone = await q(`select 1 from readers where id = $1`, [reader.reader_id]);
+    check(gone.length === 0, "탈퇴하면 회원이 지워짐");
+    const [kept] = await q(`select reader_id, raw from payments where id = $1`, [pay.id]);
+    check(kept.reader_id === null && kept.raw.deletedMember?.readerId === reader.reader_id, "결제 기록은 탈퇴 시점 회원 번호와 함께 남음");
+    await q(`delete from payments where id = $1`, [pay.id]);
   } finally {
     await browser.close();
     if (!process.env.KEEP) await q(`delete from series where slug = $1`, [slug]);

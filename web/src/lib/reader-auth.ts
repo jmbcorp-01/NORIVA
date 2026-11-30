@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { and, eq, sql } from "drizzle-orm";
 import { Apple, decodeIdToken, generateCodeVerifier, generateState, Google, Kakao, Naver, type OAuth2Tokens } from "arctic";
 import { db, schema } from "@/db";
+import { revokeApple } from "./apple-revoke";
+import { seal, unseal } from "./secret-box";
 import { consentRows, needsConsent, TERMS_VERSION, type ConsentChoice } from "./consent";
 import { PENDING_COOKIE, PENDING_MAX_AGE, READER_COOKIE, READER_MAX_AGE, signPending, signReader, verifyPending, verifyReader } from "./reader-session";
 
@@ -11,7 +13,8 @@ const { readers, readerIdentities, readerConsents, notificationPrefs } = schema;
 export const PROVIDERS = ["kakao", "naver", "google", "apple"] as const;
 export type Provider = (typeof PROVIDERS)[number] | "dev";
 
-export type Profile = { id: string; email: string | null; name: string | null };
+/** revokeToken: 탈퇴 때 연결을 끊는 토큰 (Apple만, 이미 암호화된 값) */
+export type Profile = { id: string; email: string | null; name: string | null; revokeToken?: string | null };
 
 function appUrl(): string {
   return (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -110,6 +113,7 @@ export async function completeLogin(p: Exclude<Provider, "dev">, params: URLSear
   } else if (p === "apple") {
     const tokens = await (client(p) as Apple).validateAuthorizationCode(code);
     profile = fromIdToken(tokens);
+    if (tokens.hasRefreshToken()) profile.revokeToken = seal(tokens.refreshToken());
     // 애플은 첫 로그인 때만 이름을 form의 user 필드로 줘요
     const user = params.get("user");
     if (user && !profile.name) {
@@ -164,7 +168,7 @@ export async function signIn(provider: Provider, profile: Profile, locale?: stri
     .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
   if (found && found.restrictedUntil && found.restrictedUntil > new Date()) throw new RestrictedError(found.restrictedUntil);
   if (!found) {
-    (await cookies()).set(PENDING_COOKIE, await signPending({ provider, id: profile.id, email: profile.email, name: profile.name, locale }), {
+    (await cookies()).set(PENDING_COOKIE, await signPending({ provider, id: profile.id, email: profile.email, name: profile.name, locale, revokeToken: profile.revokeToken ?? null }), {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
@@ -174,6 +178,11 @@ export async function signIn(provider: Provider, profile: Profile, locale?: stri
     return "pending";
   }
   await db.update(readers).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(readers.id, found.readerId));
+  if (profile.revokeToken)
+    await db
+      .update(readerIdentities)
+      .set({ revokeToken: profile.revokeToken })
+      .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
   await setReaderCookie(found.readerId);
   return needsConsent(found) ? "needs_consent" : "signed_in";
 }
@@ -238,7 +247,7 @@ export async function completeSignup(choice: ConsentChoice): Promise<boolean> {
     if (found) return found.readerId;
     const nickname = (p.name ?? "").trim().slice(0, 20) || `독자${Math.floor(1000 + Math.random() * 9000)}`;
     const [r] = await tx.insert(readers).values({ nickname, email: p.email, locale: p.locale ?? "ko", lastLoginAt: now }).returning({ id: readers.id });
-    await tx.insert(readerIdentities).values({ readerId: r.id, provider: p.provider, providerUserId: p.id, email: p.email });
+    await tx.insert(readerIdentities).values({ readerId: r.id, provider: p.provider, providerUserId: p.id, email: p.email, revokeToken: p.revokeToken ?? null });
     await recordConsent(tx, r.id, choice, now);
     return r.id;
   });
@@ -298,9 +307,27 @@ export async function linkedProviders(readerId: string): Promise<string[]> {
   return rows.map((r) => r.p);
 }
 
-/** 탈퇴: 회원과 연결 계정, 서재, 읽은 기록을 지워요 (앱스토어 계정 삭제 요건). */
+/**
+ * 탈퇴: 회원과 연결 계정, 서재, 읽은 기록을 지워요 (앱스토어 계정 삭제 요건).
+ * - 결제 기록은 법정 보관 기간(5년) 동안 남기고, 분쟁 때 누구 결제였는지 알 수 있게 탈퇴 시점의 회원 번호·이메일만 함께 적어 둬요
+ * - Apple로 로그인한 계정은 Apple 쪽 연결도 끊어요 (실패해도 탈퇴는 진행하고 기록만 남겨요)
+ */
 export async function deleteReader(readerId: string) {
-  await db.delete(readers).where(eq(readers.id, readerId));
+  const [r] = await db.select({ email: readers.email }).from(readers).where(eq(readers.id, readerId));
+  const ids = await db.select({ provider: readerIdentities.provider, token: readerIdentities.revokeToken }).from(readerIdentities).where(eq(readerIdentities.readerId, readerId));
+  for (const i of ids) {
+    if (i.provider !== "apple" || !i.token) continue;
+    const token = unseal(i.token);
+    const ok = token ? await revokeApple(token).catch(() => false) : false;
+    if (!ok) console.error("apple revoke failed on account deletion", readerId);
+  }
+  await db.transaction(async (tx) => {
+    await tx
+      .update(schema.payments)
+      .set({ raw: sql`${schema.payments.raw} || ${JSON.stringify({ deletedMember: { readerId, email: r?.email ?? null, deletedAt: new Date().toISOString() } })}::jsonb` })
+      .where(eq(schema.payments.readerId, readerId));
+    await tx.delete(readers).where(eq(readers.id, readerId));
+  });
   (await cookies()).delete(READER_COOKIE);
 }
 
