@@ -57,6 +57,8 @@ export default async function BrowseLayout({ children }: { children: React.React
             {t.privacy}
           </Link>
           <Link href="/legal/refund">{t.refund}</Link>
+          <Link href="/legal/youth">{t.youth}</Link>
+          <Link href="/legal/operations">{t.operations}</Link>
           <Link href="/legal/copyright">{t.copyright}</Link>
           <Link href="/legal/business">{t.business}</Link>
           <Link href="/support">{t.support}</Link>

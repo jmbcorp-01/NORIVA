@@ -54,6 +54,8 @@ export default async function Support() {
         <Link href="/legal/refund">{t.refund}</Link>
         <Link href="/legal/terms">{t.terms}</Link>
         <Link href="/legal/privacy">{t.privacy}</Link>
+        <Link href="/legal/youth">{t.youth}</Link>
+        <Link href="/legal/operations">{t.operations}</Link>
         <Link href="/legal/copyright">{t.copyright}</Link>
       </p>
     </div>
