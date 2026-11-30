@@ -86,6 +86,13 @@ export async function beginLogin(p: Exclude<Provider, "dev">, next: string | nul
 
 export class LoginError extends Error {}
 
+/** 운영정책에 따라 이용이 제한된 계정 */
+export class RestrictedError extends LoginError {
+  constructor(public until: Date) {
+    super("이용이 제한된 계정이에요");
+  }
+}
+
 /** 로그인 마무리: 상태 확인 → 코드 교환 → 프로필 → 회원 연결 → 로그인 쿠키. 돌아갈 주소를 돌려줘요. */
 export async function completeLogin(p: Exclude<Provider, "dev">, params: URLSearchParams): Promise<string> {
   const jar = await cookies();
@@ -151,10 +158,11 @@ export type SignInResult = "signed_in" | "needs_consent" | "pending";
  */
 export async function signIn(provider: Provider, profile: Profile, locale?: string): Promise<SignInResult> {
   const [found] = await db
-    .select({ readerId: readerIdentities.readerId, termsVersion: readers.termsVersion, termsAgreedAt: readers.termsAgreedAt })
+    .select({ readerId: readerIdentities.readerId, termsVersion: readers.termsVersion, termsAgreedAt: readers.termsAgreedAt, restrictedUntil: readers.restrictedUntil })
     .from(readerIdentities)
     .innerJoin(readers, eq(readers.id, readerIdentities.readerId))
     .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
+  if (found && found.restrictedUntil && found.restrictedUntil > new Date()) throw new RestrictedError(found.restrictedUntil);
   if (!found) {
     (await cookies()).set(PENDING_COOKIE, await signPending({ provider, id: profile.id, email: profile.email, name: profile.name, locale }), {
       httpOnly: true,
@@ -266,6 +274,7 @@ export async function signedInReader(): Promise<Reader | null> {
   if (!t) return null;
   const [r] = await db.select().from(readers).where(eq(readers.id, t.readerId));
   if (!r || r.sessionVersion !== t.version) return null;
+  if (r.restrictedUntil && r.restrictedUntil > new Date()) return null;
   return r;
 }
 

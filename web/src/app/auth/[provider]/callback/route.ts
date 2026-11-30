@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { completeLogin, enabledProviders, LoginError, PROVIDERS } from "@/lib/reader-auth";
+import { completeLogin, enabledProviders, LoginError, PROVIDERS, RestrictedError } from "@/lib/reader-auth";
 
 async function handle(req: NextRequest, provider: string, params: URLSearchParams) {
   const p = PROVIDERS.find((x) => x === provider);
@@ -10,7 +10,7 @@ async function handle(req: NextRequest, provider: string, params: URLSearchParam
     return go(await completeLogin(p, params));
   } catch (e) {
     if (!(e instanceof LoginError)) console.error("reader login failed", provider, e);
-    return go(`/login?error=${e instanceof LoginError ? "expired" : "failed"}`);
+    return go(`/login?error=${e instanceof RestrictedError ? "restricted" : e instanceof LoginError ? "expired" : "failed"}`);
   }
 }
 

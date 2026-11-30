@@ -535,6 +535,9 @@ export const readers = pgTable("readers", {
   termsAgreedAt: timestamp("terms_agreed_at", { withTimezone: true }),
   marketingAgreedAt: timestamp("marketing_agreed_at", { withTimezone: true }),
   nightPushAgreedAt: timestamp("night_push_agreed_at", { withTimezone: true }),
+  // 이용 제한 (운영정책 3항). 이 시각까지 로그인할 수 없어요. 영구 제한은 아주 먼 날짜로 둬요.
+  restrictedUntil: timestamp("restricted_until", { withTimezone: true }),
+  restrictReason: text("restrict_reason"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   ...ts(),
 });
@@ -789,6 +792,20 @@ export const readerConsents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("reader_consents_reader_idx").on(t.readerId, t.createdAt)],
+);
+
+/** 관리자 작업·회원 정보 열람 기록 (개인정보 안전성 확보조치: 개인정보 처리 기록을 1년 이상 보관) */
+export const adminAudit = pgTable(
+  "admin_audit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(), // view_member | search_members | refund | grant_coins | restrict | lift_restriction | reconcile | notice
+    target: text("target").notNull().default(""),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_audit_at").on(t.createdAt)],
 );
 
 /** 스튜디오 설정 값 (대표 2단계 인증 비밀 키 등) */

@@ -151,10 +151,25 @@ export async function refundWebPayment(paymentId: string, opts: { ourFault?: boo
   const q = await quoteWebRefund(paymentId, opts.ourFault);
   if (!q.ok || !q.payment) throw new PayError("refund", q.ok ? "결제를 찾을 수 없어요" : q.reason === "below_fee" ? "남은 금액이 수수료보다 적어서 환불할 수 없어요" : "환불할 코인이 남아 있지 않아요");
   const pay = q.payment;
+  if (pay.store === "test") {
+    // 시험 결제는 돈이 오가지 않아서 코인만 회수해요
+    await takeBackCoins(pay.id, q, { test: true, reason: opts.reason });
+    return q;
+  }
   if (pay.store !== "web") throw new PayError("refund", "앱스토어 결제는 각 스토어에서 환불해요");
   const res = await cancelPayment(pay.storeTransactionId, opts.reason, `refund:${pay.id}`, q.full ? undefined : q.amountKrw);
-  await takeBackCoins(pay.id, q, slimPayment(res));
+  await takeBackCoins(pay.id, q, { ...slimPayment(res), reason: opts.reason });
   return q;
+}
+
+/** 승인 중에 멈춘 웹 주문 (서버가 꺼졌거나 토스 응답이 끊긴 경우). 관리자 화면에서 '다시 확인'으로 정리해요. */
+export async function stuckWebOrders() {
+  return db
+    .select()
+    .from(webOrders)
+    .where(and(eq(webOrders.status, "confirming"), sql`${webOrders.updatedAt} < now() - interval '5 minutes'`))
+    .orderBy(desc(webOrders.updatedAt))
+    .limit(50);
 }
 
 /** 내 결제 내역 (충전) */
