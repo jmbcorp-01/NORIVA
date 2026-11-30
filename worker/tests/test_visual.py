@@ -1336,3 +1336,15 @@ def test_llm_named_switches_only_known_text_models():
     assert not only_identity_wrong({"score": 40, "defects": [k1]}, 80)
     # 구도(C-1) 주요 결함이 남아 있으면 인물만 고쳐도 소용없어요
     assert not only_identity_wrong({"score": 58, "defects": [k1, k1, k1, {"code": "C-1", "severity": "major", "note": "각도"}]}, 80)
+
+
+def test_camera_text_drops_frame_tilts_the_model_cannot_draw():
+    """'화면 N도 기울임'은 그림 모델이 컷을 돌려 흰 여백을 만들어요. 그림 지시와 검사에서 빼요."""
+    from noriva_worker.visual import _panel_prompt, camera_text
+
+    assert camera_text("low angle from chest height looking up, frame tilted 15 degrees clockwise, slight wide-angle") == \
+        "low angle from chest height looking up, slight wide-angle"
+    assert camera_text("high angle from the ceiling corner, 10° tilt") == "high angle from the ceiling corner"
+    assert camera_text("over-the-shoulder from behind Hana") == "over-the-shoulder from behind Hana"
+    p = _panel_prompt("ink", {"shot": "close-up", "camera": "low angle, frame tilted 20 degrees", "description": "Hana"}, [], [], "")
+    assert "tilted" not in p and "Camera: low angle." in p and "panel edges are perfectly straight" in p

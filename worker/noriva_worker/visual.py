@@ -185,8 +185,12 @@ PLAN_TASK = """# 과제: ⑦ 작화 준비 — 승인된 콘티를 컷 목록으
 - panels: 콘티의 컷 순서를 지킨다. index는 1부터. 최대 {max_panels}컷.
 - description: 영어로, 대본 없이도 그릴 수 있게 구체적으로(장소, 시대 고증, 조명, 구도, 자세, 표정). 글자나 말풍선은 쓰지 않는다.
   ③+ 고증 자료가 있으면 옷, 머리, 무기, 건물, 동물·요괴는 그 자료 항목의 영어 생김새 문구를 그대로 쓴다. 금지 단어 목록은 쓰지 않는다.
-- camera: 콘티의 카메라 각도를 영어로 그대로 옮기고 구체적으로(예: low angle from knee height looking up, wide-angle lens, frame tilted 15 degrees / high angle from above the roof / over-the-shoulder from behind Suro).
-  웹툰은 입체적인 화면이 기본이다. 콘티가 정면 눈높이를 분명히 지시한 컷만 eye level로 쓰고, 나머지는 각도·렌즈·기울기로 깊이를 만든다.
+- camera: 콘티의 카메라 각도를 그림 모델이 실제로 그릴 수 있는 영어 한 줄로 옮긴다. 한 컷에 카메라 생각은 하나만
+  (예: low angle from knee height looking up / high angle from above the roof / over-the-shoulder from behind Suro / bird's-eye view straight down).
+  · 화면 기울이기(frame tilted N degrees, Dutch angle)는 쓰지 않는다. 그림 모델이 컷 자체를 비스듬히 돌려 흰 여백이 생긴다.
+    긴장감은 로우 앵글, 가까운 전경, 강한 명암으로 만든다.
+  · 도(degree) 숫자, 렌즈 mm, '턱 아래에서'처럼 몸 일부에 붙인 극단적 위치는 쓰지 않는다. 그림 모델은 정확히 따르지 못하고 검사만 떨어진다.
+  웹툰은 입체적인 화면이 기본이다. 콘티가 정면 눈높이를 분명히 지시한 컷만 eye level로 쓰고, 나머지는 각도와 전경·중경·배경으로 깊이를 만든다.
 - depth: 앞·중간·뒤 층을 영어로(예: foreground: out-of-focus net poles; midground: Suro running; background: dry bay). 클로즈업은 배경 처리(색면, 효과선)로 쓴다.
 - 이웃한 컷끼리 샷 크기와 각도를 바꿔 리듬을 만든다(같은 샷 3번 연속 금지, S-12~S-16).
 - character_ids: 그 컷에 실제로 보이는 인물만.
@@ -292,7 +296,7 @@ regions: 확대해서 다시 볼 곳. 보이는 인물 얼굴마다 face(charact
 people_count에는 사람만 센다(동물과 요괴는 빼고).
 - 치명(critical): 글자·가짜 글자·한자·워터마크(간판과 부적의 글자 포함), 그림 안에 그린 컷 테두리·여백·한 장에 여러 컷(만화책 페이지처럼 보임), 인물 수가 틀림, 손·얼굴 해부학 붕괴, 일본·중국식 요소(도리이, 일본도, 기모노 등), 기존 작품과 닮음.
 - 주요(major): {medium_rule}, 인물 외모가 명세와 다름, 다른 컷과 등신·화풍이 다름, AI 특유의 매끈한 광택·과한 보케·무의미한 배경 디테일.
-- 구도(code C-1, 주요): 지시한 샷 크기나 카메라 각도(camera)와 다름, 원근·깊이 없이 인물을 정면 눈높이 가운데 세운 평면 구도(그림책·삽화식).
+- 구도(code C-1, 주요): 샷 크기가 분명히 다름(클로즈업을 전신으로, 와이드를 얼굴로), 카메라 방향이 반대(로우 앵글을 내려다보게), 원근·깊이 없이 인물을 정면 눈높이 가운데 세운 평면 구도(그림책·삽화식). 각도가 조금 얕거나 깊은 것, 기울기 정도, 전경 소품 크기 차이는 경미(minor)다.
   단, camera가 정면 눈높이를 지시한 컷은 평면 구도를 결함으로 보지 않는다. 'avoid'에 적힌 것이 보이면 주요다.
 - 경미(minor): 그 밖에 고치면 좋은 것.
 score는 0~100, 그대로 연재할 수 있을 때만 80 이상. 결함마다 code에 지침 규칙 코드(예: AI-03, R-5)를 적어라.
@@ -418,7 +422,8 @@ def _panel_prompt(
     parts = [
         base,
         f"One single webtoon panel, {panel['shot']} shot: one continuous scene filling the whole frame edge to edge, full-bleed artwork.",
-        f"Camera: {panel['camera']}." if panel.get("camera") else "",
+        f"Camera: {camera_text(panel['camera'])}." if panel.get("camera") else "",
+        "The panel edges are perfectly straight and horizontal: the artwork fills the whole rectangle with no rotated frame and no empty corners.",
         f"Depth: {panel['depth']}." if panel.get("depth") else "",
         "Dynamic cinematic webtoon composition with clear perspective and depth, not a flat centered storybook layout.",
         panel["description"],
@@ -496,6 +501,16 @@ def _panel_prompt(
         f"Director's note: {extra}" if extra else "",
     ]
     return " ".join(p for p in parts if p)
+
+
+_TILT = re.compile(r"[,;]?\s*(?:with\s+)?(?:the\s+)?(?:frame|camera|shot|horizon)?\s*(?:tilted|tilt|canted|dutch[- ]angle(?:d)?)[^,;.]*", re.I)
+_DEGREES = re.compile(r"\s*\(?\b\d{1,2}\s*(?:-|\s)?(?:degrees?|°)\)?", re.I)
+
+
+def camera_text(camera: str) -> str:
+    """예전 컷 목록의 '화면 N도 기울임' 지시를 지워요. 그림 모델이 컷 자체를 돌려 흰 여백이 생겼어요 (비교 시험)."""
+    out = _DEGREES.sub("", _TILT.sub("", camera or "")).strip(" ,;.")
+    return re.sub(r"\s{2,}", " ", out) or (camera or "")
 
 
 _ANIMAL = re.compile(
@@ -959,7 +974,8 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         r = check_llm.json(
             system,
             CHECK_TASK.format(
-                panel=json.dumps({k2: panel.get(k2, "") for k2 in ("shot", "camera", "depth", "description", "character_ids", "avoid")}, ensure_ascii=False),
+                panel=json.dumps({k2: camera_text(panel.get(k2, "")) if k2 == "camera" else panel.get(k2, "")
+                                  for k2 in ("shot", "camera", "depth", "description", "character_ids", "avoid")}, ensure_ascii=False),
                 scene=scene_block + judge_block,
                 cast=json.dumps([{"id": c["id"], "kind": kind_of(c), "appearance": c["appearance"], "never": c.get("never") or []} for c in cast], ensure_ascii=False) or "(없음)",
                 sheet_order=", ".join(f"{i + 2}번째 그림 = {c['name']}" for i, c in enumerate(sheet_cast)) or "(시트 없음)",
