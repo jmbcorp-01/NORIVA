@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { CoinIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
-import { testChargeAction } from "@/app/commerce-actions";
+import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
+import { isAppRequest } from "@/lib/app-shell";
+import { tossConfigured } from "@/lib/toss";
 import { activeProducts, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
@@ -18,7 +20,10 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const t = DICT[locale];
   const sp = await searchParams;
   const [w, products] = await Promise.all([wallet(reader.id), activeProducts()]);
-  const test = testPaymentsEnabled();
+  // 앱 안: 앱 결제(준비 중) / 웹: 토스 결제, 토스 키가 없으면 시험 결제(개발·시험 서버만)
+  const app = await isAppRequest();
+  const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : "off";
+  const test = mode === "test";
   const next = sp.next && sp.next.startsWith("/series/") ? sp.next : "/coins";
 
   return (
@@ -31,7 +36,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       ) : null}
       {sp.error ? (
         <p role="alert" className="mt-4 rounded-[6px] bg-plum-soft px-3 py-2.5 text-[13px] text-plum">
-          {t.unlockErrors[sp.error] ?? t.errorSub}
+          {t.payErrors[sp.error] ?? t.unlockErrors[sp.error] ?? t.errorSub}
         </p>
       ) : null}
       <div className="mt-4 rounded-[10px] bg-[#1f2830] p-5 text-[#efe9dd]">
@@ -47,7 +52,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       <ul className="mt-3 space-y-2">
         {products.map((p) => (
           <li key={p.id}>
-            <form action={testChargeAction} className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}`}>
+            <form action={mode === "toss" ? startWebPayAction : testChargeAction} className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}`}>
               <input type="hidden" name="productId" value={p.id} />
               <input type="hidden" name="next" value={next} />
               <CoinIcon size={24} />
@@ -56,7 +61,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
                 {p.bonusCoins ? <span className="text-[13px] text-seal">{t.bonus(p.bonusCoins)}</span> : null}
                 {p.badge ? <span className="rounded-[3px] bg-ink px-1.5 py-0.5 text-[10.5px] text-paper">{p.badge}</span> : null}
               </div>
-              <button type="submit" disabled={!test} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`}>
+              <button type="submit" disabled={mode === "app" || mode === "off"} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`}>
                 {t.won(p.priceKrw)}
               </button>
             </form>
@@ -64,7 +69,10 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
         ))}
       </ul>
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
+      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "off" ? t.coinPayOff : null}</p>
 
+      {/* 패스는 출시 뒤에 열어요 (지금은 시험 결제가 켜진 서버에서만 보여요) */}
+      {testPaymentsEnabled() ? (
       <Link href="/pass" className="mt-4 flex items-center gap-3 rounded-[8px] border border-[#d8c5bf] bg-seal-soft p-3.5">
         <div className="flex-1">
           <p className="text-[14.5px] font-bold text-seal">
@@ -74,6 +82,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
         </div>
         <span className={`${btn.small} bg-seal text-white`}>{t.passLearn}</span>
       </Link>
+      ) : null}
       <p className="mt-4 text-[11.5px] leading-relaxed text-ink-faint">
         {t.coinFoot}{" "}
         <Link href="/legal/refund" className="underline">

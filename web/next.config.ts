@@ -6,11 +6,13 @@ const dev = process.env.NODE_ENV !== "production";
 // Next가 페이지에 넣는 인라인 스크립트 때문에 script-src에 'unsafe-inline'이 필요해요.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  // 토스페이먼츠 결제창 (웹 코인 충전)
+  `script-src 'self' 'unsafe-inline' https://js.tosspayments.com${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  `connect-src 'self'${dev ? " ws:" : ""}`,
+  `connect-src 'self' https://*.tosspayments.com${dev ? " ws:" : ""}`,
+  "frame-src https://*.tosspayments.com https://*.tosspayments.co.kr",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'none'",

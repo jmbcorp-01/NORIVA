@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { CoinIcon } from "@/components/reader/icons";
 import { MenuRow, PageTitle } from "@/components/reader/parts";
 import { logoutAction } from "@/app/reader-actions";
-import { ownedEpisodes, passInfo, wallet } from "@/lib/commerce";
+import { ownedEpisodes, passInfo, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader, linkedProviders } from "@/lib/reader-auth";
 
@@ -18,6 +18,8 @@ export default async function Me() {
   const t = DICT[locale];
   const [w, pass, owned, providers] = await Promise.all([wallet(reader.id), passInfo(reader.id), ownedEpisodes(reader.id), linkedProviders(reader.id)]);
   const fmt = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", month: "short", day: "numeric" });
+  // 패스는 출시 뒤에 열어요. 이미 쓰고 있는 사람(시험)에게는 계속 보여줘요.
+  const passOnSale = testPaymentsEnabled() || pass?.status === "active";
 
   return (
     <div className="mx-auto max-w-[640px] pt-5">
@@ -34,7 +36,7 @@ export default async function Me() {
         </span>
         <span className="text-[13px] text-ink-faint">{t.edit} ›</span>
       </Link>
-      <div className="grid grid-cols-2 gap-2.5 px-4">
+      <div className={`grid gap-2.5 px-4 ${passOnSale ? "grid-cols-2" : "grid-cols-1"}`}>
         <Link href="/coins" className="rounded-[8px] border border-line bg-paper-raised p-3.5 hover:border-line-strong">
           <span className="text-[12px] text-ink-faint">{t.coins}</span>
           <span className="mt-1.5 flex items-center gap-1.5 text-[20px] font-bold">
@@ -42,14 +44,17 @@ export default async function Me() {
           </span>
           <span className="mt-2 block text-[12.5px] font-bold text-seal">{t.charge} ›</span>
         </Link>
+        {passOnSale ? (
         <Link href="/pass" className="rounded-[8px] border border-line bg-paper-raised p-3.5 hover:border-line-strong">
           <span className="text-[12px] text-ink-faint">{t.pass}</span>
           <span className="mt-2 block text-[16px] font-bold">{pass?.status === "active" ? t.passActive(fmt.format(pass.expiresAt)) : t.passNone}</span>
           <span className="mt-2 block text-[12.5px] font-bold text-seal">{pass?.status === "active" ? `${t.pass} ›` : `${t.passTrial} ›`}</span>
         </Link>
+        ) : null}
       </div>
       <nav className="mt-5 border-t border-line md:mx-4">
         <MenuRow href="/me/coins" label={t.coinHistory} />
+        <MenuRow href="/me/payments" label={t.payments} />
         <MenuRow href="/me/purchases" label={t.purchases} value={owned.length ? t.purchasesN(owned.length) : undefined} />
         <MenuRow href="/me/notifications" label={t.notifSettings} />
         <MenuRow href="/me/account" label={t.account} />

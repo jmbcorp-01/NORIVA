@@ -5,7 +5,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cancelPass, CommerceError, creditPurchase, startTestPass, testPaymentsEnabled } from "@/lib/commerce";
 import { rateLimit } from "@/lib/rate-limit";
+import { isAppRequest } from "@/lib/app-shell";
 import { currentReader } from "@/lib/reader-auth";
+import { tossConfigured } from "@/lib/toss";
+import { startWebOrder } from "@/lib/web-pay";
 
 function safeBack(v: FormDataEntryValue | null, fallback: string) {
   const s = String(v ?? "");
@@ -32,6 +35,25 @@ export async function testChargeAction(formData: FormData) {
     if (e instanceof CommerceError) redirect(`/coins?error=${e.code}`);
     throw e;
   }
+}
+
+/** 웹 코인 충전: 주문을 만들고 결제 화면으로 가요. 앱 안에서는 웹 결제를 쓰지 않아요. */
+export async function startWebPayAction(formData: FormData) {
+  const next = safeBack(formData.get("next"), "/coins");
+  const r = await currentReader();
+  if (!r) redirect(`/login?next=${encodeURIComponent("/coins")}`);
+  if (!tossConfigured() || (await isAppRequest())) redirect("/coins?error=disabled");
+  if (!(await rateLimit(`order:${r.id}`, 10, 60))) redirect("/coins?error=too_many");
+  const productId = String(formData.get("productId") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(productId)) redirect("/coins");
+  let orderId: string;
+  try {
+    orderId = (await startWebOrder(r.id, productId)).id;
+  } catch (e) {
+    if (e instanceof CommerceError) redirect(`/coins?error=${e.code}`);
+    throw e;
+  }
+  redirect(`/coins/checkout/${orderId}?next=${encodeURIComponent(next)}`);
 }
 
 export async function startPassAction() {

@@ -122,6 +122,10 @@ export class NorivaStack extends Stack {
           APPLE_TEAM_ID: "",
           APPLE_KEY_ID: "",
           APPLE_PRIVATE_KEY: "",
+          // 아래는 선택 값이에요. 비어 있거나 없어도 서버는 켜져요 (APP_SECRETS 묶음으로 읽어요, web/src/lib/app-secrets.ts)
+          TOSS_CLIENT_KEY: "",
+          TOSS_SECRET_KEY: "",
+          SUPPORT_EMAIL: "",
         }),
         generateStringKey: "SESSION_SECRET",
         passwordLength: 48,
@@ -171,6 +175,9 @@ export class NorivaStack extends Stack {
         SESSION_SECRET: ecs.Secret.fromSecretsManager(appSecret, "SESSION_SECRET"),
         STUDIO_OWNER_EMAIL: ecs.Secret.fromSecretsManager(appSecret, "STUDIO_OWNER_EMAIL"),
         STUDIO_OWNER_PASSWORD_HASH: ecs.Secret.fromSecretsManager(appSecret, "STUDIO_OWNER_PASSWORD_HASH"),
+        // 비밀 값 JSON 전체. 위처럼 키를 하나씩 연결하면 그 키가 없을 때 서버가 켜지지 않아서,
+        // 새 선택 설정(토스 키, 고객센터 이메일, 인앱결제 키 등)은 이 묶음에서 읽어요.
+        APP_SECRETS: ecs.Secret.fromSecretsManager(appSecret),
         ...Object.fromEntries(
           ["KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"].map((k) => [k, ecs.Secret.fromSecretsManager(appSecret, k)]),
         ),

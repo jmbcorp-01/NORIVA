@@ -651,6 +651,27 @@ export const payments = pgTable(
   (t) => [uniqueIndex("payments_store_tx").on(t.store, t.storeTransactionId)],
 );
 
+/**
+ * 웹 결제 주문 (토스페이먼츠). 결제창을 열기 전에 금액을 서버에 적어 두고, 돌아온 금액과 맞을 때만 승인해요.
+ * 승인되면 payments에 한 줄(store=web, 거래 번호=paymentKey)이 생기고 코인이 들어가요.
+ */
+export const webOrders = pgTable(
+  "web_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(), // 토스 orderId로 그대로 써요
+    readerId: uuid("reader_id").references(() => readers.id, { onDelete: "set null" }),
+    productId: uuid("product_id").notNull(),
+    orderName: text("order_name").notNull(),
+    amountKrw: integer("amount_krw").notNull(),
+    status: text("status").notNull().default("ready"), // ready | confirming | paid | failed
+    paymentKey: text("payment_key"),
+    paymentId: uuid("payment_id"),
+    failCode: text("fail_code"),
+    ...ts(),
+  },
+  (t) => [index("web_orders_reader").on(t.readerId, t.createdAt)],
+);
+
 /** 독자가 연 회차 (영구 소장 또는 기다무·패스로 한 번 열람) */
 export const episodeUnlocks = pgTable(
   "episode_unlocks",
