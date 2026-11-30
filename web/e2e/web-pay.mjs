@@ -6,6 +6,7 @@
  *       서버가 승인 뒤 꺼져도 웹훅으로 코인이 들어감 / 토스에서 전액 취소되면 코인을 회수함
  */
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import pg from "pg";
 
@@ -22,6 +23,7 @@ const check = (ok, what) => {
 
 // 가짜 토스: 승인한 결제를 기억하고, 조회·취소에 답해요
 const pays = new Map();
+const run = randomUUID().slice(0, 8); // 결제 번호가 이전 실행과 겹치지 않게
 let confirmCalls = 0;
 const toss = http.createServer((req, res) => {
   let body = "";
@@ -66,6 +68,7 @@ async function main() {
     }
     const [{ reader_id: readerId }] = await q(`select reader_id from reader_identities where provider = 'dev' and provider_user_id = 'local-dev'`);
     await q(`delete from coin_wallets where reader_id = $1`, [readerId]);
+    await q(`delete from web_orders where reader_id = $1`, [readerId]);
     const [prod] = await q(`select id, coins, bonus_coins, price_krw from coin_products where active order by price_krw limit 1`);
     check(Boolean(prod), "충전 상품이 있음");
     check(await visible(page.getByText("토스페이먼츠 결제 창이 열려요")), "웹에서는 토스 결제 안내가 보임");
@@ -79,7 +82,7 @@ async function main() {
     check(await visible(page.getByRole("button", { name: /결제하기/ })), "결제 화면에 결제 버튼");
 
     // 금액을 바꿔서 돌아오면 승인하지 않음
-    await page.goto(`${BASE}/pay/toss/success?paymentKey=pk_bad&orderId=${orderId}&amount=${prod.price_krw - 100}`);
+    await page.goto(`${BASE}/pay/toss/success?paymentKey=pk_bad_${run}&orderId=${orderId}&amount=${prod.price_krw - 100}`);
     check(page.url().includes("error=pay_amount") && confirmCalls === 0, "금액이 다르면 토스 승인을 부르지 않음");
 
     // 새 주문으로 정상 결제
@@ -87,7 +90,7 @@ async function main() {
     await page.getByRole("button", { name: `${prod.price_krw.toLocaleString("ko-KR")}원` }).first().click();
     await page.waitForURL(/\/coins\/checkout\//);
     const order2 = page.url().match(/checkout\/([0-9a-f-]{36})/)[1];
-    const ok = `${BASE}/pay/toss/success?paymentKey=pk_ok&orderId=${order2}&amount=${prod.price_krw}`;
+    const ok = `${BASE}/pay/toss/success?paymentKey=pk_ok_${run}&orderId=${order2}&amount=${prod.price_krw}`;
     await page.goto(ok);
     const total = prod.coins + prod.bonus_coins;
     check(page.url().includes(`charged=${total}`), "결제 승인 후 코인 충전 안내");
@@ -99,16 +102,16 @@ async function main() {
     check(await visible(page.getByRole("link", { name: "영수증" })), "영수증 링크");
 
     // 승인은 됐는데 서버가 코인을 넣기 전에 꺼진 경우 → 웹훅으로 마무리
-    const [o3] = await q(`insert into web_orders (reader_id, product_id, order_name, amount_krw, status, payment_key) values ($1, $2, '시험', $3, 'confirming', 'pk_lost') returning id`, [readerId, prod.id, prod.price_krw]);
-    pays.set("pk_lost", { paymentKey: "pk_lost", orderId: o3.id, status: "DONE", method: "카드", totalAmount: prod.price_krw, balanceAmount: prod.price_krw, receipt: null });
+    const [o3] = await q(`insert into web_orders (reader_id, product_id, order_name, amount_krw, status, payment_key) values ($1, $2, '시험', $3, 'confirming', $4) returning id`, [readerId, prod.id, prod.price_krw, `pk_lost_${run}`]);
+    pays.set(`pk_lost_${run}`, { paymentKey: `pk_lost_${run}`, orderId: o3.id, status: "DONE", method: "카드", totalAmount: prod.price_krw, balanceAmount: prod.price_krw, receipt: null });
     const hook = (key) => fetch(`${BASE}/api/toss/webhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ eventType: "PAYMENT_STATUS_CHANGED", data: { paymentKey: key, status: "DONE" } }) }).then((r) => r.json());
-    check((await hook("pk_lost")).result === "credited", "웹훅이 끊긴 결제의 코인을 넣음");
-    check((await hook("pk_lost")).result === "nothing", "같은 웹훅이 다시 와도 한 번만");
+    check((await hook(`pk_lost_${run}`)).result === "credited", "웹훅이 끊긴 결제의 코인을 넣음");
+    check((await hook(`pk_lost_${run}`)).result === "nothing", "같은 웹훅이 다시 와도 한 번만");
 
     // 토스 화면에서 전액 취소 → 코인 회수
     const before = (await q(`select paid from coin_wallets where reader_id = $1`, [readerId]))[0].paid;
-    pays.get("pk_lost").status = "CANCELED";
-    check((await hook("pk_lost")).result === "refunded", "토스에서 취소되면 웹훅으로 코인 회수");
+    pays.get(`pk_lost_${run}`).status = "CANCELED";
+    check((await hook(`pk_lost_${run}`)).result === "refunded", "토스에서 취소되면 웹훅으로 코인 회수");
     const after = (await q(`select paid from coin_wallets where reader_id = $1`, [readerId]))[0].paid;
     check(before - after === prod.coins, "회수한 충전 코인이 묶음 수와 같음");
   } finally {
