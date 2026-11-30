@@ -229,6 +229,16 @@ const ko = {
   koOnly: "",
   credits: "크레딧",
   aiMadeNovel: "이 작품은 AI 도구로 쓰고 사람이 검수했어요.",
+  readLevel: "읽기 난이도",
+  readLevelHelp: (n: number) => `5단계 중 ${n}단계`,
+  levelAll: "난이도 전체",
+  levelGroup: { easy: "술술 읽혀요", standard: "보통", deep: "깊이 읽기" } as Record<string, string>,
+  glossHint: "점선 밑줄이 있는 말은 누르면 뜻이 나와요.",
+  glossClose: "뜻 닫기",
+  easyAsk: "쉬운 말로 다시 쓴 글도 있어요.",
+  easyOn: "쉬운 글로 보기",
+  easyOff: "원래 글로 보기",
+  easyNote: "어려운 말을 쉬운 말로 바꿔 다시 쓴 글이에요. 이야기는 같아요.",
 };
 
 const en: typeof ko = {
@@ -447,6 +457,16 @@ const en: typeof ko = {
   koOnly: "This story is available in Korean only for now. An English edition is on the way.",
   credits: "Credits",
   aiMadeNovel: "This story was written with AI tools and reviewed by people.",
+  readLevel: "Reading level",
+  readLevelHelp: (n: number) => `Level ${n} of 5`,
+  levelAll: "Any level",
+  levelGroup: { easy: "Easy read", standard: "Standard", deep: "Deep read" },
+  glossHint: "Tap a word with a dotted underline to see what it means.",
+  glossClose: "Close",
+  easyAsk: "An easier-to-read version is available.",
+  easyOn: "Easy version",
+  easyOff: "Original version",
+  easyNote: "Rewritten with easier words. Same story.",
 };
 
 export const DICT = { ko, en };

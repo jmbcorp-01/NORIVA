@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Locale } from "./publish";
 import type { Credit } from "./credits";
+import { voiceOf } from "./voice";
 
 const { series, episodes, episodeAssets, episodeTexts, seriesSources, sources, viewEvents, bookmarks, seriesCredits } = schema;
 
@@ -29,7 +30,17 @@ export type ReaderSeries = {
   isDummy: boolean;
   latestNumber: number;
   format: "webtoon" | "novel";
+  /** 읽기 난이도 1~5단계 (작품 문체 프로필). 정하지 않은 작품은 null */
+  level: number | null;
 };
+
+/** 탐색 화면 난이도 묶음: 쉬움(1·2단계), 보통(3단계), 깊이 읽기(4·5단계) */
+export const LEVEL_GROUPS = ["easy", "standard", "deep"] as const;
+export type LevelGroup = (typeof LEVEL_GROUPS)[number];
+export function levelGroup(level: number | null): LevelGroup | null {
+  if (!level) return null;
+  return level <= 2 ? "easy" : level === 3 ? "standard" : "deep";
+}
 
 function pick(ko: string, en: string, locale: Locale) {
   return locale === "en" ? en || ko : ko;
@@ -72,6 +83,7 @@ export async function listSeries(locale: Locale): Promise<ReaderSeries[]> {
     isDummy: s.isDummy,
     latestNumber,
     format: s.format,
+    level: voiceOf(s.brief)?.level ?? null,
   }));
 }
 
@@ -149,6 +161,8 @@ export async function getSeries(slug: string, locale: Locale) {
     altTitle: locale === "en" ? s.title : s.titleEn,
     genre: s.genre,
     ageRating: s.brief.ageRating,
+    level: voiceOf(s.brief)?.level ?? null,
+    glossary: voiceOf(s.brief)?.glossary ?? [],
     logline: pick(s.logline, s.loglineEn, locale),
     rootNote: pick(s.rootNote, s.rootNoteEn, locale),
     cover: s.coverUrl,
@@ -169,7 +183,10 @@ export async function getSeries(slug: string, locale: Locale) {
   };
 }
 
-export async function getEpisode(slug: string, number: number, locale: Locale) {
+/** 웹소설 쉬운 버전 공개본의 언어 칸 (한국어만). 같은 회차를 쉬운 어휘로 다시 쓴 글이에요 */
+export const EASY_LOCALE = "ko-easy";
+
+export async function getEpisode(slug: string, number: number, locale: Locale, opts: { easy?: boolean } = {}) {
   const s = await getSeries(slug, locale);
   if (!s) return null;
   const idx = s.episodes.findIndex((e) => e.number === number);
@@ -180,10 +197,20 @@ export async function getEpisode(slug: string, number: number, locale: Locale) {
     const rows = await db
       .select({ locale: episodeTexts.locale, paragraphs: episodeTexts.paragraphs, readMinutes: episodeTexts.readMinutes })
       .from(episodeTexts)
-      .where(and(eq(episodeTexts.episodeId, s.episodes[idx].id), inArray(episodeTexts.locale, [locale, "ko"])));
-    const row = rows.find((r) => r.locale === locale) ?? rows.find((r) => r.locale === "ko");
+      .where(and(eq(episodeTexts.episodeId, s.episodes[idx].id), inArray(episodeTexts.locale, [locale, "ko", EASY_LOCALE])));
+    const easyRow = locale === "ko" ? rows.find((r) => r.locale === EASY_LOCALE) : undefined;
+    const row = (opts.easy ? easyRow : undefined) ?? rows.find((r) => r.locale === locale) ?? rows.find((r) => r.locale === "ko");
     if (!row) return null;
-    return { ...nav, kind: "novel" as const, paragraphs: row.paragraphs, readMinutes: row.readMinutes, textLocale: row.locale as Locale, panels: [] };
+    return {
+      ...nav,
+      kind: "novel" as const,
+      paragraphs: row.paragraphs,
+      readMinutes: row.readMinutes,
+      textLocale: (row.locale === EASY_LOCALE ? "ko" : row.locale) as Locale,
+      hasEasy: !!easyRow,
+      easy: row === easyRow,
+      panels: [],
+    };
   }
   const [row] = await db
     .select({ panels: episodeAssets.panels, locale: episodeAssets.locale })

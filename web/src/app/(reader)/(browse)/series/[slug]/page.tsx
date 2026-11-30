@@ -14,6 +14,7 @@ import { mediaUrl } from "@/lib/media";
 import { bookmarkCount, episodeThumbs, getSeries, readerCredits } from "@/lib/reader";
 import { creditsForEpisode, headlineCredits, roleLabel } from "@/lib/credits";
 import { currentReader } from "@/lib/reader-auth";
+import { LevelBadge } from "@/components/reader/level-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +91,11 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
               {headline || t.byStudio}
               {saves ? ` · ${t.saves(saves)}` : ""}
             </p>
+            {s.level ? (
+              <p className="mt-2">
+                <LevelBadge level={s.level} locale={locale} t={t} />
+              </p>
+            ) : null}
             {s.logline ? <p className="mt-3 text-[14.5px] leading-relaxed text-ink-soft">{s.logline}</p> : null}
             {s.roots.length ? (
               <div className="mt-3 flex flex-wrap gap-1.5">
