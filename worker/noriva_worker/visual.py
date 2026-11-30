@@ -614,13 +614,13 @@ PROP_CHECK_SCHEMA = _obj({"matches": _BOOL, "note": _STR})
 PROP_CHECK_TASK = """# 과제: 소품 카드 검사
 첨부한 그림은 웹툰 소품 '{name}'의 기준 그림(소품 카드)이다. 이 카드는 모든 컷이 따라 그릴 기준이 된다.
 명세: {description}
-아래가 모두 맞을 때만 matches를 true로 하라: 소품 하나만 그려짐(사람·손·다른 물건 없음), 명세의 모양·개수·색·붙은 위치와 같음,
-글자·워터마크 없음. 틀리면 note에 무엇이 다른지 한국어 한 문장으로 적어라."""
+아래가 모두 맞을 때만 matches를 true로 하라: 그 소품이 한 번만 그려짐(같은 물건이 둘 이상 그려지지 않음, 사람·손·배경·다른 물건 없음),
+명세의 모양·색·재질과 부품의 개수·붙은 위치가 같음, 글자·워터마크 없음. 화풍 때문에 질감이 단순한 것은 틀린 것이 아니다. 틀리면 note에 무엇이 다른지 한국어 한 문장으로 적어라."""
 
 
 def prop_card_key(series_id: str, prop: dict[str, Any], style: str) -> str:
     """소품 카드는 생김새 명세와 화풍이 같으면 작품 안 모든 회차가 같이 써요."""
-    h = hashlib.sha256(f"v1|{prop['description']}|{style}".encode()).hexdigest()[:10]
+    h = hashlib.sha256(f"v2|{prop['description']}|{style}".encode()).hexdigest()[:10]
     slug = re.sub(r"[^a-z0-9_-]", "", str(prop.get("id", "")).lower())[:30] or "prop"
     return f"series/{series_id}/props/{slug}-{h}.png"
 
@@ -641,7 +641,7 @@ def make_prop_card(images: Any, llm: "JSONModel", system: str, media: Media, key
         if data is None:
             img = images.generate(
                 f"{base} Prop design reference for a Korean webtoon: {prop['description']}. "
-                "The same single object shown twice side by side, front view and side view, whole object visible, "
+                "Exactly one of this object, shown once in a clear three-quarter view, whole object visible and centered, "
                 "on a plain light gray background, evenly lit. No people, no hands, no other objects, no text, labels or watermark. "
                 f"Style: {style}",
                 seed=11 + tries,
