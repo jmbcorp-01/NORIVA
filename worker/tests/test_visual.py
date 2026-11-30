@@ -81,6 +81,10 @@ class FakeModel:
                     {"index": 9, "shot": "close-up", "height": "normal", "gap_before": "none", "description": "Hana stares at salt", "character_ids": ["hana"], "dialogue": [{"speaker": "hana", "text": "이게 왜 안 녹아?"}], "sfx": "사각", "avoid": "torii"},
                 ],
             }
+            if getattr(self, "with_props", False):
+                data["props"] = [{"id": "broom", "name": "수수 빗자루", "owner": "hana", "description": "plain bamboo broom with one sorghum bundle at the bottom end"},
+                                 {"id": "unused", "name": "안 나오는 소품", "owner": "", "description": "a jar"}]
+                data["panels"][1]["prop_ids"] = ["broom"]
             if getattr(self, "with_scenes", False):
                 data["scenes"] = [{"id": 1, "place": "shrine back room, jar at center, door on the left", "time_light": "dusk, single candle on the right",
                                    "layout": "Hana on the left facing right", "outfits": "Hana: gray hoodie, black bomber", "props_state": "salt ring intact"}]
@@ -167,6 +171,10 @@ class FakeModel:
             self.sheet_seen[key] = self.sheet_seen.get(key, 0) + 1
             ok = self.sheet_seen[key] % 2 == 0
             data = {"defects": [{"code": "K-1", "severity": "minor", "note": "작은 차이"}] if ok else [{"code": "GA-3", "severity": "critical", "note": "일본도"}]}
+        elif "matches" in props and "note" in props and len(props) == 2:  # 소품 카드 검사
+            self.prop_checks = getattr(self, "prop_checks", 0) + 1
+            bad = getattr(self, "prop_bad", False)
+            data = {"matches": not bad, "note": "수수 다발이 양쪽 끝에 있음" if bad else ""}
         elif "found" in props:
             # 인물 시트에서 정면 얼굴 찾기
             self.face_calls = getattr(self, "face_calls", 0) + 1
@@ -1365,6 +1373,50 @@ def test_story_first_passes_panels_with_right_people_and_story_even_if_score_is_
     assert not any(p["passed"] for p in art2["panels"])
 
 
+def test_prop_cards_are_drawn_once_checked_and_used_in_panels_and_checks(store, tmp_path):
+    """기본 소품: 컷 목록의 반복 소품을 카드로 한 번 그려 그 소품이 나오는 컷의 그리기·검사에 넣어요. 다음 회차도 다시 그리지 않아요."""
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.with_props = True, True
+    settings = ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0)
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    # 컷에 안 나오는 소품은 그리지 않아요
+    assert [p["id"] for p in art["props"]] == ["broom"] and model.prop_checks == 1
+    card = art["props"][0]["card"]
+    assert card.startswith(f"series/{sid}/props/broom-") and media.get(card) is not None
+    prop_prompts = [pr for pr, _ in images.prompts if "Prop design reference" in pr]
+    assert len(prop_prompts) == 1 and "one sorghum bundle" in prop_prompts[0]
+    assert art["panels"][1]["prop_refs"] == [card] and art["panels"][0]["prop_refs"] == []
+    panel_prompts = [pr for pr, _ in images.prompts if "One single webtoon panel" in pr]
+    assert "approved design of 수수 빗자루 (하나)" in panel_prompts[1] and "수수 빗자루" not in panel_prompts[0]
+    checks = [t for props, t, _ in model.calls if "people_count" in props]
+    assert "소품 카드" in checks[1] and "K-3" in checks[1] and "소품 카드" not in checks[0]
+    # 같은 작품 다음 실행: 카드와 검사 결과를 그대로 써요
+    n_img = len(images.prompts)
+    _run(store, tools, sid, eid, "art", inputs)
+    assert len([pr for pr, _ in images.prompts[n_img:] if "Prop design reference" in pr]) == 0 and model.prop_checks == 1
+
+
+def test_wrong_prop_card_is_redrawn_once_then_not_used(store, tmp_path):
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.with_props, model.prop_bad = True, True, True
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0))
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    assert art["props"] == [] and art["panels"][1]["prop_refs"] == []
+    assert len([pr for pr, _ in images.prompts if "Prop design reference" in pr]) == 2 and model.prop_checks == 2
+    # 다시 실행해도 틀린 카드에 돈을 더 쓰지 않아요
+    _run(store, tools, sid, eid, "art", inputs)
+    assert model.prop_checks == 2
+
+
 def test_blocking_defects_keep_identity_story_and_critical():
     from noriva_worker.visual import blocking_defects, only_identity_wrong
 
@@ -1373,6 +1425,7 @@ def test_blocking_defects_keep_identity_story_and_critical():
           {"code": "AI-06", "severity": "critical", "note": ""}, {"code": "C-1", "severity": "major", "note": ""},
           {"code": "V-7", "severity": "major", "note": ""}, {"code": "S-1", "severity": "minor", "note": ""}]
     assert [d["code"] for d in blocking_defects(ds)] == ["K-1", "S-1", "K-2", "AI-07", "AI-06"]
+    assert blocking_defects([{"code": "K-3", "severity": "major", "note": "빗자루 모양"}])
     k1 = {"code": "K-1", "severity": "major", "note": "얼굴"}
     c1 = {"code": "C-1", "severity": "major", "note": "각도"}
     # 인물·스토리 기준이면 구도 결함이 남아도 인물만 고치면 합격해요

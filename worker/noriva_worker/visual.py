@@ -52,7 +52,10 @@ class ArtSettings:
     # 대표 기준(2026-11-30): 인물 일관성과 스토리만 맞으면 된다. 켜면 치명 결함이 없고 인물·스토리·연속성
     # 주요 결함(BLOCKING_CODES)이 없는 컷은 점수가 낮아도 합격이에요. 구도·화풍 같은 주요 결함은 기록만 해요.
     story_first: bool = True
-    story_min_score: int = 60  # 그래도 이보다 낮으면(검사기가 이름 붙이지 못한 망가진 그림) 다시 그려요
+    story_min_score: int = 60
+    # 기본 소품 일관성: 컷 목록에서 이 화에 반복해서 나오는 소품(들고 다니는 물건, 고정 장신구, 장면의 주요 물건)을 뽑아
+    # 소품 카드를 한 번 그리고(작품 전체가 같이 써요), 그 소품이 나오는 컷마다 참고 그림으로 넣고 검사에서 비교해요.
+    prop_cards: bool = True  # 그래도 이보다 낮으면(검사기가 이름 붙이지 못한 망가진 그림) 다시 그려요
 
 
 class StageInputError(Exception):
@@ -157,11 +160,14 @@ PLAN_SCHEMA = _obj(
                 }
             )
         ),
+        # 이 화의 기본 소품: 소품 카드를 그려 모든 컷이 같은 모양으로 그려요
+        "props": _arr(_obj({"id": _STR, "name": _STR, "owner": _STR, "description": _STR})),
         "panels": _arr(
             _obj(
                 {
                     "index": _INT,
                     "scene": _INT,
+                    "prop_ids": _arr(_STR),
                     "continuity": _STR,
                     "shot": _STR,
                     "camera": _STR,
@@ -213,6 +219,12 @@ PLAN_TASK = """# 과제: ⑦ 작화 준비 — 승인된 콘티를 컷 목록으
   layout: 인물의 위치와 화면 방향(누가 화면 왼쪽, 누가 오른쪽을 보는지. 180도 규칙: 장면 안에서 마주 보는 두 인물의 좌우를 바꾸지 않는다),
   outfits: 이 장면에서 인물마다 입은 옷·머리·고정 소품(장면 중간에 옷이 바뀌지 않는다), props_state: 장면 안에서 상태가 바뀌는 소품과 그 순서(예: salt ring intact → swept away in panel 28).
   mood: 장면 분위기 하나 (daily 일상, tense 긴장, eerie 기괴·공포, action 액션, flashback 회상, sad 슬픔, romance 설렘, comic 코믹).
+- props: 이 화에서 두 컷 이상 보이거나 이야기에 꼭 필요한 기본 소품, 많아야 8개. 인물이 들고 다니는 물건(빗자루, 손전등, 칼, 자루),
+  몸에 거는 고정 장신구(띠, 목걸이, 노리개), 장면의 주요 물건(항아리, 제단, 문)처럼 컷마다 모양이 같아야 하는 것만 고른다. 옷 전체와 머리 모양은 넣지 않는다.
+  id(영문 소문자), name(한국어), owner(지니는 인물 id, 장면 물건이면 빈 문자열),
+  description(영어, 그림 모델이 매번 똑같이 다시 그릴 수 있게 모양·크기·재질·색·개수와 붙은 위치를 긍정형으로. 예: a plain bamboo-handled broom with ONE bundle of reddish sorghum bristles bound with twine at the bottom end only).
+  컷 description에서 그 소품을 쓸 때는 이 생김새와 어긋나지 않게 쓴다.
+- panels.prop_ids: 그 컷에 실제로 보이는 props의 id.
 - panels.scene: 그 컷이 속한 장면 id. continuity: 바로 앞 컷에서 이어지는 것을 영어 한 문장으로(인물의 위치·시선·동작의 다음 순간, 소품의 지금 상태, 빛의 변화). 장면 첫 컷은 장면이 바뀐 것을 쓴다.
 - description에는 연속성표와 모순되는 내용을 쓰지 않는다(촛불이 꺼진 뒤 컷에 촛불이 켜져 있거나, 왼쪽에 있던 인물이 이유 없이 오른쪽에 있으면 안 된다).
 
@@ -295,7 +307,7 @@ STORY_CHECK_TASK = """# 과제: 그리기 전 이야기 연결 검사
 CHECK_TASK = """# 과제: 컷 그림 자동 결함 검사
 
 첨부한 첫 번째 그림이 검사할 컷이다. 이 컷의 지시와 지침의 AI-01~AI-14, 한국 고증 규칙으로 검사하라.
-그 뒤에 붙은 그림은 등장인물의 인물 시트(설정화)다. 순서는 아래 '인물 시트 순서'와 같다. {face_note} {master_note} {anchor_note} 컷 속 인물의 얼굴(눈 모양과 크기, 눈썹, 코, 입, 턱선, 피부색, 표식), 머리 모양과 색, 옷의 형태와 색, 고정 소품, 신발이 시트와 같은지 인물마다 하나씩 비교하라. 다르면 code K-1, 주요(major)로 누구의 무엇이 어떻게 다른지 적어라. 시트와 다른 사람처럼 보이거나 두 인물의 얼굴이 섞였으면 K-1 치명(critical)이다. 각도·표정·빛 때문에 달라 보이는 것은 결함이 아니다.
+그 뒤에 붙은 그림은 등장인물의 인물 시트(설정화)다. 순서는 아래 '인물 시트 순서'와 같다. {face_note} {prop_note} {master_note} {anchor_note} 컷 속 인물의 얼굴(눈 모양과 크기, 눈썹, 코, 입, 턱선, 피부색, 표식), 머리 모양과 색, 옷의 형태와 색, 고정 소품, 신발이 시트와 같은지 인물마다 하나씩 비교하라. 다르면 code K-1, 주요(major)로 누구의 무엇이 어떻게 다른지 적어라. 시트와 다른 사람처럼 보이거나 두 인물의 얼굴이 섞였으면 K-1 치명(critical)이다. 각도·표정·빛 때문에 달라 보이는 것은 결함이 아니다.
 regions: 확대해서 다시 볼 곳. 보이는 인물 얼굴마다 face(character_id에 인물 id), 글자나 글자 같은 획이 있을 수 있는 곳(간판, 부적, 종이, 화면, 옷의 무늬)마다 text, 물건을 쥐거나 크게 보이는 손마다 hand. x, y, w, h는 그림 너비·높이에 대한 퍼센트(0~100, 왼쪽 위 기준). 많아야 6개.
 people_count에는 사람만 센다(동물과 요괴는 빼고).
 - 치명(critical): 글자·가짜 글자·한자·워터마크(간판과 부적의 글자 포함), 그림 안에 그린 컷 테두리·여백·한 장에 여러 컷(만화책 페이지처럼 보임), 인물 수가 틀림, 손·얼굴 해부학 붕괴, 일본·중국식 요소(도리이, 일본도, 기모노 등), 기존 작품과 닮음.
@@ -491,10 +503,10 @@ def _panel_prompt(
         (
             " ".join(
                 (
-                    f"Reference image {i + 1 + n_masters + len(sheet_cast) + len(face_cast)} is the approved, period-accurate "
+                    f"Reference image {i + 1 + n_masters + len(sheet_cast) + len(face_cast)} is the approved{'' if p.get('key') else ', period-accurate'} "
                     + {"attire": f"costume of {p['owner_name']}: dress them in exactly this cut of clothing",
                        "hair": f"hairstyle and headwear of {p['owner_name']}: copy exactly this hair construction"}.get(
-                           p.get("kind", "object"), f"design of {p['name']} ({p['owner_name']}): whenever it appears in this panel draw exactly this shape, length and fittings")
+                           p.get("kind", "object"), f"design of {p['name']}" + (f" ({p['owner_name']})" if p.get("owner_name") else "") + ": whenever it appears in this panel draw exactly this shape, count, colors and fittings")
                     + "."
                     + (" Where the design sheet differs from this reference, follow this reference." if p.get("overrides") else "")
                 )
@@ -597,6 +609,64 @@ def make_face_card(llm: "JSONModel", system: str, media: Media, c: dict[str, Any
     return key
 
 
+PROP_CHECK_SCHEMA = _obj({"matches": _BOOL, "note": _STR})
+
+PROP_CHECK_TASK = """# 과제: 소품 카드 검사
+첨부한 그림은 웹툰 소품 '{name}'의 기준 그림(소품 카드)이다. 이 카드는 모든 컷이 따라 그릴 기준이 된다.
+명세: {description}
+아래가 모두 맞을 때만 matches를 true로 하라: 소품 하나만 그려짐(사람·손·다른 물건 없음), 명세의 모양·개수·색·붙은 위치와 같음,
+글자·워터마크 없음. 틀리면 note에 무엇이 다른지 한국어 한 문장으로 적어라."""
+
+
+def prop_card_key(series_id: str, prop: dict[str, Any], style: str) -> str:
+    """소품 카드는 생김새 명세와 화풍이 같으면 작품 안 모든 회차가 같이 써요."""
+    h = hashlib.sha256(f"v1|{prop['description']}|{style}".encode()).hexdigest()[:10]
+    slug = re.sub(r"[^a-z0-9_-]", "", str(prop.get("id", "")).lower())[:30] or "prop"
+    return f"series/{series_id}/props/{slug}-{h}.png"
+
+
+def make_prop_card(images: Any, llm: "JSONModel", system: str, media: Media, key: str, prop: dict[str, Any],
+                   style: str, base: str, masters: list[bytes], model: str | None, effort: str,
+                   costs: list[dict[str, Any]]) -> str | None:
+    """소품 카드를 그리고 검사해요. 그림은 검사 전에 바로 저장하고(CLAUDE.md 1-1), 검사 결과도 저장해 다시 묻지 않아요.
+    검사에 떨어지면 한 번만 다시 그리고, 그래도 틀리면 쓰지 않아요 (틀린 기준을 다음 단계로 넘기지 않아요, 1-5)."""
+    verdict = _load_json(media, key + ".json") or {}
+    if verdict.get("ok") is True and media.get(key) is not None:
+        return key
+    if verdict.get("ok") is False and verdict.get("tries", 0) >= 2:
+        return None
+    tries = int(verdict.get("tries", 0))
+    while tries < 2:
+        data = media.get(key) if tries == int(verdict.get("tries", 0)) and verdict.get("ok") is None else None
+        if data is None:
+            img = images.generate(
+                f"{base} Prop design reference for a Korean webtoon: {prop['description']}. "
+                "The same single object shown twice side by side, front view and side view, whole object visible, "
+                "on a plain light gray background, evenly lit. No people, no hands, no other objects, no text, labels or watermark. "
+                f"Style: {style}",
+                seed=11 + tries,
+                aspect_ratio="4:3",
+                references=masters[:1] or None,
+                model=model,
+            )
+            costs.append(img.cost_entry())
+            data = trim_border(img.data)
+            media.put(key, data)
+        tries += 1
+        try:
+            r = llm.json(system, PROP_CHECK_TASK.format(name=prop.get("name") or prop.get("id"), description=prop["description"]),
+                         PROP_CHECK_SCHEMA, images=[thumbnail(data, 1024)], effort=effort, max_tokens=2000)
+        except Exception:
+            _save_json(media, key + ".json", {"tries": tries})
+            return None
+        costs.append(r.result.cost_entry())
+        ok = bool(r.data.get("matches"))
+        _save_json(media, key + ".json", {"ok": ok, "tries": tries, "note": r.data.get("note", "")})
+        if ok:
+            return key
+    return None
+
+
 def _sheet_key(series_id: str, char: dict[str, Any], style: str) -> str:
     h = hashlib.sha256(f"v2|{char['appearance']}|{style}".encode()).hexdigest()[:10]
     slug = re.sub(r"[^a-z0-9_-]", "", char["id"].lower()) or "c"
@@ -615,8 +685,8 @@ def images_default_model(images: Any) -> str | None:
     return getattr(images, "model", None)
 
 
-# 합격을 막는 주요 결함: 인물이 시트와 다름(K-1), 장면 연속성(K-2), 이야기와 다름(S-1), 사람 수(AI-07)
-BLOCKING_CODES = ("K-1", "K-2", "S-1", "AI-07")
+# 합격을 막는 주요 결함: 인물이 시트와 다름(K-1), 장면 연속성(K-2), 소품이 소품 카드와 다름(K-3), 이야기와 다름(S-1), 사람 수(AI-07)
+BLOCKING_CODES = ("K-1", "K-2", "K-3", "S-1", "AI-07")
 
 
 def blocking_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -966,6 +1036,28 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                 if fk:
                     c["face"] = fk
 
+    # 소품 카드: 컷 목록이 뽑은 이 화의 기본 소품. 같은 명세면 작품 전체가 같이 써요.
+    prop_cards: dict[str, dict[str, Any]] = {}
+    plan_props = [p for p in (plan.get("props") or []) if (p.get("description") or "").strip() and p.get("id")][:8]
+    used_props = {pid for p in plan["panels"] for pid in p.get("prop_ids") or []}
+    plan_props = [p for p in plan_props if p["id"] in used_props]
+    if s.prop_cards and plan_props:
+        def one_prop(p: dict[str, Any]) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
+            local: list[dict[str, Any]] = []
+            key = prop_card_key(ctx["series"]["id"], p, style)
+            try:
+                return p, make_prop_card(images, check_llm, system, media, key, p, style, base, masters, model, s.check_effort, local), local
+            finally:
+                for e in local:
+                    costs.add(e)
+
+        for p, key, _ in _map_progress(ctx, s.parallel, one_prop, plan_props, "소품 카드 준비 중"):
+            b = media.get(key) if key else None
+            if b is not None:
+                owner = chars.get(p.get("owner") or "")
+                prop_cards[p["id"]] = {"id": p["id"], "name": p.get("name") or p["id"], "owner_name": owner["name"] if owner else "",
+                                       "kind": "object", "data": b, "key": key, "overrides": False}
+
     artifact_id = ctx["artifact_id"]
     ep = ctx["episode"]["number"] if ctx.get("episode") else 0
     key_base = f"series/{ctx['series']['id']}/ep{ep:03d}/art/{artifact_id}"
@@ -993,6 +1085,14 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                 "그 부분은 결함이 아니다. 그 아래가 같은 공간으로 끊김 없이 이어지지 않거나, 경계에 선·띠·색 차이가 보이면 code J-1, 주요(major)로 적어라.\n"
             )
         face_first = len(sheet_cast) + 2
+        props_here = [prop_cards[pid] for pid in panel.get("prop_ids") or [] if pid in prop_cards][:MAX_PART_REFS]
+        prop_first = face_first + len(faces)
+        prop_note = (
+            "얼굴 카드 다음 그림은 이 컷에 나오는 소품의 기준 그림(소품 카드)이다: "
+            + ", ".join(f"{prop_first + i}번째 그림 = {p['name']}" for i, p in enumerate(props_here))
+            + ". 컷에 보이는 그 소품의 모양, 개수, 색, 크기 비율, 붙은 위치가 카드와 다르면 code K-3, 주요(major)로 무엇이 다른지 적어라. "
+            "각도·빛·가려짐 때문에 달라 보이는 것은 결함이 아니다."
+        ) if props_here else ""
         r = check_llm.json(
             system,
             CHECK_TASK.format(
@@ -1008,6 +1108,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                     + ", ".join(f"{face_first + i}번째 그림 = {c['name']}의 얼굴" for i, c in enumerate(face_cast))
                     + ". 얼굴은 이 카드와 비교한다."
                 ) if faces else "",
+                prop_note=prop_note,
                 master_note="그다음 그림은 작품의 화풍 기준 그림이다. 선 굵기, 채색, 명암, 질감이 이와 다르면 V-7 주요(major)로 적어라." if masters else "",
                 anchor_note=(
                     "맨 마지막 그림은 같은 장면의 바로 앞 컷(합격한 그림)이다. 장소 배치, 빛과 시간, 인물의 옷·머리·소품, 소품 상태, 인물의 화면 좌우가 "
@@ -1021,6 +1122,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             images=[thumbnail(data, 1568)]
             + [thumbnail(b, 640) for b in (sheets or [])]
             + [thumbnail(b, 512) for b in faces]
+            + [thumbnail(p["data"], 512) for p in props_here]
             + ([thumbnail(masters[0], 512)] if masters else [])
             + ([thumbnail(anchor, 768)] if anchor else []),
             effort=s.check_effort,
@@ -1118,7 +1220,10 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
              "kind": p.get("kind", "object"), "overrides": p.get("overrides", False)}
             for p in locked_objects
             if ids & set(p.get("owners") or [])
-        ][:MAX_PART_REFS]
+        ]
+        # 컷 목록의 기본 소품 카드 (잠근 부품과 같은 이름이면 잠근 부품을 써요)
+        part_refs += [p for pid in panel.get("prop_ids") or [] if (p := prop_cards.get(pid)) and p["name"] not in {q["name"] for q in part_refs}]
+        part_refs = part_refs[:MAX_PART_REFS]
         if canvas:
             use_masters = use_masters[: max(1, MAX_REFS - len(sheets) - 1)]
         # 자리가 모자라면 소품 그림부터 줄여요 (인물 시트·얼굴·앞 컷이 일관성에 더 중요해요)
@@ -1265,6 +1370,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             "drawn_in": artifact_id,
             "scene_ref": bool(anchor),
             "face_refs": [c["id"] for c in face_cast],
+            "prop_refs": [p["key"] for p in part_refs if p.get("key")],
             **repair,
             **extra,
             **({"stalled": "같은 치명 결함이 두 번 연달아 나와 더 그리지 않았어요. 인물 시트나 지시를 고친 뒤 다시 그려 주세요."} if stalled else {}),
@@ -1392,6 +1498,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             "identity_repaired": sum(1 for p in panels if (p.get("identity_repair") or {}).get("passed")),
         },
         "text_models": {"plan": getattr(plan_llm, "model", None), "check": getattr(check_llm, "model", None)},
+        "props": [{"id": p["id"], "name": p["name"], "card": p["key"]} for p in prop_cards.values()],
     }
     return body, list(costs)
 
