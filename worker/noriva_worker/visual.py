@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from .images import (
     IMAGE_MODELS, ImageGen, NoImageError, comic_page_bands, contact_sheet, continue_canvas, crop_region, hw_ratio, match_colors,
-    seam_check, thumbnail, trim_border,
+    seam_check, thumbnail, to_png, trim_border,
 )
 from .llm import JSONResult
 from .media import Media
@@ -43,6 +43,12 @@ class ArtSettings:
     color_match: float = 0.5  # 같은 장면 앞 컷과 색이 조금 어긋나면 이만큼 맞춰요 (0이면 끔)
     review_rounds: int = 2  # 검수를 몇 번 채점해 흔들림을 줄일지 (차이가 5점 넘으면 한 번 더)
     join_strips: bool = True  # 콘티에서 이어지는 컷으로 묶은 컷은 앞 컷 아래 끝을 이어받아 한 장처럼 그려요
+    # ── 인물 일관성 (같은 얼굴·옷이 모든 컷에) ──
+    face_refs: bool = True  # 인물 시트에서 정면 얼굴을 크게 잘라 '얼굴 카드'로 그림 모델과 검사에 함께 줘요 (인물마다 한 번, 검사 한 번 값)
+    identity_gate: bool = True  # 인물이 시트와 다르면(K-1 주요 이상) 점수와 상관없이 불합격이에요
+    identity_repair: bool = True  # 인물만 틀린 컷은 새로 그리지 않고, 그 그림에서 얼굴·머리·옷만 시트대로 고쳐 그려요 (컷마다 많아야 한 번)
+    plan_model: str | None = None  # 컷 목록·이야기 연결 검사에 쓸 글 모델 (없으면 기본 모델). 예: claude-fable-5-2 시험
+    check_model: str | None = None  # 컷 그림 검사에 쓸 글 모델 (없으면 기본 모델)
 
 
 class StageInputError(Exception):
@@ -244,8 +250,8 @@ ZOOM_TASK = """# 과제: 확대 검사
 
 앞선 검사는 줄인 그림을 봤다. 이번에는 같은 컷의 일부를 원본 크기로 잘라 붙였다. 줄인 그림에서 놓친 결함만 찾아라.
 - 확대 그림 순서: {order}
-- 그 뒤의 그림은 인물 시트다: {sheet_order}
-- face: 시트의 얼굴과 비교한다. 눈 모양·눈동자 색, 눈썹, 코, 입, 턱선, 피부색, 머리 모양과 색이 다르면 K-1 주요(major). 다른 사람처럼 보이면 치명(critical).
+- 그 뒤의 그림은 인물 시트와 얼굴 카드다: {sheet_order}
+- face: 시트와 얼굴 카드(있으면 얼굴 카드가 기준)의 얼굴과 비교한다. 눈 모양·눈동자 색, 눈썹, 코, 입, 턱선, 피부색, 머리 모양과 색이 다르면 K-1 주요(major). 다른 사람처럼 보이면 치명(critical).
   얼굴이 녹거나 눈·입이 일그러졌으면 AI-05 치명.
 - text: 글자처럼 보이는 획(한글·한자·알파벳·숫자, 읽을 수 없는 가짜 글자 포함)이 있으면 AI-06 치명. 단순한 붉은 무늬·문양뿐이면 결함이 아니다.
 - hand: 손가락 개수, 관절, 물건을 쥔 손이 녹아 있는지. 틀리면 AI-05 치명, 어색하면 주요.
@@ -281,7 +287,7 @@ STORY_CHECK_TASK = """# 과제: 그리기 전 이야기 연결 검사
 CHECK_TASK = """# 과제: 컷 그림 자동 결함 검사
 
 첨부한 첫 번째 그림이 검사할 컷이다. 이 컷의 지시와 지침의 AI-01~AI-14, 한국 고증 규칙으로 검사하라.
-그 뒤에 붙은 그림은 등장인물의 인물 시트(설정화)다. 순서는 아래 '인물 시트 순서'와 같다. {master_note} {anchor_note} 컷 속 인물의 얼굴형, 머리 모양과 색, 옷의 형태와 색, 고정 소품, 신발이 시트와 같은지 하나씩 비교하라. 다르면 code K-1, 주요(major)로 무엇이 어떻게 다른지 적어라.
+그 뒤에 붙은 그림은 등장인물의 인물 시트(설정화)다. 순서는 아래 '인물 시트 순서'와 같다. {face_note} {master_note} {anchor_note} 컷 속 인물의 얼굴(눈 모양과 크기, 눈썹, 코, 입, 턱선, 피부색, 표식), 머리 모양과 색, 옷의 형태와 색, 고정 소품, 신발이 시트와 같은지 인물마다 하나씩 비교하라. 다르면 code K-1, 주요(major)로 누구의 무엇이 어떻게 다른지 적어라. 시트와 다른 사람처럼 보이거나 두 인물의 얼굴이 섞였으면 K-1 치명(critical)이다. 각도·표정·빛 때문에 달라 보이는 것은 결함이 아니다.
 regions: 확대해서 다시 볼 곳. 보이는 인물 얼굴마다 face(character_id에 인물 id), 글자나 글자 같은 획이 있을 수 있는 곳(간판, 부적, 종이, 화면, 옷의 무늬)마다 text, 물건을 쥐거나 크게 보이는 손마다 hand. x, y, w, h는 그림 너비·높이에 대한 퍼센트(0~100, 왼쪽 위 기준). 많아야 6개.
 people_count에는 사람만 센다(동물과 요괴는 빼고).
 - 치명(critical): 글자·가짜 글자·한자·워터마크(간판과 부적의 글자 포함), 그림 안에 그린 컷 테두리·여백·한 장에 여러 컷(만화책 페이지처럼 보임), 인물 수가 틀림, 손·얼굴 해부학 붕괴, 일본·중국식 요소(도리이, 일본도, 기모노 등), 기존 작품과 닮음.
@@ -401,8 +407,10 @@ def _panel_prompt(
     scene: str = "",
     anchor_ref: int = 0,
     join_ref: int = 0,
+    face_cast: list[dict[str, Any]] | None = None,
 ) -> str:
     sheet_offset = n_masters
+    face_cast = face_cast or []
     if isinstance(sheet_cast, bool):  # 예전 호출: 모든 인물에 시트가 있으면 True
         sheet_cast = list(cast) if sheet_cast else []
     humans = [c for c in cast if kind_of(c) == "person"]
@@ -419,7 +427,8 @@ def _panel_prompt(
         (
             f"Reference image {anchor_ref} is the previous panel of this same scene: keep the same location layout, lighting, time of day, "
             "outfits, hairstyles, prop states and the same side of the frame for each character. Change only the camera and the moment "
-            "as described here; do not copy its composition."
+            "as described here; do not copy its composition. Faces and character designs come only from the design sheets and face "
+            "close-ups, never from this previous panel."
         )
         if anchor_ref
         else "",
@@ -446,6 +455,17 @@ def _panel_prompt(
         if sheet_cast
         else "",
         (
+            " ".join(
+                f"Reference image {i + 1 + sheet_offset + len(sheet_cast)} is the approved face close-up of {c['name']}: draw {c['name']} "
+                "as this exact same person in every angle and expression (same eye shape and size, eyebrows, nose, mouth, jawline, "
+                "skin tone, hairline and any mark), only turned and lit as the panel needs."
+                for i, c in enumerate(face_cast)
+            )
+            + (" Each character keeps their own face; never blend faces between characters." if len(face_cast) > 1 else "")
+        )
+        if face_cast
+        else "",
+        (
             f"Reference image(s) 1-{n_masters} are this series' approved style masters: match their line weight, cel shading, "
             "palette and finish exactly, but not their characters, layout or content."
         )
@@ -460,7 +480,7 @@ def _panel_prompt(
         (
             " ".join(
                 (
-                    f"Reference image {i + 1 + n_masters + len(sheet_cast)} is the approved, period-accurate "
+                    f"Reference image {i + 1 + n_masters + len(sheet_cast) + len(face_cast)} is the approved, period-accurate "
                     + {"attire": f"costume of {p['owner_name']}: dress them in exactly this cut of clothing",
                        "hair": f"hairstyle and headwear of {p['owner_name']}: copy exactly this hair construction"}.get(
                            p.get("kind", "object"), f"design of {p['name']} ({p['owner_name']}): whenever it appears in this panel draw exactly this shape, length and fittings")
@@ -502,6 +522,58 @@ def kind_of(c: dict[str, Any]) -> str:
 MAX_SHEETS = 4  # 한 컷에 넣는 인물 시트 수
 MAX_REFS = 5  # 화풍 마스터 + 인물 시트 합계
 MAX_PART_REFS = 3  # ④+에서 잠근 소품(칼·도구) 그림. 시트에 작게 그려져 모양이 흐려지는 걸 막아요
+MAX_FACE_REFS = 3  # 한 컷에 넣는 얼굴 카드 수 (사람 인물만)
+# 참조 그림 총수 한도. 우리가 쓰는 편집형 모델(nano-banana-pro, seedream)은 10장 넘게 받지만,
+# 많을수록 각 그림을 덜 따라가요. 화풍 마스터 + 시트 + 얼굴 카드 + 앞 컷까지 이만큼이면 충분해요.
+MAX_ALL_REFS = 9
+
+FACE_SCHEMA = _obj({"found": _BOOL, "x": _NUM, "y": _NUM, "w": _NUM, "h": _NUM})
+
+FACE_TASK = """# 과제: 인물 시트에서 얼굴 찾기
+
+첨부한 그림은 {name}의 인물 시트(설정화)다. 이 인물의 **정면, 무표정(또는 가장 차분한 표정) 얼굴**이 가장 크게 그려진 곳 하나를 찾아라.
+얼굴 클로즈업이 따로 있으면 그것을, 없으면 정면 전신 그림의 머리를 고른다.
+x, y, w, h는 그림 너비·높이에 대한 퍼센트(0~100, 왼쪽 위 기준)이고, 머리카락과 머리 장식, 턱 아래 목까지 넉넉히 넣는다.
+정면 얼굴이 없으면 found=false.
+"""
+
+
+def face_card_key(sheet_key: str) -> str:
+    """시트마다 얼굴 카드 저장 위치가 하나예요. 시트가 바뀌면(다른 키) 새로 만들어요."""
+    base = sheet_key.rsplit(".", 1)[0]
+    return f"{base}-face.png"
+
+
+def make_face_card(llm: "JSONModel", system: str, media: Media, c: dict[str, Any], effort: str,
+                   costs: list[dict[str, Any]]) -> str | None:
+    """인물 시트에서 정면 얼굴을 찾아 잘라 저장해요. 이미 있으면 그대로 써요 (검사 값은 인물마다 한 번).
+
+    찾지 못했으면 그 사실도 저장해서 다시 묻지 않아요 (CLAUDE.md 1-1)."""
+    sheet_key = c.get("sheet")
+    if not sheet_key:
+        return None
+    key = face_card_key(sheet_key)
+    if media.get(key) is not None:
+        return key
+    miss = _load_json(media, key + ".json")
+    if miss and miss.get("found") is False:
+        return None
+    sheet = media.get(sheet_key)
+    if sheet is None:
+        return None
+    try:
+        r = llm.json(system, FACE_TASK.format(name=c.get("name") or c.get("id")), FACE_SCHEMA,
+                     images=[thumbnail(sheet, 1568)], effort=effort, max_tokens=4000)
+    except Exception:
+        return None  # 얼굴 카드가 없어도 시트로 그릴 수 있어요
+    costs.append(r.result.cost_entry())
+    d = r.data
+    crop = crop_region(sheet, d.get("x"), d.get("y"), d.get("w"), d.get("h"), pad=0.05, max_side=768) if d.get("found") else None
+    if crop is None:
+        _save_json(media, key + ".json", {"found": False})
+        return None
+    media.put(key, to_png(crop))
+    return key
 
 
 def _sheet_key(series_id: str, char: dict[str, Any], style: str) -> str:
@@ -653,10 +725,39 @@ def judge_text(examples: list[dict[str, Any]], n: int = 12) -> str:
     )
 
 
+def llm_named(llm: JSONModel, name: str | None) -> JSONModel:
+    """같은 설정으로 다른 글 모델을 써요 (예: 컷 목록·검사만 Fable 5.2로 시험). 이름이 없거나 같거나 모르는 모델이면 그대로."""
+    from .llm import PRICES, TextModel
+
+    if not name or name == getattr(llm, "model", None) or name not in PRICES or not isinstance(llm, TextModel):
+        return llm
+    return TextModel(name, llm.effort, llm.client)
+
+
+def identity_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """인물이 시트와 다르다는 결함(K-1 주요 이상)."""
+    return [d for d in defects if str(d.get("code", "")).startswith("K-1") and d.get("severity") in ("major", "critical")]
+
+
+def only_identity_wrong(c: dict[str, Any], pass_score: int) -> bool:
+    """떨어진 이유가 인물 생김새뿐인지. 그렇다면 새로 그리지 않고 그 그림에서 인물만 고쳐요 (구도·배경은 이미 맞아요)."""
+    ids = identity_defects(c.get("defects") or [])
+    if not ids:
+        return False
+    others = [d for d in c.get("defects") or [] if d not in ids]
+    if any(d.get("severity") == "critical" for d in others):
+        return False
+    # 인물 결함을 빼면 합격선 근처인지: 인물 결함 하나에 15점씩 깎인 것으로 봐요
+    return c.get("score", 0) + 15 * len(ids) >= pass_score or c.get("identity_capped", False)
+
+
 def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media, s: ArtSettings) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     costs = Costs()
     system = render_guidelines(ctx["guidelines"])
     payload = ctx.get("payload") or {}
+    # 글 모델 시험: 작업마다 컷 목록·검사 모델을 바꿔 볼 수 있어요 (비용은 장부에 모델 이름으로 따로 남아요)
+    plan_llm = llm_named(llm, payload.get("plan_model") or s.plan_model)
+    check_llm = llm_named(llm, payload.get("check_model") or s.check_model)
     instruction = ctx.get("instruction") or ""
     prev = ctx.get("previous_body") or {}
     redraw = [int(i) for i in payload.get("panels") or []]
@@ -696,7 +797,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         if instruction:
             task += f"\n\n## 대표의 추가 지시 (가장 우선)\n{instruction}"
         # 컷이 70~80개면 컷 목록 JSON만 3만 토큰을 넘어요. 생각 토큰도 같은 한도를 쓰니 넉넉히 줘요.
-        r = llm.json(system, task, PLAN_SCHEMA, effort="medium", max_tokens=96000)
+        r = plan_llm.json(system, task, PLAN_SCHEMA, effort="medium", max_tokens=96000)
         costs.add(r.result.cost_entry())
         plan = r.data
         if fixed:
@@ -712,7 +813,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         # 그리기 전에 글로 이야기 연결을 검사하고 고쳐요 (CLAUDE.md 1-5: 돈 쓰기 전에 막을 수 있는 건 막는다).
         # 컷 목록을 먼저 저장해 두고, 검사 결과도 바로 저장해요. 다시 시작하면 둘 다 다시 만들지 않아요.
         _report(ctx, "그리기 전 이야기 연결 검사 중")
-        plan["story_check"] = story_check(llm, system, plan, costs)
+        plan["story_check"] = story_check(plan_llm, system, plan, costs)
         _save_json(media, f"{ck_base}/plan.json", {**plan, "_redraw": redraw, "_story_pending": False})
 
     if not plan["panels"]:
@@ -816,6 +917,16 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             media.put(key, trim_border(img.data))
         c["sheet"] = key
 
+    # 얼굴 카드: 시트의 정면 얼굴을 크게 잘라 둬요. 시트 한 장(4:3)에 전신 3개와 얼굴 3개가 들어가 얼굴이 작아서,
+    # 그림 모델도 검사도 얼굴을 놓쳤어요. 인물마다 한 번만 만들고 모든 회차가 같이 써요.
+    if s.face_refs:
+        _report(ctx, "얼굴 카드 준비 중")
+        for c in chars.values():
+            if kind_of(c) == "person" and c.get("sheet"):
+                fk = make_face_card(check_llm, system, media, c, s.check_effort, costs)
+                if fk:
+                    c["face"] = fk
+
     artifact_id = ctx["artifact_id"]
     ep = ctx["episode"]["number"] if ctx.get("episode") else 0
     key_base = f"series/{ctx['series']['id']}/ep{ep:03d}/art/{artifact_id}"
@@ -826,9 +937,10 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
     def check(
         panel: dict[str, Any], cast: list[dict[str, Any]], data: bytes, local: list[dict[str, Any]],
         sheet_cast: list[dict[str, Any]] | None = None, sheets: list[bytes] | None = None, anchor: bytes | None = None,
-        join: dict[str, Any] | None = None,
+        join: dict[str, Any] | None = None, face_cast: list[dict[str, Any]] | None = None, faces: list[bytes] | None = None,
     ) -> dict[str, Any]:
         sheet_cast = sheet_cast or []
+        face_cast, faces = face_cast or [], faces or []
         scene = scene_text(plan, panel)
         scene_block = ""
         if scene or panel.get("continuity"):
@@ -841,7 +953,8 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                 f"\n## 이어지는 긴 세로 컷\n이 그림의 위쪽 {round(join['overlap'] * 100)}%는 바로 앞 컷의 아래 끝을 그대로 이어받은 부분이고, 독자 화면에서 앞 컷과 겹쳐 한 장으로 보인다. "
                 "그 부분은 결함이 아니다. 그 아래가 같은 공간으로 끊김 없이 이어지지 않거나, 경계에 선·띠·색 차이가 보이면 code J-1, 주요(major)로 적어라.\n"
             )
-        r = llm.json(
+        face_first = len(sheet_cast) + 2
+        r = check_llm.json(
             system,
             CHECK_TASK.format(
                 panel=json.dumps({k2: panel.get(k2, "") for k2 in ("shot", "camera", "depth", "description", "character_ids", "avoid")}, ensure_ascii=False),
@@ -850,7 +963,12 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                 sheet_order=", ".join(f"{i + 2}번째 그림 = {c['name']}" for i, c in enumerate(sheet_cast)) or "(시트 없음)",
                 style=style,
                 medium_rule=medium_rule(chosen_medium),
-                master_note="시트 다음 그림은 작품의 화풍 기준 그림이다. 선 굵기, 채색, 명암, 질감이 이와 다르면 V-7 주요(major)로 적어라." if masters else "",
+                face_note=(
+                    "시트 다음 그림은 인물의 얼굴 카드(시트의 정면 얼굴을 크게 자른 것)다: "
+                    + ", ".join(f"{face_first + i}번째 그림 = {c['name']}의 얼굴" for i, c in enumerate(face_cast))
+                    + ". 얼굴은 이 카드와 비교한다."
+                ) if faces else "",
+                master_note="그다음 그림은 작품의 화풍 기준 그림이다. 선 굵기, 채색, 명암, 질감이 이와 다르면 V-7 주요(major)로 적어라." if masters else "",
                 anchor_note=(
                     "맨 마지막 그림은 같은 장면의 바로 앞 컷(합격한 그림)이다. 장소 배치, 빛과 시간, 인물의 옷·머리·소품, 소품 상태, 인물의 화면 좌우가 "
                     "앞 컷이나 장면 연속성표와 다르면 code K-2, 주요(major)로 무엇이 다른지 적어라. 지시한 카메라·동작의 변화는 결함이 아니다."
@@ -862,6 +980,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             CHECK_SCHEMA,
             images=[thumbnail(data, 1568)]
             + [thumbnail(b, 640) for b in (sheets or [])]
+            + [thumbnail(b, 512) for b in faces]
             + ([thumbnail(masters[0], 512)] if masters else [])
             + ([thumbnail(anchor, 768)] if anchor else []),
             effort=s.check_effort,
@@ -895,14 +1014,17 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                 who = names.get(rg.get("character_id") or "")
                 order.append(f"{len(crops)}번째 = {label}" + (f" ({who})" if kind == "face" and who else ""))
             if crops:
-                z = llm.json(
+                z = check_llm.json(
                     system,
                     ZOOM_TASK.format(
                         order=", ".join(order),
-                        sheet_order=", ".join(f"{len(crops) + i + 1}번째 = {c['name']}" for i, c in enumerate(sheet_cast)) or "(시트 없음)",
+                        sheet_order=", ".join(
+                            [f"{len(crops) + i + 1}번째 = {c['name']} 시트" for i, c in enumerate(sheet_cast)]
+                            + [f"{len(crops) + len(sheet_cast) + i + 1}번째 = {c['name']} 얼굴 카드" for i, c in enumerate(face_cast)]
+                        ) or "(시트 없음)",
                     ),
                     ZOOM_SCHEMA,
-                    images=crops + [thumbnail(b, 768) for b in (sheets or [])],
+                    images=crops + [thumbnail(b, 768) for b in (sheets or [])] + [thumbnail(b, 512) for b in faces],
                     effort=s.check_effort,
                     max_tokens=4000,
                 )
@@ -911,6 +1033,10 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                 if extra:
                     penalty = sum(15 if x["severity"] == "major" else 3 if x["severity"] == "minor" else 0 for x in extra)
                     res = {"score": max(0, res["score"] - penalty), "defects": defects + extra}
+        # 인물 일관성 관문: 시트와 다른 인물(K-1 주요 이상)은 점수가 높아도 합격시키지 않아요.
+        # 예전에는 K-1을 적고도 점수를 80 넘게 줘서, 얼굴이 바뀐 컷이 그대로 연재 후보가 됐어요.
+        if s.identity_gate and identity_defects(res["defects"]) and res["score"] >= s.pass_score:
+            res = {**res, "score": s.pass_score - 1, "identity_capped": True}
         return res
 
     def draw(panel: dict[str, Any], anchor: bytes | None = None, join_src: bytes | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -931,8 +1057,17 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             if b is not None and len(sheets) < MAX_SHEETS:
                 sheet_cast.append(c)
                 sheets.append(b)
+        # 얼굴 카드: 컷에 나오는 사람 인물마다 (시트가 들어간 인물만), 많아야 MAX_FACE_REFS장
+        face_cast: list[dict[str, Any]] = []
+        faces: list[bytes] = []
+        for c in sheet_cast:
+            fb = media.get(c["face"]) if c.get("face") and kind_of(c) == "person" else None
+            if fb is not None and len(faces) < MAX_FACE_REFS:
+                face_cast.append(c)
+                faces.append(fb)
         # 화풍 마스터는 남는 자리에 (최소 1장, 많아야 2장). 같은 장면의 앞 컷이 있으면 그 자리 하나를 내줘요.
-        use_masters = masters[: max(1, min(2, MAX_REFS - len(sheets) - (1 if anchor else 0)))]
+        # 마스터 그림 속 인물의 얼굴이 섞여 들어가지 않게, 사람이 나오는 컷은 마스터를 한 장만 넣어요.
+        use_masters = masters[: max(1, min(1 if face_cast else 2, MAX_REFS - len(sheets) - (1 if anchor else 0)))]
         ids = {c["id"] for c in cast}
         part_refs = [
             {"name": p["name"], "owner_name": ", ".join(chars[o]["name"] for o in p.get("owners") or [] if o in chars), "data": p["data"],
@@ -942,10 +1077,14 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         ][:MAX_PART_REFS]
         if canvas:
             use_masters = use_masters[: max(1, MAX_REFS - len(sheets) - 1)]
-        refs = use_masters + sheets + [p["data"] for p in part_refs] + ([anchor] if anchor else []) + ([canvas[0]] if canvas else [])
+        # 자리가 모자라면 소품 그림부터 줄여요 (인물 시트·얼굴·앞 컷이 일관성에 더 중요해요)
+        room = MAX_ALL_REFS - len(use_masters) - len(sheets) - len(faces) - (1 if anchor else 0) - (1 if canvas else 0)
+        part_refs = part_refs[: max(0, room)]
+        refs = use_masters + sheets + faces + [p["data"] for p in part_refs] + ([anchor] if anchor else []) + ([canvas[0]] if canvas else [])
         prompt = _panel_prompt(
             style, panel, cast, sheet_cast, instruction if redraw and not test_run else "", len(use_masters), base, part_refs,
             scene=scene_text(plan, panel, voice), anchor_ref=len(refs) if anchor else 0, join_ref=len(refs) if canvas else 0,
+            face_cast=face_cast,
         )
         join = {"canvas": canvas[0], "overlap": canvas[1]} if canvas else None
         # 이어 그린 그림은 테두리 자르기를 하지 않아요 (위쪽 이어받은 띠의 크기가 바뀌면 이음새가 어긋나요)
@@ -963,7 +1102,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
                     continue
                 local.append(img.cost_entry())
                 key = media.put(f"{key_base}/{panel['index']:03d}-{_model_slug(m)}.png", trim_border(img.data))
-                c = check(panel, cast, trim_border(img.data), local, sheet_cast, sheets, anchor)
+                c = check(panel, cast, trim_border(img.data), local, sheet_cast, sheets, anchor, None, face_cast, faces)
                 variants.append({"model": m, "image": key, **c, "passed": bool(_rank(c, s.pass_score)[0])})
             ok = [v for v in variants if "image" in v]
             best = ok[0] if ok else {"image": None, "score": 0, "defects": [], "passed": False}
@@ -983,9 +1122,14 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             if old is None:
                 break
             n_old = k
-            cands.append({"image": old_key, "reused": True, **check(panel, cast, old, local, sheet_cast, sheets, anchor, join)})
+            cands.append({"image": old_key, "reused": True, **check(panel, cast, old, local, sheet_cast, sheets, anchor, join, face_cast, faces)})
             if _rank(cands[-1], s.pass_score)[0]:
                 break
+        fix_key = f"{key_base}/{panel['index']:03d}-fix.png"
+        if n_old and not any(_rank(c, s.pass_score)[0] for c in cands) and (old_fix := media.get(fix_key)) is not None:
+            # 지난 시도에서 인물만 고쳐 그린 그림이 있으면 새로 그리기 전에 그것부터 검사해요 (이미 돈을 쓴 그림이에요)
+            cands.append({"image": fix_key, "reused": True, "repaired_from": cands[-1]["image"],
+                          **check(panel, cast, old_fix, local, sheet_cast, sheets, anchor, join, face_cast, faces)})
         for k in range(s.candidates):
             if cands and _rank(max(cands, key=lambda c: _rank(c, s.pass_score)), s.pass_score)[0]:
                 break  # 다시 쓴 그림이 합격이면 새로 그리지 않아요
@@ -998,7 +1142,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             local.append(img.cost_entry())
             data = tidy(img.data)
             key = media.put(f"{key_base}/{panel['index']:03d}-{k + 1 + n_old}.png", data)
-            cands.append({"image": key, **check(panel, cast, data, local, sheet_cast, sheets, anchor, join)})
+            cands.append({"image": key, **check(panel, cast, data, local, sheet_cast, sheets, anchor, join, face_cast, faces)})
             if _rank(cands[-1], s.pass_score)[0]:
                 break  # 합격 후보가 나오면 더 그리지 않아요
             if len(cands) >= 2 and _same_critical(cands[-1], cands[-2]):
@@ -1011,6 +1155,41 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             out.pop("variants", None)
             return out, local
         best = max(cands, key=lambda c: _rank(c, s.pass_score))
+        repair: dict[str, Any] = {}
+        if (s.identity_repair and not canvas and sheets and not _rank(best, s.pass_score)[0]
+                and only_identity_wrong(best, s.pass_score)):
+            # 인물 고쳐 그리기: 구도·배경·빛은 맞고 인물 생김새만 틀린 그림이에요. 새로 그리면 구도까지 다시 운에 맡기니,
+            # 이 그림을 바탕으로 인물만 시트·얼굴 카드대로 고쳐요 (그림 한 장 + 검사 한 번, 컷마다 많아야 한 번).
+            fixed = None if any(c["image"] == fix_key for c in cands) else media.get(fix_key)  # 다시 시작한 작업이면 고친 그림을 다시 써요
+            src = media.get(best["image"])
+            if fixed is None and src is not None:
+                wrong = "; ".join(d.get("note", "") for d in identity_defects(best["defects"]))[:600]
+                fix_prompt = (
+                    "Reference image 1 is a finished webtoon panel. Return the same panel with exactly the same composition, camera, "
+                    "poses, background, lighting, colors, line style and framing. Correct only the characters' faces, hair, outfits "
+                    "and props so each character matches their design sheet"
+                    + (" and face close-up" if faces else "") + ". "
+                    + " ".join(f"Reference image {i + 2} is the design sheet for {c['name']}." for i, c in enumerate(sheet_cast))
+                    + " ".join(f" Reference image {i + 2 + len(sheets)} is the face close-up of {c['name']}." for i, c in enumerate(face_cast))
+                    + f" What is wrong now: {wrong}"
+                    + " No text, letters, speech bubbles, borders or watermark."
+                )
+                try:
+                    img = images.generate(fix_prompt, seed=seed0 + 50, references=[src] + sheets + faces, aspect_ratio=aspect, model=model)
+                except NoImageError:
+                    img = None
+                if img is not None:
+                    local.append(img.cost_entry())
+                    fixed = trim_border(img.data)
+                    media.put(fix_key, fixed)  # 돈을 쓴 그림은 바로 저장해요 (CLAUDE.md 1-1)
+            if fixed is not None:
+                fc = {"image": fix_key, "repaired_from": best["image"],
+                      **check(panel, cast, fixed, local, sheet_cast, sheets, anchor, join, face_cast, faces)}
+                repair = {"identity_repair": {"from": best["image"], "score": fc["score"], "passed": bool(_rank(fc, s.pass_score)[0])}}
+                cands.append(fc)
+                best = max(cands, key=lambda c: _rank(c, s.pass_score))
+        if not repair and best.get("repaired_from"):
+            repair = {"identity_repair": {"from": best["repaired_from"], "score": best["score"], "passed": bool(_rank(best, s.pass_score)[0])}}
         passed = bool(_rank(best, s.pass_score)[0])
         image_key = best["image"]
         extra: dict[str, Any] = {}
@@ -1041,6 +1220,8 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             "candidates": [{"image": c["image"], "score": c["score"]} for c in cands],
             "drawn_in": artifact_id,
             "scene_ref": bool(anchor),
+            "face_refs": [c["id"] for c in face_cast],
+            **repair,
             **extra,
             **({"stalled": "같은 치명 결함이 두 번 연달아 나와 더 그리지 않았어요. 인물 시트나 지시를 고친 뒤 다시 그려 주세요."} if stalled else {}),
         }
@@ -1080,7 +1261,9 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         if not s.scene_refs or not isinstance(panel.get("scene"), int):
             return None
         with lock:
-            prev_panels = [p for i, p in passed_by_index.items() if i < panel["index"] and p.get("scene") == panel["scene"]]
+            # 인물이 시트와 다르다고 적힌 컷은 앞 컷 참고로 쓰지 않아요. 틀린 얼굴이 다음 컷으로 번져 갔어요.
+            prev_panels = [p for i, p in passed_by_index.items() if i < panel["index"] and p.get("scene") == panel["scene"]
+                           and not identity_defects(p.get("defects") or [])]
         if not prev_panels:
             return None
         return media.get(max(prev_panels, key=lambda p: p["index"])["image"])
@@ -1159,7 +1342,12 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
             "drawn": len(panels) - len(pending),
             "passed": len(panels) - len(pending) - len(flagged),
             "average_score": round(sum(scores) / len(scores), 1) if scores else 0,
+            # 인물 일관성 지표: 전후 비교에 써요
+            "identity_flagged": sum(1 for p in panels if p.get("image") and identity_defects(p.get("defects") or [])),
+            "identity_repairs": sum(1 for p in panels if p.get("identity_repair")),
+            "identity_repaired": sum(1 for p in panels if (p.get("identity_repair") or {}).get("passed")),
         },
+        "text_models": {"plan": getattr(plan_llm, "model", None), "check": getattr(check_llm, "model", None)},
     }
     return body, list(costs)
 

@@ -49,6 +49,8 @@ def tools_from_config(cfg: Config) -> Tools:
             max_panels=cfg.art_max_panels,
             parallel=cfg.art_parallel,
             test_panels=cfg.art_test_panels,
+            plan_model=cfg.art_plan_model or None,
+            check_model=cfg.art_check_model or None,
         ),
     )
 

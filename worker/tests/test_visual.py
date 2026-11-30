@@ -167,6 +167,16 @@ class FakeModel:
             self.sheet_seen[key] = self.sheet_seen.get(key, 0) + 1
             ok = self.sheet_seen[key] % 2 == 0
             data = {"defects": [{"code": "K-1", "severity": "minor", "note": "작은 차이"}] if ok else [{"code": "GA-3", "severity": "critical", "note": "일본도"}]}
+        elif "found" in props:
+            # 인물 시트에서 정면 얼굴 찾기
+            self.face_calls = getattr(self, "face_calls", 0) + 1
+            data = {"found": getattr(self, "face_found", False), "x": 10, "y": 10, "w": 50, "h": 50}
+        elif "people_count" in props and getattr(self, "identity_once", False) and '"id": "hana"' in task and not getattr(self, "id_done", False):
+            # 점수는 높지만 인물 얼굴이 시트와 달라요 (예전에는 이대로 합격했어요)
+            self.id_done = True
+            self.checks += 1
+            self.check_images = getattr(self, "check_images", []) + [len(images or [])]
+            data = {"score": 92, "people_count": 1, "defects": [{"code": "K-1", "severity": "major", "note": "하나의 눈매와 턱선이 시트와 달라요"}]}
         elif "people_count" in props:
             self.checks += 1
             self.check_images = getattr(self, "check_images", []) + [len(images or [])]
@@ -1243,3 +1253,84 @@ def test_owner_verdicts_tune_the_checker(store, tmp_path):
     _run(store, tools, sid, eid, "art", [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})])
     checks = [t for props, t, _ in model.calls if "people_count" in props]
     assert checks and all("눈이 번들거림" in t for t in checks)
+
+
+def test_identity_gate_repairs_only_the_character_and_reuses_face_cards(store, tmp_path):
+    """인물이 시트와 다르면 점수가 높아도 불합격이고, 새로 그리지 않고 그 그림에서 인물만 시트·얼굴 카드대로 고쳐요.
+    얼굴 카드는 인물마다 한 번만 만들고, 다시 시작한 작업은 고친 그림을 다시 그리지 않아요 (CLAUDE.md 1-1, 1-7)."""
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.face_found, model.identity_once = True, True, True
+    settings = ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0)
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+
+    hana = next(ch for ch in art["characters"] if ch["id"] == "hana")
+    assert hana["face"].endswith("-face.png") and (tmp_path / hana["face"]).exists()
+    assert model.face_calls == 1
+    p2 = art["panels"][1]
+    # 첫 그림은 92점이지만 K-1(주요)이라 불합격 → 인물만 고친 그림이 합격
+    assert p2["passed"] and p2["image"].endswith("-fix.png")
+    assert p2["identity_repair"]["passed"] and p2["identity_repair"]["from"].endswith("002-1.png")
+    assert p2["face_refs"] == ["hana"]
+    # 그리기: 시트 1 + 1컷 1 + 2컷 1 + 고치기 1
+    assert len(images.prompts) == 4
+    fix_prompt, n_refs = images.prompts[-1]
+    assert "Correct only the characters' faces" in fix_prompt and n_refs == 3  # 원래 그림 + 시트 + 얼굴 카드
+    draw_prompt, draw_refs = images.prompts[2]
+    assert "face close-up of 하나" in draw_prompt and draw_refs == 2  # 시트 + 얼굴 카드 (마스터 없음)
+    assert model.check_images[1] == 3  # 2컷 검사: 컷 + 시트 + 얼굴 카드
+    assert art["summary"]["identity_repairs"] == 1 and art["summary"]["identity_repaired"] == 1
+    assert art["summary"]["identity_flagged"] == 0
+
+    # 같은 결과물을 다시 돌리면(작업기 종료 뒤) 얼굴 카드도, 고친 그림도 다시 그리지 않아요
+    from noriva_worker.visual import run_art
+    ctx = {"guidelines": [], "payload": {}, "series": {"id": str(sid), "brief": {}}, "episode": {"number": 1},
+           "artifact_id": "again", "inputs": [("콘티", "콘티")], "input_bodies": {}}
+    media.put(f"series/{sid}/ep001/art/again/002-1.png", media.get(p2["candidates"][0]["image"]))
+    media.put(f"series/{sid}/ep001/art/again/002-fix.png", media.get(p2["image"]))
+    model.id_done = False
+    before = len(images.prompts)
+    body, _ = run_art(ctx, model, images, media, settings)
+    assert model.face_calls == 1
+    assert len(images.prompts) == before + 1  # 1컷만 새로 그려요 (2컷은 저장된 그림을 검사만)
+    assert body["panels"][1]["image"].endswith("again/002-fix.png") and body["panels"][1]["passed"]
+    assert body["summary"]["identity_repaired"] == 1
+
+
+def test_identity_gate_off_keeps_old_behavior_and_face_miss_is_remembered(store, tmp_path):
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.identity_once = True, True  # 얼굴을 못 찾아요
+    settings = ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0, identity_gate=False, identity_repair=False)
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    assert art["panels"][1]["passed"] and art["summary"]["identity_flagged"] == 1
+    assert "face" not in art["characters"][0]
+    # 못 찾은 것도 저장해서 다음 회차에 다시 묻지 않아요
+    _run(store, tools, sid, eid, "art", inputs)
+    assert model.face_calls == 1
+
+
+def test_llm_named_switches_only_known_text_models():
+    from noriva_worker.llm import TextModel, cost_of
+    from noriva_worker.visual import llm_named, only_identity_wrong
+
+    base = TextModel("claude-opus-5-5", "high", client=object())
+    fable = llm_named(base, "claude-fable-5-2")
+    assert fable.model == "claude-fable-5-2" and fable.effort == "high" and fable.client is base.client
+    assert llm_named(base, None) is base and llm_named(base, "gpt-x") is base
+    fake = FakeModel()
+    assert llm_named(fake, "claude-fable-5-2") is fake
+    assert cost_of("claude-fable-5-2", {"input_tokens": 1_000_000}) == 8.0
+    # 인물 말고 다른 치명 결함이 있으면 고쳐 그리지 않고 새로 그려요
+    k1 = {"code": "K-1", "severity": "major", "note": "얼굴"}
+    assert only_identity_wrong({"score": 79, "defects": [k1], "identity_capped": True}, 80)
+    assert not only_identity_wrong({"score": 79, "defects": [k1, {"code": "AI-06", "severity": "critical", "note": "글자"}]}, 80)
+    assert not only_identity_wrong({"score": 40, "defects": [k1]}, 80)
