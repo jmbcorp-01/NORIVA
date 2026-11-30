@@ -9,6 +9,9 @@ import { creditBlockers } from "./credits";
 import { seriesCreditsOf } from "./credits-store";
 import { novelChars, readMinutes, toNovelParagraphs } from "./novel-text";
 
+/** 독자 화면 lib/reader.ts의 EASY_LOCALE과 같은 값 (reader.ts는 독자 전용이라 여기서 따로 적어요) */
+const EASY_LOCALE = "ko-easy";
+
 const { episodes, episodeAssets, episodeTexts, series, decisionLedger, artifacts } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -105,6 +108,37 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
   // 유료 웹툰이면 공개본 그림을 비공개 저장소로 옮겨요 (독자에게는 서명 주소로만 보여줘요)
   const [s] = await db.select({ paid: series.paid }).from(series).where(eq(series.id, ep.seriesId));
   if (s?.paid && format === "webtoon") await protectSeriesPanels(ep.seriesId);
+}
+
+/**
+ * 웹소설 쉬운 버전 공개 (독자 '쉬운 글로 보기' 토글). 본 공개본은 그대로 두고 한국어 쉬운 버전만 따로 굳혀요.
+ * ⑥ 집필의 '난이도 맞춰 다시 쓰기' 결과 중 작품 난이도보다 쉬운 원고만 쓸 수 있고, 금지 표현이 있으면 공개하지 않아요.
+ */
+export async function publishEasyText(episodeId: string, artifactId: string, actor: string, reviewed: boolean) {
+  if (!reviewed) throw new StudioError("쉬운 버전은 퇴고를 거치지 않아요. 직접 읽어 봤다고 표시해 주세요");
+  const [ep] = await db.select().from(episodes).where(eq(episodes.id, episodeId));
+  if (!ep) throw new StudioError("회차를 찾을 수 없어요");
+  if (ep.status !== "published" && ep.status !== "scheduled") throw new StudioError("본 회차를 먼저 공개해야 쉬운 버전을 붙일 수 있어요");
+  const [a] = await db.select().from(artifacts).where(and(eq(artifacts.id, artifactId), eq(artifacts.episodeId, episodeId), eq(artifacts.stage, "manuscript")));
+  const body = a?.body as { markdown?: unknown; rewrite?: { level?: number } } | undefined;
+  if (!a || typeof body?.markdown !== "string" || typeof body.rewrite?.level !== "number") throw new StudioError("난이도 맞춰 다시 쓴 원고가 아니에요");
+  const [sr] = await db.select({ brief: series.brief }).from(series).where(eq(series.id, ep.seriesId));
+  const target = sr?.brief.voice?.level ?? 3;
+  if (body.rewrite.level >= target) throw new StudioError(`작품 난이도(${target}단계)보다 쉬운 원고만 쉬운 버전으로 공개할 수 있어요`);
+  const paragraphs = toNovelParagraphs(body.markdown);
+  if (paragraphs.length < 3) throw new StudioError("다시 쓴 원고에 본문이 없어요");
+  const banned = await db.select({ term: schema.bannedTerms.term }).from(schema.bannedTerms).where(and(eq(schema.bannedTerms.active, true), eq(schema.bannedTerms.kind, "dialogue_ko")));
+  const hit = banned.find((b) => body.markdown!.toString().includes(b.term));
+  if (hit) throw new StudioError(`금지 표현 '${hit.term}'이 있어요. 고친 뒤 공개해 주세요`);
+  const chars = novelChars(paragraphs);
+  const v = { paragraphs, chars, readMinutes: readMinutes(chars), sourceArtifactId: a.id };
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(episodeTexts)
+      .values({ episodeId, locale: EASY_LOCALE, ...v })
+      .onConflictDoUpdate({ target: [episodeTexts.episodeId, episodeTexts.locale], set: { ...v, updatedAt: new Date() } });
+    await tx.insert(decisionLedger).values({ artifactId: a.id, seriesId: ep.seriesId, actor, action: "publish", note: `${ep.number}화 쉬운 버전(${body.rewrite!.level}단계) 공개` });
+  });
 }
 
 export async function unpublishEpisode(episodeId: string, actor: string) {

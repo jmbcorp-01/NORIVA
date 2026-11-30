@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import Any
 
 from .visual import _arr, _obj, _report
+from .voice import stage_rules as voice_rules
+from .voice import voice_of
 
 _STR = {"type": "string"}
 
@@ -73,8 +75,15 @@ REVISE_NOTE = """
 위 초안을 바탕으로 걸린 규칙을 모두 고친 완성본 전체를 다시 써라. 걸리지 않은 부분과 승인된 앞 단계의 내용은 바꾸지 마라."""
 
 
+def rules_for(stage: str, ctx: dict[str, Any]) -> list[tuple[str, str]]:
+    """늘 점검하는 규칙: 이야기 연결 규칙 + 작품 문체 프로필의 난이도·말투 규칙"""
+    series = ctx.get("series") or {}
+    fmt = "novel" if series.get("format") == "novel" else "webtoon"
+    return list(STAGE_RULES.get(stage, [])) + voice_rules(voice_of(series), stage, fmt)
+
+
 def _extra(stage: str, ctx: dict[str, Any]) -> str:
-    rules = STAGE_RULES.get(stage)
+    rules = rules_for(stage, ctx)
     if not rules:
         return ""
     out = ["", "## 이 단계에서 늘 점검하는 규칙 (모두 major, 반드시 items에 넣는다)"] + [f"- {c} {t}" for c, t in rules]
@@ -88,7 +97,7 @@ def _check(llm: Any, system: str, draft: str, stage: str = "", ctx: dict[str, An
     r = llm.json(system, task, CHECK_SCHEMA, effort="medium", max_tokens=12000)
     data = r.data
     # 이야기 연결 규칙은 지침에 없어도 늘 주요(major)로 봐요
-    codes = {c for c, _ in STAGE_RULES.get(stage, [])}
+    codes = {c for c, _ in rules_for(stage, ctx or {})}
     for i in data.get("items") or []:
         if i.get("code") in codes:
             i["severity"] = "major"
@@ -102,7 +111,7 @@ def write_checked(stage: str, ctx: dict[str, Any], writer: Any, system: str, tas
     costs.append(r.cost_entry())
     draft = r.text
     body: dict[str, Any] = {"markdown": draft, "stage": stage}
-    if not hasattr(writer, "json") or not (ctx.get("guidelines") or stage in STAGE_RULES):
+    if not hasattr(writer, "json") or not (ctx.get("guidelines") or rules_for(stage, ctx)):
         return body, costs
 
     _report(ctx, "지침으로 스스로 점검 중")

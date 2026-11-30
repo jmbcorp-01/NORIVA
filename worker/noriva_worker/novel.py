@@ -11,6 +11,7 @@ from typing import Any
 
 from .textcheck import write_checked
 from .visual import StageInputError, _arr, _obj, _report
+from .voice import LEVELS, analyze, clamp_level, render_voice, voice_of
 
 # 한 회 분량 (공백 포함, 줄바꿈과 제목 줄 제외)
 TARGET_MIN, TARGET_MAX = 5000, 5500
@@ -74,6 +75,65 @@ def run_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str) -> 
                 body["length_fixed"] = True
                 st = fixed
     body["stats"] = st
+    voice = voice_of(ctx.get("series"))
+    if voice:
+        body["voice"] = analyze(body["markdown"], voice["level"])
+    return body, costs
+
+
+REWRITE_TASK = """# 과제: ⑥ 집필 — 난이도 맞춰 다시 쓰기
+
+아래 '원고'를 어휘 난이도 {label}에 맞게 다시 써라. 줄거리, 사건과 장면 순서, 대사의 뜻, 인물 말투, 절단은 그대로 둔다.
+바꾸는 것은 문장 길이와 어휘뿐이다.
+- 문장 길이: 평균 {avg}자 안팎, 한 문장 {max_len}자를 넘기지 않는다. 긴 문장은 나누고, 너무 짧게 끊긴 문장은 이어도 된다
+- 한자어: {hanja}
+- 전문용어·고어: {jargon}
+- 지금 원고의 어림 난이도: {score}단계 (평균 문장 {cur_avg}자, 목표보다 어려운 말 {hard})
+- 분량은 원고와 비슷하게(±10%). 첫 줄 '# 회차 제목'을 그대로 두고, 본문만 쓴다. 설명이나 메모는 쓰지 마라.
+{voice}
+## 원고
+{draft}
+{instruction}"""
+
+
+def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """승인 전·후의 집필 원고를 고른 난이도로 다시 써요. 쓰기 한 번만 들고(약 $0.2~0.4), 플롯은 다시 만들지 않아요."""
+    payload = ctx.get("payload") or {}
+    level = clamp_level(payload.get("rewrite_level"))
+    base = ctx.get("previous_body") or {}
+    draft = base.get("markdown") if isinstance(base, dict) else None
+    if not isinstance(draft, str) or not draft.strip():
+        raise StageInputError("다시 쓸 집필 원고를 찾지 못했어요. ⑥ 집필을 먼저 만들어 주세요.")
+    L = LEVELS[level]
+    before = analyze(draft, level)
+    voice = voice_of(ctx.get("series"))
+    task = REWRITE_TASK.format(
+        label=L["label"],
+        avg=L["avgSentence"],
+        max_len=L["maxSentence"],
+        hanja=L["hanja"],
+        jargon=L["jargon"],
+        score=before["score"],
+        cur_avg=before["avg_sentence"],
+        hard=", ".join(f"{w['word']}→{w['easy']}" for w in before["hard_words"][:20]) or "없음",
+        voice=render_voice({**voice, "level": level} if voice else None, "novel", "manuscript"),
+        draft=draft,
+        instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
+    )
+    _report(ctx, f"{L['label']}로 다시 쓰는 중")
+    r = writer.write(system, task)
+    costs = [r.cost_entry()]
+    text = r.text.strip()
+    if not text:
+        raise StageInputError("다시 쓴 원고가 비어 있어요. 잠시 뒤 다시 눌러 주세요.")
+    body = {
+        "stage": "manuscript",
+        "markdown": text,
+        "stats": stats(text),
+        "length_fixed": False,
+        "voice": analyze(text, level),
+        "rewrite": {"level": level, "before": before, "base_stats": stats(draft)},
+    }
     return body, costs
 
 
@@ -100,7 +160,7 @@ COPYEDIT_TASK = """# 과제: ⑦ 퇴고·교정
 4. 반복: 가까이에서 되풀이되는 단어·어미·문장 구조
 5. 설정 충돌: 인물 이름·호칭·존댓말·나이·시간 순서·세계 규칙이 '승인된 앞 단계'와 앞 회차에 맞는지
 6. 금지 소재(B-1~B-5)와 민감 사항(X-1~X-6): 고치지 말고 warnings에 원문 그대로 인용해 올린다
-{banned}
+{banned}{voice}
 출력
 - revised: 고친 본문 전체 (첫 줄 회차 제목 포함, 원고와 같은 형식)
 - changes: 고친 곳마다 before(원문 그대로 한 문장 이내), after, reason(한 문장), kind. 많아야 60개, 중요한 것부터
@@ -118,6 +178,7 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
     if not isinstance(draft, str) or not draft.strip():
         raise StageInputError("승인된 ⑥ 집필 원고가 없어요. ⑥ 집필을 먼저 승인해 주세요.")
     before = stats(draft)
+    voice = voice_of(ctx.get("series"))
     banned = [t["term"] for t in ctx.get("banned_terms") or [] if t.get("kind") == "dialogue_ko"]
     inputs = "".join(f"\n## 승인된 앞 단계: {label}\n{text}\n" for label, text in ctx.get("inputs") or [] if label != "집필 원고")
     task = COPYEDIT_TASK.format(
@@ -125,6 +186,13 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
         hi=TARGET_MAX,
         chars=before["chars"],
         banned=("7. 금지 표현: " + "; ".join(banned) + "\n") if banned else "",
+        voice=(
+            "8. 문체·난이도: 아래 '문체·난이도' 절에 맞지 않는 문장(너무 긴 문장, 목표보다 어려운 말, 말투 카드와 다른 대사)을 고친다. kind는 style\n"
+            + render_voice(voice, "novel", "copyedit")
+            + "\n"
+        )
+        if voice
+        else "",
         draft=draft,
         inputs=inputs,
         instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
@@ -148,4 +216,6 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
         "stats": after,
         "stats_before": before,
     }
+    if voice:
+        body["voice"] = analyze(revised, voice["level"])
     return body, [r.result.cost_entry()]

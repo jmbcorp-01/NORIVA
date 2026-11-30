@@ -1,0 +1,75 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { analyzeText, bubbleCap, cleanVoice, findWords, glossaryFor, levelWarning, recommendLevel, splitGloss, voiceOf } from "./voice";
+
+const HARD =
+  "# 1화\n\n삼경이 지나자 망자의 혼백이 서낭당 금줄 너머로 스며들었고, 강신무는 명두를 들어 역신의 기척을 가늠하며 진오귀굿의 공수를 기다렸다. 괴이한 일이었다.\n\n* * *\n\n“영험한 무녀라더니.” 박수무당이 웃었다! 漢字 두 字.";
+
+describe("문체·난이도", () => {
+  it("작업기와 같은 기준표 파일을 써요", () => {
+    const web = readFileSync(resolve(__dirname, "voice-data.json"), "utf8");
+    const worker = readFileSync(resolve(__dirname, "../../../worker/noriva_worker/voice_data.json"), "utf8");
+    expect(web).toBe(worker);
+  });
+
+  it("작업기 voice.analyze와 같은 값을 내요", () => {
+    // worker/tests: analyze(HARD, 2)의 결과를 그대로 옮겨 둔 값
+    const a = analyzeText(HARD, 2);
+    expect({ score: a.score, level: a.level, status: a.status, sentences: a.sentences, avg: a.avg_sentence, long: a.long_sentences, hanja: a.hanja_chars }).toEqual({
+      score: 3.6,
+      level: 4,
+      status: "hard",
+      sentences: 5,
+      avg: 22,
+      long: 1,
+      hanja: 3,
+    });
+    expect(a.hard_words.map((w) => w.word)).toEqual(["진오귀굿", "강신무", "명두", "역신", "삼경", "서낭당", "금줄", "혼백", "망자", "영험하다", "괴이하다", "박수무당", "무녀"]);
+    const easy = analyzeText('# 1화\n\n비가 왔다. 문이 열렸다. "누구야?" 수로가 물었다.', 2);
+    expect([easy.score, easy.status, easy.sentences, easy.avg_sentence]).toEqual([1, "easy", 4, 6.3]);
+  });
+
+  it("긴 말부터 찾고 활용형도 세요", () => {
+    const hits = Object.fromEntries(findWords("박수무당이 괴이한 소리를 들었다. 괴이했다.").map((w) => [w.word, w.count]));
+    expect(hits["박수무당"]).toBe(1);
+    expect(hits["괴이하다"]).toBe(2);
+  });
+
+  it("연령 등급과 난이도를 이어 추천해요", () => {
+    expect(recommendLevel("all")).toBe(2);
+    expect(recommendLevel("15")).toBe(3);
+    expect(levelWarning("all", 5)).toContain("2단계");
+    expect(levelWarning("15", 4)).toBeNull();
+  });
+
+  it("말풍선 글자 수는 대사·내레이션 난이도를 따라요", () => {
+    const v = voiceOf({ tone: "", ageRating: "12", audience: "", memo: "", voice: { style: "plain", level: 2, parts: { narration: { level: 4 } } } })!;
+    expect(bubbleCap(v, "dialogue")).toBe(25);
+    expect(bubbleCap(v, "narration")).toBe(60);
+  });
+
+  it("저장할 때 모르는 값은 버려요", () => {
+    const v = cleanVoice({
+      style: "weird" as never,
+      level: 9,
+      artTone: { on: true, map: { eerie: "dark_eerie", nope: "bright", sad: "bogus" } },
+      speech: [{ name: " 수로 ", politeness: "casual", dialect: "", archaic: false, tics: "", sample: "" }, { name: "", politeness: "", dialect: "", archaic: false, tics: "", sample: "" }],
+      glossary: [{ term: "소금 고리", meaning: "귀신을 막는 소금 원" }, { term: "빈 뜻", meaning: "" }],
+    });
+    expect(v.style).toBe("");
+    expect(v.level).toBe(5);
+    expect(v.artTone).toEqual({ on: true, map: { eerie: "dark_eerie" } });
+    expect(v.speech?.map((c) => c.name)).toEqual(["수로"]);
+    expect(v.glossary).toHaveLength(1);
+  });
+
+  it("독자 어휘 풀이: 작품 용어와 어려운 말만, 긴 말부터", () => {
+    const text = "박수무당이 소금 고리 앞에서 부적을 태웠다.";
+    const g = glossaryFor(text, [{ term: "소금 고리", meaning: "귀신을 막는 소금 원" }]);
+    expect(g.map((x) => x.term)).toEqual(["소금 고리", "박수무당"]); // 부적은 2단계라 풀지 않아요
+    const pieces = splitGloss(text, g);
+    expect(pieces.map((p) => p.t).join("")).toBe(text);
+    expect(pieces.filter((p) => p.g).map((p) => p.t)).toEqual(["박수무당", "소금 고리"]);
+  });
+});

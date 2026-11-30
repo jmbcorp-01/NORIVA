@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .voice import render_voice, voice_of
+
 STAGE_LABEL = {
     "concept": "① 장르·소재 → 기획안",
     "story": "② 스토리",
@@ -151,6 +153,12 @@ def render_task(stage: str, ctx: dict[str, Any]) -> str:
         f"- 톤: {brief.get('tone', '')}",
         f"- 대상 독자: {brief.get('audience', '')}",
         f"- 대표 메모: {brief.get('memo', '')}",
+    ]
+    # 작품 문체 프로필(문체·난이도·말투 카드)이 있으면 모든 글 단계가 같이 읽어요
+    voice_block = render_voice(voice_of(s), "novel" if is_novel(ctx) else "webtoon", stage, ctx.get("payload"))
+    if voice_block:
+        out.append(voice_block)
+    out += [
         "",
         "## 뿌리 소재",
     ]

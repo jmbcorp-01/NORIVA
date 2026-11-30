@@ -22,14 +22,17 @@ import { ResumePrompt, TextSettingsButton } from "@/components/reader/text-setti
 import { episodeProgress } from "@/lib/library";
 import { parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, textStyle } from "@/lib/novel-text";
 import { cookies } from "next/headers";
+import { GlossText } from "@/components/reader/gloss";
+import { GlossLayer } from "@/components/reader/gloss-layer";
+import { glossaryFor, type GlossEntry } from "@/lib/voice";
 
 export const dynamic = "force-dynamic";
 
-async function load(params: Promise<{ slug: string; ep: string }>) {
+async function load(params: Promise<{ slug: string; ep: string }>, easy = false) {
   const { slug, ep } = await params;
   if (!/^\d{1,4}$/.test(ep)) return null;
   const locale = await getLocale();
-  return { locale, data: await getEpisode(slug, Number(ep), locale) };
+  return { locale, data: await getEpisode(slug, Number(ep), locale, { easy }) };
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string; ep: string }> }): Promise<Metadata> {
@@ -44,8 +47,8 @@ const GAP = { none: "mt-0", normal: "mt-6", long: "mt-20" } as const;
  * 뷰어: 웹툰은 세로로 이어지는 컷 위에 고른 언어의 말풍선을 얹어요. 글자 크기는 화면 폭에 맞춰 커지고 작아져요.
  * 웹소설은 문단을 이어 보여주고, 독자가 고른 글자 크기·줄 간격·글꼴·배경을 써요 (07번 2단계).
  */
-export default async function Viewer({ params }: { params: Promise<{ slug: string; ep: string }> }) {
-  const r = await load(params);
+export default async function Viewer({ params, searchParams }: { params: Promise<{ slug: string; ep: string }>; searchParams: Promise<{ v?: string }> }) {
+  const r = await load(params, (await searchParams).v === "easy");
   if (!r?.data) notFound();
   const { locale, data } = r;
   const t = DICT[locale];
@@ -70,6 +73,10 @@ export default async function Viewer({ params }: { params: Promise<{ slug: strin
   const paragraphs = data.kind === "novel" ? data.paragraphs : [];
   const seen = novel && reader ? await episodeProgress(reader.id, episode.id) : null;
   const resumeAt = seen ? resumeParagraph(seen.max, paragraphs.length) : null;
+  // 어휘 풀이: 작품 용어와 어려운 말(무속·민속·고어)을 누르면 뜻이 떠요. 한국어 글에만 붙여요
+  const koText = data.kind === "novel" ? (data.textLocale === "ko" ? paragraphs.join("\n") : "") : locale === "ko" ? panels.flatMap((p) => p.bubbles.map((b) => b.text)).join("\n") : "";
+  const gloss = koText ? glossaryFor(koText, s.glossary) : [];
+  const easyHref = data.kind === "novel" && data.hasEasy ? `/series/${s.slug}/${episode.number}${data.easy ? "" : "?v=easy"}` : null;
   const nav = "flex h-12 flex-1 items-center justify-center rounded-[6px] border border-line bg-paper-raised text-[14px]";
 
   return (
@@ -140,8 +147,17 @@ export default async function Viewer({ params }: { params: Promise<{ slug: strin
           <h1 className="sr-only">
             {s.title} {t.epNo(episode.number)} {episode.title}
           </h1>
+          {gloss.length ? <GlossLayer closeLabel={t.glossClose} /> : null}
           {data.kind === "novel" ? (
             <>
+              {easyHref ? (
+                <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-paper-sunk px-3 py-2 text-[13px] text-ink-soft">
+                  <span>{data.easy ? t.easyNote : t.easyAsk}</span>
+                  <Link href={easyHref} className="inline-flex h-9 items-center rounded-full border border-line-strong bg-paper-raised px-3.5 font-semibold text-ink" aria-pressed={data.easy}>
+                    {data.easy ? t.easyOff : t.easyOn}
+                  </Link>
+                </div>
+              ) : null}
               {resumeAt ? <ResumePrompt at={resumeAt} ask={t.resumeAsk} go={t.resumeGo} close={t.close} /> : null}
               {data.textLocale !== locale && t.koOnly ? <p className="mx-4 mt-4 rounded-[6px] bg-paper-sunk px-3 py-2.5 text-[13px] text-ink-soft">{t.koOnly}</p> : null}
               <NovelBody
@@ -150,10 +166,12 @@ export default async function Viewer({ params }: { params: Promise<{ slug: strin
                 title={episode.title}
                 minutes={data.readMinutes ? t.readMin(data.readMinutes) : ""}
                 lang={data.textLocale}
+                gloss={gloss}
+                glossHint={gloss.length ? t.glossHint : ""}
               />
             </>
           ) : (
-            panels.map((p, i) => <Panel key={p.index} p={p} first={i === 0} n={i + 1} />)
+            panels.map((p, i) => <Panel key={p.index} p={p} first={i === 0} n={i + 1} gloss={gloss} />)
           )}
           <ProgressTracker slug={s.slug} ep={episode.number} panelCount={novel ? paragraphs.length : panels.length} />
 
@@ -252,13 +270,30 @@ export default async function Viewer({ params }: { params: Promise<{ slug: strin
 }
 
 /** 웹소설 본문. 문단마다 번호(data-panel)를 붙여 어디까지 읽었는지 기록해요 */
-function NovelBody({ paragraphs, no, title, minutes, lang }: { paragraphs: string[]; no: string; title: string; minutes: string; lang: string }) {
+function NovelBody({
+  paragraphs,
+  no,
+  title,
+  minutes,
+  lang,
+  gloss,
+  glossHint,
+}: {
+  paragraphs: string[];
+  no: string;
+  title: string;
+  minutes: string;
+  lang: string;
+  gloss: GlossEntry[];
+  glossHint: string;
+}) {
   return (
     <article lang={lang} className="px-5 pb-4 pt-10 font-serif in-data-[font=sans]:font-sans md:px-10">
       <header className="mb-12 text-center">
         <p className="text-[13px] text-ink-faint">{no}</p>
         {title ? <h2 className="mt-1.5 font-serif text-[23px] font-semibold leading-snug">{title}</h2> : null}
         {minutes ? <p className="mt-2 text-[12px] text-ink-faint">{minutes}</p> : null}
+        {glossHint ? <p className="mt-2 font-sans text-[11.5px] text-ink-faint">{glossHint}</p> : null}
       </header>
       <div className="break-keep text-ink" style={{ fontSize: "var(--nv-size, 17px)", lineHeight: "var(--nv-line, 1.8)" }}>
         {paragraphs.map((p, i) =>
@@ -268,7 +303,7 @@ function NovelBody({ paragraphs, no, title, minutes, lang }: { paragraphs: strin
             </div>
           ) : (
             <p key={i} data-panel={i + 1} className="mb-[0.95em]">
-              {p}
+              <GlossText text={p} gloss={gloss} />
             </p>
           ),
         )}
@@ -277,7 +312,7 @@ function NovelBody({ paragraphs, no, title, minutes, lang }: { paragraphs: strin
   );
 }
 
-function Panel({ p, first, n }: { p: PublishedPanel; first: boolean; n: number }) {
+function Panel({ p, first, n, gloss }: { p: PublishedPanel; first: boolean; n: number; gloss: GlossEntry[] }) {
   // 이어지는 긴 세로 컷은 앞 컷 아래 끝에 겹쳐 여백 없이 한 장처럼 보여요
   const join = first ? undefined : p.join;
   const js = joinStyles(join);
@@ -287,7 +322,7 @@ function Panel({ p, first, n }: { p: PublishedPanel; first: boolean; n: number }
       <img src={panelSrc(p.image)} alt="" className="block w-full" style={js.img} loading={first ? "eager" : "lazy"} />
       <EffectLayer kind={p.effect} seed={p.index} />
       {p.bubbles.map((b, i) => (
-        <BubbleView key={i} b={b} />
+        <BubbleView key={i} b={b} gloss={gloss} />
       ))}
       {p.sfx ? (
         <span
@@ -307,7 +342,7 @@ function Panel({ p, first, n }: { p: PublishedPanel; first: boolean; n: number }
   );
 }
 
-function BubbleView({ b }: { b: PublishedPanel["bubbles"][number] }) {
+function BubbleView({ b, gloss }: { b: PublishedPanel["bubbles"][number]; gloss: GlossEntry[] }) {
   const shape =
     b.shape === "narration"
       ? "rounded-[2px] border border-[#24221f]/25 bg-[#fbf9f4]/95"
@@ -343,7 +378,9 @@ function BubbleView({ b }: { b: PublishedPanel["bubbles"][number] }) {
           fontWeight: b.shape === "shout" ? 700 : 500,
         }}
       >
-        {b.text}
+        <span>
+          <GlossText text={b.text} gloss={gloss} />
+        </span>
       </p>
     </>
   );

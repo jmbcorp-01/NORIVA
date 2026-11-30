@@ -2,7 +2,8 @@ import { ErrorNotice } from "@/components/error-notice";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Button, Card, Input, Label, Notice, PageHeader, Select, Textarea } from "@/components/ui";
-import { AGE_RATING, GENRES, SOURCE_CATEGORY } from "@/lib/labels";
+import { GENRES, SOURCE_CATEGORY } from "@/lib/labels";
+import { LevelPicker, StylePicker } from "../level-picker";
 import { createSeries } from "../../../actions";
 
 export default async function NewSeriesPage({
@@ -81,16 +82,6 @@ export default async function NewSeriesPage({
             </Select>
           </label>
           <label>
-            <Label hint="19세 작품은 만들지 않아요 (docs/07)">연령 등급</Label>
-            <Select name="ageRating" defaultValue="15">
-              {Object.entries(AGE_RATING).filter(([k]) => k !== "18").map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label>
             <Label>톤</Label>
             <Input name="tone" placeholder="예: 정적인 공포에 건조한 유머, 밑바닥은 따뜻한 가족 이야기" />
           </label>
@@ -99,6 +90,23 @@ export default async function NewSeriesPage({
             <Input name="audience" placeholder="예: 20~30대, 한국어·영어 동시" />
           </label>
         </div>
+
+        <fieldset className="rounded-[6px] border border-line px-4 py-4">
+          <legend className="px-1 text-[13px] font-semibold">문체·난이도</legend>
+          <p className="mb-3 text-[12px] text-ink-soft">
+            모든 회차의 대사·내레이션·본문이 이 문체와 어휘 난이도로 쓰여요. 어휘가 어려우면 독자가 막혀 떠나기 쉬워서, 연령 등급에 맞는 단계를 추천해 드려요.
+            말투 카드, 문체 샘플, 웹툰 말풍선·작화 톤은 작품을 만든 뒤 &lsquo;문체·난이도&rsquo; 화면에서 더 정할 수 있어요.
+          </p>
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="space-y-4">
+              <label className="block">
+                <Label>문체</Label>
+                <StylePicker />
+              </label>
+            </div>
+            <LevelPicker ageName="ageRating" />
+          </div>
+        </fieldset>
 
         <fieldset>
           <legend className="mb-2 text-[12px] font-medium text-ink-soft">
