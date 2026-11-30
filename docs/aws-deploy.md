@@ -50,6 +50,23 @@ npx cdk deploy --all -c stage=prod      # 운영 환경 (나중에)
 ## 6. 접속
 출력의 `Url`(도메인이 있으면 `https://k-noriva.com`) 뒤에 `/studio`를 붙여 로그인해요. `CloudFrontUrl`은 도메인 연결이 끝나기 전 확인용 주소예요.
 
+## 7. GitHub에서 배포하기 (평소 배포)
+처음 한 번만 PC에서 권한을 만들면, 그 뒤로는 PC 없이 GitHub에서 배포해요.
+
+처음 한 번 (PC, `aws sso login --profile noriva` 후):
+```bash
+cd infra
+aws iam list-open-id-connect-providers   # token.actions.githubusercontent.com 이 이미 있으면 아래에 -c githubOidc=existing 을 붙여요
+npx cdk deploy Noriva-GithubDeploy -c githubDeploy=1
+```
+- 출력의 `RoleArn`을 GitHub 저장소 → Settings → Secrets and variables → Actions → **Variables**에 `AWS_DEPLOY_ROLE_ARN`으로 넣어요. 비밀 값이 아니라 역할 이름이에요.
+- 이 역할은 main 브랜치의 GitHub Actions만 쓸 수 있어요. 저장소에 키를 두지 않고, 배포할 때마다 임시 권한을 받아요.
+
+배포할 때:
+- GitHub → Actions → **배포** → Run workflow → 환경(staging/prod) 고르기. 배포를 요청하면 Claude가 대신 실행해요.
+- 먼저 제작 서버가 꺼져(0대) 있는지 봐요. 작업 중이면 끝나고 스스로 꺼질 때까지(마지막 작업 뒤 15분) 기다렸다가 배포해요 (CLAUDE.md 1-6). 최대 대기 시간(기본 120분)을 넘기면 배포하지 않고 멈춰요.
+- 컨테이너는 GitHub의 ARM 실행기에서 빌드해서 PC의 Docker가 필요 없어요.
+
 ## 구성과 비용 (staging 기준, 월)
 
 | 자원 | 설명 | 대략 비용 |

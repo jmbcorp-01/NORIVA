@@ -1,6 +1,7 @@
 import { App } from "aws-cdk-lib";
 import { NorivaStack } from "../lib/noriva-stack";
 import { NorivaCertStack } from "../lib/cert-stack";
+import { NorivaGithubDeployStack } from "../lib/github-deploy-stack";
 
 const app = new App();
 // 스테이지: staging(출시 전 시험, 스토어 심사용) / prod(운영). 기본은 staging.
@@ -27,3 +28,14 @@ new NorivaStack(app, `Noriva-${stage}`, {
     region: "ap-northeast-2", // 서울
   },
 });
+
+// GitHub Actions 배포 권한: 처음 한 번만 PC에서 만들어요 (docs/aws-deploy.md 7절).
+//   npx cdk deploy Noriva-GithubDeploy -c githubDeploy=1 [-c githubOidc=existing]
+// 평소 배포(--all)에는 들어가지 않아요.
+if (app.node.tryGetContext("githubDeploy")) {
+  new NorivaGithubDeployStack(app, "Noriva-GithubDeploy", {
+    repoSubjects: ["repo:jmbcorp-01@146903547/NORIVA@1461593529", "repo:jmbcorp-01/NORIVA"],
+    existingProvider: app.node.tryGetContext("githubOidc") === "existing",
+    env: { account, region: "ap-northeast-2" },
+  });
+}
