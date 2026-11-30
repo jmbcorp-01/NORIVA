@@ -23,6 +23,7 @@ from .images import (
 from .llm import JSONResult
 from .media import Media
 from .prompts import render_guidelines
+from .voice import MOODS, bubble_checks, tone_prompt, voice_of
 
 
 class JSONModel(Protocol):
@@ -141,6 +142,8 @@ PLAN_SCHEMA = _obj(
                     "layout": _STR,
                     "outfits": _STR,
                     "props_state": _STR,
+                    # 장면 분위기: 작품에서 작화 톤 프리셋을 켜면 분위기마다 정해 둔 색·빛을 컷 지시에 더해요
+                    "mood": {"type": "string", "enum": list(MOODS)},
                 }
             )
         ),
@@ -195,6 +198,7 @@ PLAN_TASK = """# 과제: ⑦ 작화 준비 — 승인된 콘티를 컷 목록으
   place: 장소와 그 안의 고정 배치(문·창·제단·항아리가 어느 쪽에 있는지), time_light: 시간대, 광원과 그 방향·색,
   layout: 인물의 위치와 화면 방향(누가 화면 왼쪽, 누가 오른쪽을 보는지. 180도 규칙: 장면 안에서 마주 보는 두 인물의 좌우를 바꾸지 않는다),
   outfits: 이 장면에서 인물마다 입은 옷·머리·고정 소품(장면 중간에 옷이 바뀌지 않는다), props_state: 장면 안에서 상태가 바뀌는 소품과 그 순서(예: salt ring intact → swept away in panel 28).
+  mood: 장면 분위기 하나 (daily 일상, tense 긴장, eerie 기괴·공포, action 액션, flashback 회상, sad 슬픔, romance 설렘, comic 코믹).
 - panels.scene: 그 컷이 속한 장면 id. continuity: 바로 앞 컷에서 이어지는 것을 영어 한 문장으로(인물의 위치·시선·동작의 다음 순간, 소품의 지금 상태, 빛의 변화). 장면 첫 컷은 장면이 바뀐 것을 쓴다.
 - description에는 연속성표와 모순되는 내용을 쓰지 않는다(촛불이 꺼진 뒤 컷에 촛불이 켜져 있거나, 왼쪽에 있던 인물이 이유 없이 오른쪽에 있으면 안 된다).
 
@@ -536,14 +540,17 @@ def own_art(brief: dict[str, Any], media: Media, n: int = 3) -> list[bytes]:
     return out
 
 
-def scene_text(plan: dict[str, Any], panel: dict[str, Any]) -> str:
-    """이 컷이 속한 장면의 연속성표 (영어). 같은 장면의 모든 컷이 같은 값을 받아 장소·빛·옷·위치가 이어져요."""
+def scene_text(plan: dict[str, Any], panel: dict[str, Any], voice: dict[str, Any] | None = None) -> str:
+    """이 컷이 속한 장면의 연속성표 (영어). 같은 장면의 모든 컷이 같은 값을 받아 장소·빛·옷·위치가 이어져요.
+    작품에서 작화 톤 프리셋을 켰으면 장면 분위기(mood)에 맞는 색·빛 지시를 끝에 더해요."""
     sc = next((x for x in plan.get("scenes") or [] if x.get("id") == panel.get("scene")), None)
     if not sc:
         return ""
     keys = (("place", "Place"), ("time_light", "Time and light"), ("layout", "Positions and screen direction"),
             ("outfits", "Outfits"), ("props_state", "Prop states"))
-    return " ".join(f"{label}: {sc[k]}." for k, label in keys if (sc.get(k) or "").strip())
+    out = " ".join(f"{label}: {sc[k]}." for k, label in keys if (sc.get(k) or "").strip())
+    tone = tone_prompt(voice, sc.get("mood"))
+    return f"{out} Color and light tone for this scene: {tone}".strip() if tone else out
 
 
 def story_check(llm: JSONModel, system: str, plan: dict[str, Any], costs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -713,6 +720,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
 
     # 그림 모델: 이번 작업에서 고른 것 > 작품에 정해 둔 것 > 기본값
     brief = (ctx.get("series") or {}).get("brief") or {}
+    voice = voice_of(ctx.get("series"))
     model = _valid_model(payload.get("model")) or _valid_model(payload.get("adopt_model")) or _valid_model(brief.get("imageModel"))
     compare = [m for m in (payload.get("compare_models") or []) if _valid_model(m)]
 
@@ -937,7 +945,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         refs = use_masters + sheets + [p["data"] for p in part_refs] + ([anchor] if anchor else []) + ([canvas[0]] if canvas else [])
         prompt = _panel_prompt(
             style, panel, cast, sheet_cast, instruction if redraw and not test_run else "", len(use_masters), base, part_refs,
-            scene=scene_text(plan, panel), anchor_ref=len(refs) if anchor else 0, join_ref=len(refs) if canvas else 0,
+            scene=scene_text(plan, panel, voice), anchor_ref=len(refs) if anchor else 0, join_ref=len(refs) if canvas else 0,
         )
         join = {"canvas": canvas[0], "overlap": canvas[1]} if canvas else None
         # 이어 그린 그림은 테두리 자르기를 하지 않아요 (위쪽 이어받은 띠의 크기가 바뀌면 이음새가 어긋나요)
@@ -1328,6 +1336,10 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
         "glossary": glossary,
         "translation_notes": notes,
     }
+    # 작품 문체 프로필의 말풍선 글자 수 상한을 넘은 말풍선 (돈이 들지 않는 글자 세기)
+    vc = bubble_checks(body["panels"], voice_of(ctx.get("series")))
+    if vc:
+        body["voice_checks"] = vc
     return body, list(costs)
 
 
@@ -1410,12 +1422,14 @@ def run_review(ctx: dict[str, Any], llm: JSONModel, s: ArtSettings, media: Media
         if d["severity"] == "critical"
     ]
     missing_en = [p["index"] for p in panels for b in p["bubbles"] if not b["text"]["en"]]
+    vc = bubble_checks(panels, voice_of(ctx.get("series")))
     auto = {
         "banned_terms": banned,
         "panels_below_pass": low,
         "panels_over_3_bubbles": crowded,
         "art_critical_defects": art_critical,
         "panels_missing_english": sorted(set(missing_en)),
+        **({"bubbles_over_cap": [{k: o[k] for k in ("panel", "chars", "cap", "text")} for o in vc["over"]]} if vc else {}),
     }
 
     def row(p: dict[str, Any]) -> str:
@@ -1499,6 +1513,12 @@ def run_review(ctx: dict[str, Any], llm: JSONModel, s: ArtSettings, media: Media
         f"- 그림 점수 미달 컷: {', '.join(map(str, low)) or '없음'}",
         f"- 말풍선 4개 이상 컷: {', '.join(map(str, crowded)) or '없음'}",
         f"- 영어 대사 빠진 컷: {', '.join(map(str, auto['panels_missing_english'])) or '없음'}",
+        *(
+            [f"- 글자 수 상한(대사 {vc['caps']['dialogue']}자, 내레이션 {vc['caps']['narration']}자)을 넘은 말풍선: {len(vc['over'])}개"
+             + "".join(f"\n  - {o['panel']}컷 {o['chars']}자: {o['text']}" for o in vc["over"][:10])]
+            if vc
+            else []
+        ),
     ]
     body = {
         "kind": "review",
