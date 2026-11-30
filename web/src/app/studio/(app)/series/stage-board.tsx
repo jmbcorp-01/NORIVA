@@ -15,6 +15,9 @@ import { ImageModelPicker, isStyleBody, StyleRefs, StyleScout, StyleView } from 
 import { HistoryRefs, isSheetsBody, SheetsView } from "./sheets-view";
 import { isResearchBody, ResearchView } from "./research-view";
 import { CopyeditView, isCopyeditBody, isManuscriptBody, StatsLine } from "./novel-view";
+import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, VoiceGauge } from "./voice-views";
+import { NovelEditor } from "./novel-editor";
+import { voiceOf, type Analysis } from "@/lib/voice";
 
 type Props = {
   stages: Stage[];
@@ -45,11 +48,11 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
         .from(schema.jobs)
         .where(and(inArray(schema.jobs.artifactId, failedIds), eq(schema.jobs.status, "failed")))
     : [];
-  const brief = stages.includes("style") || stages.includes("sheets")
-    ? (await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId)))[0]?.brief
-    : undefined;
+  const brief = (await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId)))[0]?.brief;
+  const voice = voiceOf(brief);
+  const webtoonStages = stages.includes("style") || stages.includes("sheets");
   const styleRefs = brief?.styleRefs ?? [];
-  const [scoutJob] = brief
+  const [scoutJob] = webtoonStages
     ? await db
         .select({ status: schema.jobs.status, error: schema.jobs.error, progress: schema.jobs.progress })
         .from(schema.jobs)
@@ -141,7 +144,10 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
 
                   {a && a.status !== "generating" && a.status !== "failed" ? (
                     isCopyeditBody(a.body) ? (
-                      <CopyeditView body={a.body} />
+                      <>
+                        {isAnalysis(field(a.body, "voice")) ? <VoiceGauge a={field(a.body, "voice") as Analysis} title="퇴고본 읽기 난이도" /> : null}
+                        <CopyeditView body={a.body} />
+                      </>
                     ) : isSheetsBody(a.body) ? (
                       <SheetsView
                         body={a.body}
@@ -164,10 +170,19 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
                         back={back}
                       />
                     ) : isLetteredBody(a.body) ? (
-                      <LetteredView body={a.body} />
+                      <>
+                        <LetteredView body={a.body} />
+                        {isBubbleCheck(field(a.body, "voice_checks")) ? <BubbleChecks c={field(a.body, "voice_checks") as Parameters<typeof BubbleChecks>[0]["c"]} /> : null}
+                      </>
                     ) : (
                       <>
                         {isManuscriptBody(a.body) ? <StatsLine stats={a.body.stats} fixed={a.body.length_fixed} /> : null}
+                        {isRewrite(field(a.body, "rewrite")) ? (
+                          <p className="mb-2 text-[12px] text-ink-soft">
+                            {(field(a.body, "rewrite") as RewriteInfo).level}단계로 다시 쓴 원고예요 (다시 쓰기 전 어림 {(field(a.body, "rewrite") as RewriteInfo).before.score.toFixed(1)}단계).
+                          </p>
+                        ) : null}
+                        {isAnalysis(field(a.body, "voice")) ? <VoiceGauge a={field(a.body, "voice") as Analysis} /> : null}
                         <TextChecks checks={a.body.checks as TextCheck | undefined} />
                         <ArtifactView body={a.body} markdown={markdown} />
                       </>
@@ -220,6 +235,17 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
                     </form>
                   ) : null}
 
+                  {stage === "manuscript" && episodeId && a && a.status !== "generating" && isRewrite(field(a.body, "rewrite")) ? (
+                    <EasyVersionForm ids={{ seriesId, episodeId, artifactId: a.id, back }} level={(field(a.body, "rewrite") as RewriteInfo).level} target={voice?.level ?? 3} />
+                  ) : null}
+                  {stage === "manuscript" && episodeId && startable && a && isManuscriptBody(a.body) ? (
+                    <ManuscriptVoiceTools
+                      ids={{ seriesId, episodeId, artifactId: a.id, back }}
+                      target={voice?.level ?? 3}
+                      sceneCount={a.body.markdown.split(/^\s*\*\s*\*\s*\*\s*$/m).length}
+                    />
+                  ) : null}
+
                   {editable ? (
                     <details className="mt-4">
                       <summary className="cursor-pointer text-[12px] text-indigo">직접 고치기</summary>
@@ -232,7 +258,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
                           </details>
                         </>
                       ) : (
-                        <RawEditor a={a} back={back} markdown={markdown} />
+                        <RawEditor a={a} back={back} markdown={markdown} target={(stage === "manuscript" || stage === "copyedit") && voice ? voice.level : undefined} />
                       )}
                     </details>
                   ) : null}
@@ -247,13 +273,18 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
 }
 
 /** 결과 전체(마크다운 또는 원본 데이터)를 그대로 고쳐요 */
-function RawEditor({ a, back, markdown }: { a: Artifact; back: string; markdown: string | null }) {
+function RawEditor({ a, back, markdown, target }: { a: Artifact; back: string; markdown: string | null; target?: number }) {
   return (
     <form action={decideArtifact} className="mt-3 space-y-2">
       <Hidden back={back} artifactId={a.id} />
       <input type="hidden" name="decision" value="edit" />
       <input type="hidden" name="format" value={markdown !== null ? "markdown" : "json"} />
-      <Textarea name="body" rows={16} defaultValue={markdown ?? JSON.stringify(a.body, null, 2)} className="font-mono text-[13px]" />
+      {markdown !== null && target ? (
+        // 웹소설 본문: 고치는 동안 난이도 게이지와 어려운 말 밑줄을 보여 줘요
+        <NovelEditor defaultValue={markdown} target={target} />
+      ) : (
+        <Textarea name="body" rows={16} defaultValue={markdown ?? JSON.stringify(a.body, null, 2)} className="font-mono text-[13px]" />
+      )}
       <div className="flex flex-wrap gap-2">
         <Input name="note" placeholder="고친 이유 (제작 원장에 남아요)" className="min-w-[240px] flex-1" />
         <Button type="submit" variant="primary">
@@ -461,4 +492,21 @@ function PartialResult({ body, back, jobId }: { body: Record<string, unknown> | 
       </form>
     </div>
   );
+}
+
+function isAnalysis(x: unknown): x is Analysis {
+  const a = x as Analysis | null;
+  return !!a && typeof a.score === "number" && typeof a.target === "number" && Array.isArray(a.hard_words);
+}
+
+type RewriteInfo = { level: number; before: Analysis };
+
+/** 결과물 본문의 칸 하나 (형식마다 있는 칸이 달라 unknown으로 꺼내 확인해요) */
+function field(body: object, key: string): unknown {
+  return (body as Record<string, unknown>)[key];
+}
+
+function isRewrite(x: unknown): x is RewriteInfo {
+  const r = x as { level?: number; before?: unknown } | null;
+  return !!r && typeof r.level === "number" && isAnalysis(r.before);
 }
