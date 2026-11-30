@@ -61,7 +61,9 @@ export default async function BrowseLayout({ children }: { children: React.React
           <Link href="/legal/operations">{t.operations}</Link>
           <Link href="/legal/copyright">{t.copyright}</Link>
           <Link href="/legal/business">{t.business}</Link>
+          <Link href="/notices">{t.noticesTitle}</Link>
           <Link href="/support">{t.support}</Link>
+          <Link href="/report">{t.reportLink}</Link>
         </nav>
         <p className="mt-3">
           {[b.company, b.ceo, b.regNo, b.salesNo, b.address, b.email].filter(Boolean).join(" · ")}

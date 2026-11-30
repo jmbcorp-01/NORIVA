@@ -14,6 +14,11 @@ const FAQ = {
     ["산 회차는 계속 볼 수 있어요?", "네. 코인으로 연 회차는 계속 소장돼요. '내 서재 > 소장'에서 볼 수 있어요."],
     ["환불은 어떻게 받아요?", "충전 후 7일 안에 쓰지 않은 충전 코인은 전액 환불돼요. 자세한 내용은 환불 규정을 봐 주세요."],
     ["다른 기기에서도 이어 볼 수 있어요?", "같은 계정으로 로그인하면 웹과 앱 어디서나 읽던 곳부터 이어 봐요."],
+    ["웹에서 산 코인을 앱에서도 쓸 수 있어요?", "네. 같은 계정이면 웹(토스페이먼츠)과 앱(앱스토어)에서 충전한 코인을 어디서나 써요."],
+    ["앱에서 결제한 건 어떻게 환불해요?", "App Store나 Google Play 결제는 각 스토어에 환불을 요청해 주세요. 스토어에서 환불되면 그 코인은 자동으로 회수돼요."],
+    ["영수증은 어디서 봐요?", "'내 정보 > 결제 내역'에서 웹 결제 영수증을 볼 수 있어요. 앱 결제 영수증은 스토어 구매 내역에 있어요."],
+    ["작품 옆의 12세·15세는 뭐예요?", "작품마다 볼 수 있는 나이를 표시해요. 19세 작품은 본인 인증으로 성인임을 확인한 뒤에 볼 수 있어요."],
+    ["탈퇴하면 어떻게 돼요?", "계정, 서재, 코인, 소장 회차가 바로 지워지고 되돌릴 수 없어요. 남은 충전 코인은 탈퇴 전에 환불을 요청해 주세요."],
   ],
   en: [
     ["How do coins work?", "Coins open paid episodes. Bonus coins are used first, then purchased coins. Most episodes cost 3 coins; early access costs 5."],
@@ -21,6 +26,11 @@ const FAQ = {
     ["Do I keep episodes I buy?", "Yes. Episodes you open with coins stay in Library > Owned."],
     ["How do refunds work?", "Unused purchased coins can be fully refunded within 7 days. See the Refund Policy for details."],
     ["Can I continue on another device?", "Log in with the same account on the web or the app to pick up where you left off."],
+    ["Can I use coins bought on the web in the app?", "Yes. With the same account, coins bought on the web (Toss Payments) or in the app (app stores) work everywhere."],
+    ["How do I get a refund for an app purchase?", "Request it from App Store or Google Play. When the store refunds, we take back those coins automatically."],
+    ["Where are my receipts?", "Web receipts are in Me > Payment history. App receipts are in your store purchase history."],
+    ["What do 12+ and 15+ mean?", "Each series shows the age it's suitable for. 19+ series need identity verification."],
+    ["What happens if I delete my account?", "Your account, library, coins and owned episodes are deleted right away for good. Request a refund of unused coins before deleting."],
   ],
 };
 
@@ -40,6 +50,17 @@ export default async function Support() {
           </details>
         ))}
       </div>
+      <p className="mt-6 flex flex-wrap gap-2 text-[14px]">
+        <Link href="/notices" className="rounded-[6px] border border-line px-3 py-2">
+          {t.noticesTitle}
+        </Link>
+        <Link href="/report" className="rounded-[6px] border border-line px-3 py-2">
+          {t.reportLink}
+        </Link>
+        <Link href="/account-deletion" className="rounded-[6px] border border-line px-3 py-2">
+          {t.deletionTitle}
+        </Link>
+      </p>
       <h2 className="mt-8 text-[16px] font-bold">{t.contact}</h2>
       <p className="mt-2 text-[14.5px] text-ink-soft">
         {email ? (

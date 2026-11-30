@@ -28,7 +28,7 @@ const panel = (i) => ({ index: i, image: `e2e/${slug}/${i}.png`, gapBefore: "nor
 async function setup() {
   const [s] = await q(
     `insert into series (slug, title, title_en, genre, status, brief, logline, root_note, cover_url, auto_approve, logline_en, root_note_en, schedule_days, paid, free_episodes, wait_free, is_dummy)
-     values ($1, '시험 작품 E2E', 'E2E Test', 'fantasy', 'serializing', '{}', '시험', '', '', '{}', '', '', '[]', true, 1, false, false) returning id`,
+     values ($1, '시험 작품 E2E', 'E2E Test', 'fantasy', 'serializing', '{"ageRating":"15"}', '시험', '', '', '{}', '', '', '[]', true, 1, false, false) returning id`,
     [slug],
   );
   for (const n of [1, 2]) {
@@ -76,6 +76,9 @@ async function main() {
     await page.goto(`${BASE}/series/${slug}/1`);
     check((await page.locator("figure[data-panel]").count()) === 2, "무료 1화의 컷 2개가 보임");
     check((await page.getByRole("link", { name: /2화 2화 제목/ }).count()) === 1, "1화 끝에 다음 화 미리보기 (2화 제목)");
+    check((await page.getByRole("link", { name: "이 회차 신고" }).count()) === 1, "회차 끝에 신고 링크");
+    await page.goto(`${BASE}/series/${slug}`);
+    check(await page.getByText("15세 이용가").first().isVisible(), "작품 화면에 연령 등급");
 
     await page.goto(`${BASE}/series/${slug}/2`);
     check(page.url().includes("open=2"), "코인 회차 2화는 잠겨서 회차 열기로 감");

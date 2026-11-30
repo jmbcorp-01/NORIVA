@@ -12,6 +12,8 @@ const ITEMS = [
   { href: "/studio/jobs", label: "작업 큐" },
   { href: "/studio/store", label: "판매 관리" },
   { href: "/studio/members", label: "회원·결제" },
+  { href: "/studio/notices", label: "공지사항" },
+  { href: "/studio/reports", label: "신고" },
   { href: "/studio/samples", label: "샘플 작품" },
   { href: "/studio/security", label: "보안" },
   { href: "/studio/guide", label: "사용 안내" },

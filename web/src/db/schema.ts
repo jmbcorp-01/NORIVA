@@ -796,6 +796,39 @@ export const readerConsents = pgTable(
   (t) => [index("reader_consents_reader_idx").on(t.readerId, t.createdAt)],
 );
 
+/** 공지사항 (점검, 휴재, 약관 변경 등). 공개 시각이 지난 것만 독자에게 보여요. */
+export const notices = pgTable(
+  "notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull().default("notice"), // notice | maintenance | policy | event
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    pinned: boolean("pinned").notNull().default(false),
+    publishAt: timestamp("publish_at", { withTimezone: true }).notNull().defaultNow(),
+    ...ts(),
+  },
+  (t) => [index("notices_publish").on(t.publishAt)],
+);
+
+/** 독자 신고 (회차 오류, 불법 공유, 유해 정보, 기타). 처리하면 결과 메모를 남겨요. */
+export const reports = pgTable(
+  "reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    readerId: uuid("reader_id").references(() => readers.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(), // episode_error | illegal_share | harmful | other
+    target: text("target").notNull().default(""), // 작품 주소나 외부 주소
+    body: text("body").notNull(),
+    contact: text("contact").notNull().default(""),
+    status: text("status").notNull().default("open"), // open | done
+    note: text("note").notNull().default(""),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    ...ts(),
+  },
+  (t) => [index("reports_status").on(t.status, t.createdAt)],
+);
+
 /** 관리자 작업·회원 정보 열람 기록 (개인정보 안전성 확보조치: 개인정보 처리 기록을 1년 이상 보관) */
 export const adminAudit = pgTable(
   "admin_audit",

@@ -262,6 +262,11 @@ export default async function Viewer({ params, searchParams }: { params: Promise
             </nav>
             <p className="mt-10 text-[11px] text-ink-faint">{novel ? t.aiMadeNovel : t.aiNote}</p>
             <p className="mt-1 text-[11px] text-ink-faint">{t.copyrightLine}</p>
+            <p className="mt-3 text-[12px]">
+              <Link href={`/report?kind=episode_error&target=${encodeURIComponent(`/series/${s.slug}/${episode.number}`)}`} className="text-ink-faint underline">
+                {t.reportEpisode}
+              </Link>
+            </p>
           </div>
         </main>
       </ViewerChrome>

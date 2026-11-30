@@ -59,6 +59,7 @@ export default async function Me() {
         <MenuRow href="/me/notifications" label={t.notifSettings} />
         <MenuRow href="/me/account" label={t.account} />
         <MenuRow href="/adult" label={t.adult} value={t.adultNone} />
+        <MenuRow href="/notices" label={t.noticesTitle} />
         <MenuRow href="/support" label={t.support} />
         <MenuRow href="/legal/copyright" label={t.copyright} />
       </nav>

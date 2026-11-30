@@ -82,6 +82,9 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft">
               {s.sale.isDummy ? <Badge kind="sample" t={t} /> : null}
               {novel ? <span className="rounded-[3px] border border-indigo px-1.5 text-[11px] font-semibold text-indigo">{t.formatNovel}</span> : null}
+              {s.ageRating ? (
+                <span className={`rounded-[3px] border px-1.5 text-[11px] font-semibold ${s.ageRating === "18" ? "border-plum text-plum" : "border-line-strong text-ink-soft"}`}>{t.ageLabel[s.ageRating] ?? s.ageRating}</span>
+              ) : null}
               {genreLabel(s.genre, locale)}
               {days ? ` · ${t.updates(days)}` : ""}
             </p>
