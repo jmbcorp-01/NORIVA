@@ -18,9 +18,13 @@ const cert = domain
     })
   : undefined;
 
+// 장애 알림 이메일: -c alertEmail=... 또는 GitHub 변수 ALERT_EMAIL (docs/monitoring.md)
+const alertEmail = (app.node.tryGetContext("alertEmail") as string | undefined)?.trim() || process.env.ALERT_EMAIL?.trim() || undefined;
+
 new NorivaStack(app, `Noriva-${stage}`, {
   stage,
   domain,
+  alertEmail,
   certificate: cert?.certificate,
   crossRegionReferences: Boolean(cert),
   env: {

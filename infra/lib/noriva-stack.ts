@@ -25,6 +25,8 @@ import {
   aws_scheduler as scheduler,
   aws_scheduler_targets as schedulerTargets,
   aws_secretsmanager as secretsmanager,
+  aws_sns as sns,
+  aws_sns_subscriptions as subs,
   aws_sqs as sqs,
 } from "aws-cdk-lib";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
@@ -36,6 +38,8 @@ type Props = StackProps & {
   domain?: string;
   /** 도메인 인증서 (CloudFront 규칙상 us-east-1에서 만들어요, NorivaCertStack) */
   certificate?: acm.ICertificate;
+  /** 장애 알림을 받을 이메일 (-c alertEmail=...). 처음 한 번 AWS가 보내는 확인 메일의 링크를 눌러야 받아요. */
+  alertEmail?: string;
 };
 
 /**
@@ -146,7 +150,9 @@ export class NorivaStack extends Stack {
       DB_USER: ecs.Secret.fromSecretsManager(dbSecret, "username"),
       DB_PASSWORD: ecs.Secret.fromSecretsManager(dbSecret, "password"),
     };
-    const logRetention = prod ? logs.RetentionDays.THREE_MONTHS : logs.RetentionDays.TWO_WEEKS;
+    // 접속 기록은 3개월 보관해야 해요 (통신비밀보호법). 실제 도메인으로 서비스하는 스택은 시험 단계라도 3개월로 둬요.
+    const logRetention = prod || props.domain ? logs.RetentionDays.THREE_MONTHS : logs.RetentionDays.TWO_WEEKS;
+    const webLogs = new logs.LogGroup(this, "WebLogs", { retention: logRetention, removalPolicy: prod ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY });
 
     // 웹 (독자 + 스튜디오)
     const webTask = new ecs.FargateTaskDefinition(this, "WebTask", {
@@ -157,7 +163,7 @@ export class NorivaStack extends Stack {
     const webContainer = webTask.addContainer("web", {
       image: ecs.ContainerImage.fromAsset(path.join(repoRoot, "web"), { platform: Platform.LINUX_ARM64 }),
       portMappings: [{ containerPort: 3000 }],
-      logging: ecs.LogDrivers.awsLogs({ streamPrefix: "web", logRetention }),
+      logging: ecs.LogDrivers.awsLogs({ streamPrefix: "web", logGroup: webLogs }),
       environment: {
         NODE_ENV: "production",
         // Fargate는 HOSTNAME을 컨테이너 호스트 이름으로 바꿔 넣어요. Next 서버가 모든 주소(127.0.0.1 포함)에서 듣도록 고정해요.
@@ -214,7 +220,7 @@ export class NorivaStack extends Stack {
       port: 80,
       defaultAction: elbv2.ListenerAction.fixedResponse(403, { contentType: "text/plain", messageBody: "forbidden" }),
     });
-    listener.addTargets("WebTarget", {
+    const webTarget = listener.addTargets("WebTarget", {
       port: 3000,
       protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [web],
@@ -364,6 +370,69 @@ function handler(event) {
         new route53.AaaaRecord(this, `${id}Aaaa`, { zone, recordName: name, target });
       }
     }
+
+    /* ─── 장애 알림 (docs/monitoring.md) ─── */
+    const alerts = new sns.Topic(this, "Alerts", { displayName: `NORIVA ${props.stage} 알림` });
+    if (props.alertEmail) alerts.addSubscription(new subs.EmailSubscription(props.alertEmail));
+    const notify = new cwActions.SnsAction(alerts);
+    const alarm = (id: string, a: cloudwatch.AlarmProps) => {
+      const x = new cloudwatch.Alarm(this, id, { treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING, ...a });
+      x.addAlarmAction(notify);
+      x.addOkAction(notify);
+    };
+    // 웹이 응답하지 않아요 (건강한 서버가 0대)
+    alarm("WebDown", {
+      metric: webTarget.metrics.healthyHostCount({ period: Duration.minutes(1), statistic: "Minimum" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 3,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+      alarmDescription: "독자 웹이 3분 동안 응답하지 않아요. ECS 웹 서비스 상태와 로그를 확인해 주세요.",
+    });
+    // 서버 오류(500번대)가 많아요
+    alarm("Web5xx", {
+      metric: webTarget.metrics.httpCodeTarget(elbv2.HttpCodeTarget.TARGET_5XX_COUNT, { period: Duration.minutes(5), statistic: "Sum" }),
+      threshold: 20,
+      evaluationPeriods: 1,
+      alarmDescription: "5분 동안 서버 오류가 20번 넘게 났어요. 웹 로그를 확인해 주세요.",
+    });
+    // 결제·로그인 같은 중요한 곳에서 오류 로그가 남았어요
+    const appErrors = new logs.MetricFilter(this, "AppErrors", {
+      logGroup: webLogs,
+      metricNamespace: "NORIVA",
+      metricName: `AppErrors-${props.stage}`,
+      filterPattern: logs.FilterPattern.anyTerm("crashed", "toss webhook", "toss confirm", "reader login failed", "apple revoke failed", "⨯"),
+      metricValue: "1",
+    });
+    alarm("AppErrorsAlarm", {
+      metric: appErrors.metric({ period: Duration.minutes(5), statistic: "Sum" }),
+      threshold: 5,
+      evaluationPeriods: 1,
+      alarmDescription: "5분 동안 결제·로그인 관련 오류 로그가 5번 넘게 남았어요. 웹 로그에서 crashed, toss를 찾아 주세요.",
+    });
+    // DB 저장 공간이 2GB 아래로
+    alarm("DbStorageLow", {
+      metric: db.metricFreeStorageSpace({ period: Duration.minutes(15) }),
+      threshold: 2 * 1024 ** 3,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmDescription: "DB 남은 저장 공간이 2GB 아래예요. 저장 공간을 늘려 주세요.",
+    });
+    alarm("DbCpuHigh", {
+      metric: db.metricCPUUtilization({ period: Duration.minutes(5) }),
+      threshold: 85,
+      evaluationPeriods: 3,
+      alarmDescription: "DB CPU가 15분 넘게 85%를 넘어요. 느린 화면이 있는지 확인해 주세요.",
+    });
+    // 제작 작업이 세 번 실패해서 실패함(DLQ)에 들어갔어요
+    alarm("JobsFailed", {
+      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: "Maximum" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      alarmDescription: "제작 작업이 세 번 실패해서 멈췄어요. 스튜디오 작업 큐를 확인해 주세요.",
+    });
+    new CfnOutput(this, "AlertsTopic", { value: alerts.topicArn });
 
     new CfnOutput(this, "Url", { value: appUrl });
     new CfnOutput(this, "CloudFrontUrl", { value: `https://${cdn.distributionDomainName}` });

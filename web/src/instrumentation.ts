@@ -14,3 +14,13 @@ export async function register() {
     console.error("defaults failed", e);
   }
 }
+
+/**
+ * 화면·API에서 처리하지 못한 서버 오류를 한 줄로 남겨요. 'crashed'가 들어간 줄은 CloudWatch 경보(AppErrors)가 세요.
+ * 비밀 값이 섞이지 않게 주소(검색어 제외)와 오류 메시지만 적어요.
+ */
+export function onRequestError(err: unknown, request: { path: string; method: string }, context: { routePath?: string; routeType?: string }) {
+  const e = err as { message?: string; digest?: string };
+  const path = request.path.split("?")[0];
+  console.error(`crashed ${request.method} ${path} route=${context.routePath ?? "-"} type=${context.routeType ?? "-"} digest=${e.digest ?? "-"}: ${e.message ?? String(err)}`);
+}
