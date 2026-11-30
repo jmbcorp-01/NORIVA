@@ -14,6 +14,8 @@ from . import ledger
 # 달러 / 100만 토큰 (claude-opus-5-5 기준, 2026-11)
 PRICES = {
     "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
+    # 작화 컷 목록·검사 시험용 (Opus 5.5의 두 배)
+    "claude-fable-5-2": {"input": 8.00, "output": 40.00, "cache_read": 0.20, "cache_write": 10.00},
 }
 
 

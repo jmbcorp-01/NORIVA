@@ -81,6 +81,10 @@ class FakeModel:
                     {"index": 9, "shot": "close-up", "height": "normal", "gap_before": "none", "description": "Hana stares at salt", "character_ids": ["hana"], "dialogue": [{"speaker": "hana", "text": "이게 왜 안 녹아?"}], "sfx": "사각", "avoid": "torii"},
                 ],
             }
+            if getattr(self, "with_props", False):
+                data["props"] = [{"id": "broom", "name": "수수 빗자루", "owner": "hana", "description": "plain bamboo broom with one sorghum bundle at the bottom end"},
+                                 {"id": "unused", "name": "안 나오는 소품", "owner": "", "description": "a jar"}]
+                data["panels"][1]["prop_ids"] = ["broom"]
             if getattr(self, "with_scenes", False):
                 data["scenes"] = [{"id": 1, "place": "shrine back room, jar at center, door on the left", "time_light": "dusk, single candle on the right",
                                    "layout": "Hana on the left facing right", "outfits": "Hana: gray hoodie, black bomber", "props_state": "salt ring intact"}]
@@ -167,11 +171,30 @@ class FakeModel:
             self.sheet_seen[key] = self.sheet_seen.get(key, 0) + 1
             ok = self.sheet_seen[key] % 2 == 0
             data = {"defects": [{"code": "K-1", "severity": "minor", "note": "작은 차이"}] if ok else [{"code": "GA-3", "severity": "critical", "note": "일본도"}]}
+        elif "matches" in props and "note" in props and len(props) == 2:  # 소품 카드 검사
+            self.prop_checks = getattr(self, "prop_checks", 0) + 1
+            bad = getattr(self, "prop_bad", False)
+            data = {"matches": not bad, "note": "수수 다발이 양쪽 끝에 있음" if bad else ""}
+        elif "found" in props:
+            # 인물 시트에서 정면 얼굴 찾기
+            self.face_calls = getattr(self, "face_calls", 0) + 1
+            data = {"found": getattr(self, "face_found", False), "x": 10, "y": 10, "w": 50, "h": 50}
+        elif "people_count" in props and getattr(self, "identity_once", False) and '"id": "hana"' in task and not getattr(self, "id_done", False):
+            # 점수는 높지만 인물 얼굴이 시트와 달라요 (예전에는 이대로 합격했어요)
+            self.id_done = True
+            self.checks += 1
+            self.check_images = getattr(self, "check_images", []) + [len(images or [])]
+            data = {"score": 92, "people_count": 1, "defects": [{"code": "K-1", "severity": "major", "note": "하나의 눈매와 턱선이 시트와 달라요"}]}
         elif "people_count" in props:
             self.checks += 1
             self.check_images = getattr(self, "check_images", []) + [len(images or [])]
             ok = self.checks % 2 == 0 or getattr(self, "always_pass", False)
-            data = {"score": 88 if ok else 60, "people_count": 1, "defects": [] if ok else [{"code": "AI-03", "severity": "major", "note": "과한 광택"}]}
+            if getattr(self, "style_only", False):  # 인물·스토리는 맞고 구도·화풍만 아쉬운 그림 (검사기 점수는 낮게 줘요)
+                ok = True
+                data = {"score": 74, "people_count": 1, "defects": [{"code": "C-1", "severity": "major", "note": "로우 앵글이 얕음"},
+                                                                    {"code": "AI-03", "severity": "major", "note": "과한 광택"}]}
+            else:
+                data = {"score": 88 if ok else 60, "people_count": 1, "defects": [] if ok else [{"code": "S-1", "severity": "major", "note": "하나가 소금을 보지 않고 문 쪽을 봄"}]}
             if getattr(self, "regions", False):
                 data["regions"] = [{"kind": "text", "character_id": "", "x": 10, "y": 10, "w": 30, "h": 30},
                                    {"kind": "face", "character_id": "hana", "x": 40, "y": 20, "w": 20, "h": 20}]
@@ -1243,3 +1266,180 @@ def test_owner_verdicts_tune_the_checker(store, tmp_path):
     _run(store, tools, sid, eid, "art", [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})])
     checks = [t for props, t, _ in model.calls if "people_count" in props]
     assert checks and all("눈이 번들거림" in t for t in checks)
+
+
+def test_identity_gate_repairs_only_the_character_and_reuses_face_cards(store, tmp_path):
+    """인물이 시트와 다르면 점수가 높아도 불합격이고, 새로 그리지 않고 그 그림에서 인물만 시트·얼굴 카드대로 고쳐요.
+    얼굴 카드는 인물마다 한 번만 만들고, 다시 시작한 작업은 고친 그림을 다시 그리지 않아요 (CLAUDE.md 1-1, 1-7)."""
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.face_found, model.identity_once = True, True, True
+    settings = ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0)
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+
+    hana = next(ch for ch in art["characters"] if ch["id"] == "hana")
+    assert hana["face"].endswith("-face.png") and (tmp_path / hana["face"]).exists()
+    assert model.face_calls == 1
+    p2 = art["panels"][1]
+    # 첫 그림은 92점이지만 K-1(주요)이라 불합격 → 인물만 고친 그림이 합격
+    assert p2["passed"] and p2["image"].endswith("-fix.png")
+    assert p2["identity_repair"]["passed"] and p2["identity_repair"]["from"].endswith("002-1.png")
+    assert p2["face_refs"] == ["hana"]
+    # 그리기: 시트 1 + 1컷 1 + 2컷 1 + 고치기 1
+    assert len(images.prompts) == 4
+    fix_prompt, n_refs = images.prompts[-1]
+    assert "Correct only the characters' faces" in fix_prompt and n_refs == 3  # 원래 그림 + 시트 + 얼굴 카드
+    draw_prompt, draw_refs = images.prompts[2]
+    assert "face close-up of 하나" in draw_prompt and draw_refs == 2  # 시트 + 얼굴 카드 (마스터 없음)
+    assert model.check_images[1] == 3  # 2컷 검사: 컷 + 시트 + 얼굴 카드
+    assert art["summary"]["identity_repairs"] == 1 and art["summary"]["identity_repaired"] == 1
+    assert art["summary"]["identity_flagged"] == 0
+
+    # 같은 결과물을 다시 돌리면(작업기 종료 뒤) 얼굴 카드도, 고친 그림도 다시 그리지 않아요
+    from noriva_worker.visual import run_art
+    ctx = {"guidelines": [], "payload": {}, "series": {"id": str(sid), "brief": {}}, "episode": {"number": 1},
+           "artifact_id": "again", "inputs": [("콘티", "콘티")], "input_bodies": {}}
+    media.put(f"series/{sid}/ep001/art/again/002-1.png", media.get(p2["candidates"][0]["image"]))
+    media.put(f"series/{sid}/ep001/art/again/002-fix.png", media.get(p2["image"]))
+    model.id_done = False
+    before = len(images.prompts)
+    body, _ = run_art(ctx, model, images, media, settings)
+    assert model.face_calls == 1
+    assert len(images.prompts) == before + 1  # 1컷만 새로 그려요 (2컷은 저장된 그림을 검사만)
+    assert body["panels"][1]["image"].endswith("again/002-fix.png") and body["panels"][1]["passed"]
+    assert body["summary"]["identity_repaired"] == 1
+
+
+def test_identity_gate_off_keeps_old_behavior_and_face_miss_is_remembered(store, tmp_path):
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.identity_once = True, True  # 얼굴을 못 찾아요
+    settings = ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0, identity_gate=False, identity_repair=False)
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    assert art["panels"][1]["passed"] and art["summary"]["identity_flagged"] == 1
+    assert "face" not in art["characters"][0]
+    # 못 찾은 것도 저장해서 다음 회차에 다시 묻지 않아요
+    _run(store, tools, sid, eid, "art", inputs)
+    assert model.face_calls == 1
+
+
+def test_llm_named_switches_only_known_text_models():
+    from noriva_worker.llm import TextModel, cost_of
+    from noriva_worker.visual import llm_named, only_identity_wrong
+
+    base = TextModel("claude-opus-5-5", "high", client=object())
+    fable = llm_named(base, "claude-fable-5-2")
+    assert fable.model == "claude-fable-5-2" and fable.effort == "high" and fable.client is base.client
+    assert llm_named(base, None) is base and llm_named(base, "gpt-x") is base
+    fake = FakeModel()
+    assert llm_named(fake, "claude-fable-5-2") is fake
+    assert cost_of("claude-fable-5-2", {"input_tokens": 1_000_000}) == 8.0
+    # 인물 말고 다른 치명 결함이 있으면 고쳐 그리지 않고 새로 그려요
+    k1 = {"code": "K-1", "severity": "major", "note": "얼굴"}
+    assert only_identity_wrong({"score": 79, "defects": [k1], "identity_capped": True}, 80)
+    assert not only_identity_wrong({"score": 79, "defects": [k1, {"code": "AI-06", "severity": "critical", "note": "글자"}]}, 80)
+    assert not only_identity_wrong({"score": 40, "defects": [k1]}, 80)
+    # 구도(C-1) 주요 결함이 남아 있으면 인물만 고쳐도 소용없어요
+    assert not only_identity_wrong({"score": 58, "defects": [k1, k1, k1, {"code": "C-1", "severity": "major", "note": "각도"}]}, 80)
+
+
+def test_story_first_passes_panels_with_right_people_and_story_even_if_score_is_low(store, tmp_path):
+    """대표 기준: 인물 일관성과 스토리만 맞으면 된다. 구도·화풍 주요 결함만 있는 74점 컷은 다시 그리지 않고 합격이에요."""
+    c = store.conn
+    sid, eid = _series(c)
+    model, images = FakeModel(), FakeImages()
+    model.style_only = True
+    settings = ArtSettings(candidates=2, parallel=1, test_panels=0, color_match=0)
+    tools = Tools(writer=model, media=LocalMedia(str(tmp_path / "a")), image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    assert all(p["passed"] for p in art["panels"]) and art["panels"][0]["score"] == 74
+    assert all(len(p["candidates"]) == 1 for p in art["panels"])  # 다시 그리느라 돈을 쓰지 않았어요
+    # 끄면 예전처럼 점수로만 판정해요
+    sid2, eid2 = _series(c)
+    model2, images2 = FakeModel(), FakeImages()
+    model2.style_only = True
+    tools2 = Tools(writer=model2, media=LocalMedia(str(tmp_path / "b")), image_factory=lambda: images2,
+                   art=ArtSettings(candidates=2, parallel=1, test_panels=0, color_match=0, story_first=False))
+    _, art2 = _run(store, tools2, sid2, eid2, "art", [_approved(c, sid2, eid2, "storyboard", {"markdown": "콘티"})])
+    assert not any(p["passed"] for p in art2["panels"])
+
+
+def test_prop_cards_are_drawn_once_checked_and_used_in_panels_and_checks(store, tmp_path):
+    """기본 소품: 컷 목록의 반복 소품을 카드로 한 번 그려 그 소품이 나오는 컷의 그리기·검사에 넣어요. 다음 회차도 다시 그리지 않아요."""
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.with_props = True, True
+    settings = ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0)
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    # 컷에 안 나오는 소품은 그리지 않아요
+    assert [p["id"] for p in art["props"]] == ["broom"] and model.prop_checks == 1
+    card = art["props"][0]["card"]
+    assert card.startswith(f"series/{sid}/props/broom-") and media.get(card) is not None
+    prop_prompts = [pr for pr, _ in images.prompts if "Prop design reference" in pr]
+    assert len(prop_prompts) == 1 and "one sorghum bundle" in prop_prompts[0]
+    assert art["panels"][1]["prop_refs"] == [card] and art["panels"][0]["prop_refs"] == []
+    panel_prompts = [pr for pr, _ in images.prompts if "One single webtoon panel" in pr]
+    assert "approved design of 수수 빗자루 (하나)" in panel_prompts[1] and "수수 빗자루" not in panel_prompts[0]
+    checks = [t for props, t, _ in model.calls if "people_count" in props]
+    assert "소품 카드" in checks[1] and "K-3" in checks[1] and "소품 카드" not in checks[0]
+    # 같은 작품 다음 실행: 카드와 검사 결과를 그대로 써요
+    n_img = len(images.prompts)
+    _run(store, tools, sid, eid, "art", inputs)
+    assert len([pr for pr, _ in images.prompts[n_img:] if "Prop design reference" in pr]) == 0 and model.prop_checks == 1
+
+
+def test_wrong_prop_card_is_redrawn_once_then_not_used(store, tmp_path):
+    c = store.conn
+    sid, eid = _series(c)
+    media = LocalMedia(str(tmp_path))
+    model, images = FakeModel(), FakeImages()
+    model.always_pass, model.with_props, model.prop_bad = True, True, True
+    tools = Tools(writer=model, media=media, image_factory=lambda: images, art=ArtSettings(candidates=1, parallel=1, test_panels=0, color_match=0))
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    assert art["props"] == [] and art["panels"][1]["prop_refs"] == []
+    assert len([pr for pr, _ in images.prompts if "Prop design reference" in pr]) == 2 and model.prop_checks == 2
+    # 다시 실행해도 틀린 카드에 돈을 더 쓰지 않아요
+    _run(store, tools, sid, eid, "art", inputs)
+    assert model.prop_checks == 2
+
+
+def test_blocking_defects_keep_identity_story_and_critical():
+    from noriva_worker.visual import blocking_defects, only_identity_wrong
+
+    ds = [{"code": "K-1", "severity": "major", "note": ""}, {"code": "S-1", "severity": "major", "note": ""},
+          {"code": "K-2", "severity": "major", "note": ""}, {"code": "AI-07", "severity": "major", "note": ""},
+          {"code": "AI-06", "severity": "critical", "note": ""}, {"code": "C-1", "severity": "major", "note": ""},
+          {"code": "V-7", "severity": "major", "note": ""}, {"code": "S-1", "severity": "minor", "note": ""}]
+    assert [d["code"] for d in blocking_defects(ds)] == ["K-1", "S-1", "K-2", "AI-07", "AI-06"]
+    assert blocking_defects([{"code": "K-3", "severity": "major", "note": "빗자루 모양"}])
+    k1 = {"code": "K-1", "severity": "major", "note": "얼굴"}
+    c1 = {"code": "C-1", "severity": "major", "note": "각도"}
+    # 인물·스토리 기준이면 구도 결함이 남아도 인물만 고치면 합격해요
+    assert only_identity_wrong({"score": 58, "defects": [k1, c1]}, 80, story_first=True)
+    assert not only_identity_wrong({"score": 58, "defects": [k1, {"code": "S-1", "severity": "major", "note": "동작"}]}, 80, story_first=True)
+
+
+def test_camera_text_drops_frame_tilts_the_model_cannot_draw():
+    """'화면 N도 기울임'은 그림 모델이 컷을 돌려 흰 여백을 만들어요. 그림 지시와 검사에서 빼요."""
+    from noriva_worker.visual import _panel_prompt, camera_text
+
+    assert camera_text("low angle from chest height looking up, frame tilted 15 degrees clockwise, slight wide-angle") == \
+        "low angle from chest height looking up, slight wide-angle"
+    assert camera_text("high angle from the ceiling corner, 10° tilt") == "high angle from the ceiling corner"
+    assert camera_text("over-the-shoulder from behind Hana") == "over-the-shoulder from behind Hana"
+    p = _panel_prompt("ink", {"shot": "close-up", "camera": "low angle, frame tilted 20 degrees", "description": "Hana"}, [], [], "")
+    assert "tilted" not in p and "Camera: low angle." in p and "panel edges are perfectly straight" in p
