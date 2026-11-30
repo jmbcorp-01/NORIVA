@@ -1,0 +1,69 @@
+# NORIVA 배포 (docs/aws-deploy.md 7절)
+# 대표가 배포를 요청할 때만 실행해요 (GitHub → Actions → 배포 → Run workflow). main 브랜치만 배포할 수 있어요.
+# 비밀 키는 저장하지 않아요. AWS 임시 권한(OIDC)으로 배포하고, 제작 서버가 작업 중이면 끝날 때까지 기다려요.
+name: 배포
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 배포할 환경
+        type: choice
+        options: [staging, prod]
+        default: staging
+      wait_minutes:
+        description: 제작 서버 작업이 끝나길 기다릴 최대 시간(분)
+        default: "120"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.stage }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    # 웹·제작 서버 컨테이너가 ARM64라서 ARM 실행기에서 바로 빌드해요
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    env:
+      AWS_REGION: ap-northeast-2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: AWS 임시 권한 받기
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          role-duration-seconds: 14400
+
+      - name: 실행 중인 제작 작업 확인 (끝날 때까지 기다림)
+        run: bash infra/scripts/wait-worker-idle.sh "Noriva-${{ inputs.stage }}" "${{ inputs.stage }}" "${{ inputs.wait_minutes }}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+
+      - name: 준비
+        working-directory: infra
+        run: npm ci
+
+      - name: 배포
+        working-directory: infra
+        run: npx cdk deploy --all -c stage=${{ inputs.stage }} --require-approval never --outputs-file cdk-outputs.json
+
+      - name: 결과 요약
+        if: success()
+        working-directory: infra
+        run: |
+          {
+            echo "## ${{ inputs.stage }} 배포 완료"
+            echo "커밋: ${GITHUB_SHA::7}"
+            node -e 'const o=require("./cdk-outputs.json");for(const[s,v]of Object.entries(o)){if(v.Url)console.log(`- ${s}: ${v.Url}`)}'
+          } >> "$GITHUB_STEP_SUMMARY"
