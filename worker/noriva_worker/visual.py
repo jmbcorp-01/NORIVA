@@ -49,6 +49,10 @@ class ArtSettings:
     identity_repair: bool = True  # 인물만 틀린 컷은 새로 그리지 않고, 그 그림에서 얼굴·머리·옷만 시트대로 고쳐 그려요 (컷마다 많아야 한 번)
     plan_model: str | None = None  # 컷 목록·이야기 연결 검사에 쓸 글 모델 (없으면 기본 모델). 예: claude-fable-5-2 시험
     check_model: str | None = None  # 컷 그림 검사에 쓸 글 모델 (없으면 기본 모델)
+    # 대표 기준(2026-11-30): 인물 일관성과 스토리만 맞으면 된다. 켜면 치명 결함이 없고 인물·스토리·연속성
+    # 주요 결함(BLOCKING_CODES)이 없는 컷은 점수가 낮아도 합격이에요. 구도·화풍 같은 주요 결함은 기록만 해요.
+    story_first: bool = True
+    story_min_score: int = 60  # 그래도 이보다 낮으면(검사기가 이름 붙이지 못한 망가진 그림) 다시 그려요
 
 
 class StageInputError(Exception):
@@ -298,6 +302,8 @@ people_count에는 사람만 센다(동물과 요괴는 빼고).
 - 주요(major): {medium_rule}, 인물 외모가 명세와 다름, 다른 컷과 등신·화풍이 다름, AI 특유의 매끈한 광택·과한 보케·무의미한 배경 디테일.
 - 구도(code C-1, 주요): 샷 크기가 분명히 다름(클로즈업을 전신으로, 와이드를 얼굴로), 카메라 방향이 반대(로우 앵글을 내려다보게), 원근·깊이 없이 인물을 정면 눈높이 가운데 세운 평면 구도(그림책·삽화식). 각도가 조금 얕거나 깊은 것, 기울기 정도, 전경 소품 크기 차이는 경미(minor)다.
   단, camera가 정면 눈높이를 지시한 컷은 평면 구도를 결함으로 보지 않는다. 'avoid'에 적힌 것이 보이면 주요다.
+- 스토리(code S-1): 독자가 이 컷에서 읽는 이야기가 지시와 달라지면 주요(major)다. 엉뚱한 인물이 나오거나 빠짐, 사건이나 행동의 뜻이 바뀜(막아야 할 것을 부숨, 도망칠 장면에서 공격함), 이야기에 꼭 필요한 소품·사건이 빠짐, 감정이 반대, 'avoid'에 적힌 것이 보임. 무엇이 어떻게 다른지 적어라.
+  이야기는 그대로 읽히는데 연기의 세부만 다른 것(어느 손을 드는지, 손 모양, 시선이 정확히 어디를 향하는지, 눈썹 모양, 소품의 정확한 위치)은 경미(minor)다.
 - 경미(minor): 그 밖에 고치면 좋은 것.
 score는 0~100, 그대로 연재할 수 있을 때만 80 이상. 결함마다 code에 지침 규칙 코드(예: AI-03, R-5)를 적어라.
 인물마다 '절대 그리면 안 되는 것(never)'이 보이면 치명(critical)이다.
@@ -609,8 +615,22 @@ def images_default_model(images: Any) -> str | None:
     return getattr(images, "model", None)
 
 
+# 합격을 막는 주요 결함: 인물이 시트와 다름(K-1), 장면 연속성(K-2), 이야기와 다름(S-1), 사람 수(AI-07)
+BLOCKING_CODES = ("K-1", "K-2", "S-1", "AI-07")
+
+
+def blocking_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """치명 결함 전부, 그리고 인물·스토리·연속성 주요 결함."""
+    return [
+        d for d in defects
+        if d.get("severity") == "critical"
+        or (d.get("severity") == "major" and str(d.get("code", "")).startswith(BLOCKING_CODES))
+    ]
+
+
 def _rank(c: dict[str, Any], pass_score: int) -> tuple[int, int]:
-    ok = c["score"] >= pass_score and not any(d["severity"] == "critical" for d in c["defects"])
+    no_critical = not any(d["severity"] == "critical" for d in c["defects"])
+    ok = no_critical and (c["score"] >= pass_score or bool(c.get("story_ok")))
     return (1 if ok else 0, c["score"])
 
 
@@ -754,7 +774,7 @@ def identity_defects(defects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [d for d in defects if str(d.get("code", "")).startswith("K-1") and d.get("severity") in ("major", "critical")]
 
 
-def only_identity_wrong(c: dict[str, Any], pass_score: int) -> bool:
+def only_identity_wrong(c: dict[str, Any], pass_score: int, story_first: bool = False) -> bool:
     """떨어진 이유가 인물 생김새뿐인지. 그렇다면 새로 그리지 않고 그 그림에서 인물만 고쳐요 (구도·배경은 이미 맞아요)."""
     ids = identity_defects(c.get("defects") or [])
     if not ids:
@@ -762,6 +782,8 @@ def only_identity_wrong(c: dict[str, Any], pass_score: int) -> bool:
     others = [d for d in c.get("defects") or [] if d not in ids]
     # 다른 주요·치명 결함(구도, 손, 연속성)이 남아 있으면 인물만 고쳐도 합격하지 못해요. 비교 시험에서 이런 컷을
     # 고쳐 그렸다가 두 번 모두 돈만 쓰고 떨어졌어요. 그럴 때는 새로 그리는 쪽에 맡겨요.
+    if story_first:  # 인물·스토리 기준: 다른 막는 결함만 없으면 인물을 고쳤을 때 합격해요
+        return not blocking_defects(others)
     if any(d.get("severity") in ("major", "critical") for d in others):
         return False
     # 인물 결함을 빼면 합격선 근처인지: 인물 결함 하나에 15점씩 깎인 것으로 봐요
@@ -1019,7 +1041,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         res = {"score": max(0, min(100, int(d["score"]))), "defects": defects}
         # 확대 검사: 줄인 그림으로는 작은 가짜 글자, 시트와 다른 얼굴, 손가락을 놓쳐요 (1화 시험: 가짜 부적 글자가 88점 합격).
         # 이미 떨어진 그림은 다시 그릴 테니 확대 검사를 하지 않아요 (돈 아끼기).
-        if s.zoom_check and _rank(res, s.pass_score)[0]:
+        if s.zoom_check and (_rank(res, s.pass_score)[0] or (s.story_first and res["score"] >= s.story_min_score and not blocking_defects(res["defects"]))):
             crops: list[bytes] = []
             order: list[str] = []
             for rg in (d.get("regions") or [])[:6]:
@@ -1055,6 +1077,10 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         # 예전에는 K-1을 적고도 점수를 80 넘게 줘서, 얼굴이 바뀐 컷이 그대로 연재 후보가 됐어요.
         if s.identity_gate and identity_defects(res["defects"]) and res["score"] >= s.pass_score:
             res = {**res, "score": s.pass_score - 1, "identity_capped": True}
+        # 인물·스토리 기준 합격: 점수가 낮아도 막는 결함이 없으면 합격이에요 (검사기 점수가 결함 없는 컷에도 72~78점을 줘서
+        # 쓸 수 있는 컷이 다시 그리기로 돈을 썼어요). 인물 관문을 끈 경우에도 K-1은 그대로 막아요.
+        if s.story_first and res["score"] >= s.story_min_score and not blocking_defects(res["defects"]):
+            res = {**res, "story_ok": True}
         return res
 
     def draw(panel: dict[str, Any], anchor: bytes | None = None, join_src: bytes | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -1175,7 +1201,7 @@ def run_art(ctx: dict[str, Any], llm: JSONModel, images: ImageGen, media: Media,
         best = max(cands, key=lambda c: _rank(c, s.pass_score))
         repair: dict[str, Any] = {}
         if (s.identity_repair and not canvas and sheets and not _rank(best, s.pass_score)[0]
-                and only_identity_wrong(best, s.pass_score)):
+                and only_identity_wrong(best, s.pass_score, s.story_first)):
             # 인물 고쳐 그리기: 구도·배경·빛은 맞고 인물 생김새만 틀린 그림이에요. 새로 그리면 구도까지 다시 운에 맡기니,
             # 이 그림을 바탕으로 인물만 시트·얼굴 카드대로 고쳐요 (그림 한 장 + 검사 한 번, 컷마다 많아야 한 번).
             fixed = None if any(c["image"] == fix_key for c in cands) else media.get(fix_key)  # 다시 시작한 작업이면 고친 그림을 다시 써요
@@ -1619,7 +1645,8 @@ def run_review(ctx: dict[str, Any], llm: JSONModel, s: ArtSettings, media: Media
     panels = lettered["panels"]
 
     banned = _banned_hits(lettered, ctx.get("banned_terms") or [])
-    low = [p["index"] for p in panels if (p.get("score") or 0) < s.pass_score]
+    # 인물·스토리 기준으로 합격한 컷(passed)은 점수가 낮아도 '합격선 아래'로 세지 않아요
+    low = [p["index"] for p in panels if (p.get("score") or 0) < s.pass_score and not p.get("passed")]
     crowded = [p["index"] for p in panels if len(p["bubbles"]) > 3]
     art_critical = [
         {"panel": p["index"], "rule": d["code"], "note": d["note"]}

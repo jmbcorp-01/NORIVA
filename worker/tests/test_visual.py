@@ -181,7 +181,12 @@ class FakeModel:
             self.checks += 1
             self.check_images = getattr(self, "check_images", []) + [len(images or [])]
             ok = self.checks % 2 == 0 or getattr(self, "always_pass", False)
-            data = {"score": 88 if ok else 60, "people_count": 1, "defects": [] if ok else [{"code": "AI-03", "severity": "major", "note": "과한 광택"}]}
+            if getattr(self, "style_only", False):  # 인물·스토리는 맞고 구도·화풍만 아쉬운 그림 (검사기 점수는 낮게 줘요)
+                ok = True
+                data = {"score": 74, "people_count": 1, "defects": [{"code": "C-1", "severity": "major", "note": "로우 앵글이 얕음"},
+                                                                    {"code": "AI-03", "severity": "major", "note": "과한 광택"}]}
+            else:
+                data = {"score": 88 if ok else 60, "people_count": 1, "defects": [] if ok else [{"code": "S-1", "severity": "major", "note": "하나가 소금을 보지 않고 문 쪽을 봄"}]}
             if getattr(self, "regions", False):
                 data["regions"] = [{"kind": "text", "character_id": "", "x": 10, "y": 10, "w": 30, "h": 30},
                                    {"kind": "face", "character_id": "hana", "x": 40, "y": 20, "w": 20, "h": 20}]
@@ -1336,6 +1341,43 @@ def test_llm_named_switches_only_known_text_models():
     assert not only_identity_wrong({"score": 40, "defects": [k1]}, 80)
     # 구도(C-1) 주요 결함이 남아 있으면 인물만 고쳐도 소용없어요
     assert not only_identity_wrong({"score": 58, "defects": [k1, k1, k1, {"code": "C-1", "severity": "major", "note": "각도"}]}, 80)
+
+
+def test_story_first_passes_panels_with_right_people_and_story_even_if_score_is_low(store, tmp_path):
+    """대표 기준: 인물 일관성과 스토리만 맞으면 된다. 구도·화풍 주요 결함만 있는 74점 컷은 다시 그리지 않고 합격이에요."""
+    c = store.conn
+    sid, eid = _series(c)
+    model, images = FakeModel(), FakeImages()
+    model.style_only = True
+    settings = ArtSettings(candidates=2, parallel=1, test_panels=0, color_match=0)
+    tools = Tools(writer=model, media=LocalMedia(str(tmp_path / "a")), image_factory=lambda: images, art=settings)
+    inputs = [_approved(c, sid, eid, "storyboard", {"markdown": "콘티"})]
+    _, art = _run(store, tools, sid, eid, "art", inputs)
+    assert all(p["passed"] for p in art["panels"]) and art["panels"][0]["score"] == 74
+    assert all(len(p["candidates"]) == 1 for p in art["panels"])  # 다시 그리느라 돈을 쓰지 않았어요
+    # 끄면 예전처럼 점수로만 판정해요
+    sid2, eid2 = _series(c)
+    model2, images2 = FakeModel(), FakeImages()
+    model2.style_only = True
+    tools2 = Tools(writer=model2, media=LocalMedia(str(tmp_path / "b")), image_factory=lambda: images2,
+                   art=ArtSettings(candidates=2, parallel=1, test_panels=0, color_match=0, story_first=False))
+    _, art2 = _run(store, tools2, sid2, eid2, "art", [_approved(c, sid2, eid2, "storyboard", {"markdown": "콘티"})])
+    assert not any(p["passed"] for p in art2["panels"])
+
+
+def test_blocking_defects_keep_identity_story_and_critical():
+    from noriva_worker.visual import blocking_defects, only_identity_wrong
+
+    ds = [{"code": "K-1", "severity": "major", "note": ""}, {"code": "S-1", "severity": "major", "note": ""},
+          {"code": "K-2", "severity": "major", "note": ""}, {"code": "AI-07", "severity": "major", "note": ""},
+          {"code": "AI-06", "severity": "critical", "note": ""}, {"code": "C-1", "severity": "major", "note": ""},
+          {"code": "V-7", "severity": "major", "note": ""}, {"code": "S-1", "severity": "minor", "note": ""}]
+    assert [d["code"] for d in blocking_defects(ds)] == ["K-1", "S-1", "K-2", "AI-07", "AI-06"]
+    k1 = {"code": "K-1", "severity": "major", "note": "얼굴"}
+    c1 = {"code": "C-1", "severity": "major", "note": "각도"}
+    # 인물·스토리 기준이면 구도 결함이 남아도 인물만 고치면 합격해요
+    assert only_identity_wrong({"score": 58, "defects": [k1, c1]}, 80, story_first=True)
+    assert not only_identity_wrong({"score": 58, "defects": [k1, {"code": "S-1", "severity": "major", "note": "동작"}]}, 80, story_first=True)
 
 
 def test_camera_text_drops_frame_tilts_the_model_cannot_draw():
