@@ -99,6 +99,13 @@
       "when": 1795663310932,
       "tag": "0013_ai_cover",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796029243184,
+      "tag": "0014_signup_consent",
+      "breakpoints": true
     }
   ]
 }

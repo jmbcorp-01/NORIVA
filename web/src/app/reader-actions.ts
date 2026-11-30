@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { currentReader, deleteReader, signOut } from "@/lib/reader-auth";
+import { parseConsent } from "@/lib/consent";
+import { completeSignup, currentReader, deleteReader, safeNext, signOut, updateMarketingConsent } from "@/lib/reader-auth";
 import { CommerceError, unlockEpisode } from "@/lib/commerce";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -110,11 +111,25 @@ export async function saveNotifPrefs(formData: FormData) {
   const r = await currentReader();
   if (!r) redirect("/login?next=/me/notifications");
   const v = { newEpisode: formData.get("newEpisode") === "on", waitFree: formData.get("waitFree") === "on", events: formData.get("events") === "on" };
+  const night = v.events && formData.get("nightPush") === "on";
   await db
     .insert(schema.notificationPrefs)
     .values({ readerId: r.id, ...v })
     .onConflictDoUpdate({ target: schema.notificationPrefs.readerId, set: { ...v, updatedAt: new Date() } });
-  redirect("/me/notifications?saved=1");
+  // 이벤트·혜택 알림 = 광고성 정보 수신 동의. 바뀌면 동의 기록을 남기고, 화면에서 날짜와 함께 알려요 (정보통신망법 제50조)
+  await updateMarketingConsent(r.id, v.events, night);
+  const changed = [Boolean(r.marketingAgreedAt) !== v.events ? `m${v.events ? 1 : 0}` : "", Boolean(r.nightPushAgreedAt) !== night ? `n${night ? 1 : 0}` : ""].filter(Boolean).join(",");
+  redirect(`/me/notifications?saved=1${changed ? `&changed=${changed}` : ""}`);
+}
+
+/** 가입 동의 화면의 '동의하고 시작하기' */
+export async function signupAction(formData: FormData) {
+  const next = safeNext(String(formData.get("next") ?? "/"));
+  const parsed = parseConsent((n) => formData.get(n));
+  if (!parsed.ok) redirect(`/signup?next=${encodeURIComponent(next)}&error=required`);
+  if (!(await completeSignup(parsed.choice))) redirect(`/login?error=expired&next=${encodeURIComponent(next)}`);
+  revalidatePath("/", "layout");
+  redirect(next);
 }
 
 /** 알림함을 열면 모두 읽음으로 */

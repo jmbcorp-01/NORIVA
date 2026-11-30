@@ -3,9 +3,10 @@ import { cookies } from "next/headers";
 import { and, eq, sql } from "drizzle-orm";
 import { Apple, decodeIdToken, generateCodeVerifier, generateState, Google, Kakao, Naver, type OAuth2Tokens } from "arctic";
 import { db, schema } from "@/db";
-import { READER_COOKIE, READER_MAX_AGE, signReader, verifyReader } from "./reader-session";
+import { consentRows, needsConsent, TERMS_VERSION, type ConsentChoice } from "./consent";
+import { PENDING_COOKIE, PENDING_MAX_AGE, READER_COOKIE, READER_MAX_AGE, signPending, signReader, verifyPending, verifyReader } from "./reader-session";
 
-const { readers, readerIdentities } = schema;
+const { readers, readerIdentities, readerConsents, notificationPrefs } = schema;
 
 export const PROVIDERS = ["kakao", "naver", "google", "apple"] as const;
 export type Provider = (typeof PROVIDERS)[number] | "dev";
@@ -122,8 +123,12 @@ export async function completeLogin(p: Exclude<Provider, "dev">, params: URLSear
     if (!r.id) throw new LoginError("네이버 프로필을 받지 못했어요");
     profile = { id: r.id, email: r.email ?? null, name: r.nickname ?? r.name ?? null };
   }
-  await signIn(p, profile);
-  return saved.next;
+  return afterSignIn(await signIn(p, profile), saved.next);
+}
+
+/** 로그인 뒤 갈 곳: 가입 동의가 필요하면 동의 화면으로 */
+export function afterSignIn(r: SignInResult, next: string): string {
+  return r === "signed_in" ? next : `/signup?next=${encodeURIComponent(next)}`;
 }
 
 function fromIdToken(tokens: OAuth2Tokens): Profile {
@@ -138,25 +143,34 @@ async function fetchJson(url: string, tokens: OAuth2Tokens): Promise<Record<stri
   return (await r.json()) as Record<string, unknown>;
 }
 
-/** 같은 제공자 계정이면 같은 회원으로, 처음이면 새 회원을 만들어요. 이메일만으로 다른 계정을 합치지는 않아요(가로채기 방지). */
-export async function signIn(provider: Provider, profile: Profile, locale?: string) {
-  const id = await db.transaction(async (tx) => {
-    const [found] = await tx
-      .select({ readerId: readerIdentities.readerId })
-      .from(readerIdentities)
-      .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
-    if (found) {
-      await tx.update(readers).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(readers.id, found.readerId));
-      return found.readerId;
-    }
-    const nickname = (profile.name ?? "").trim().slice(0, 20) || `독자${Math.floor(1000 + Math.random() * 9000)}`;
-    const [r] = await tx
-      .insert(readers)
-      .values({ nickname, email: profile.email, locale: locale ?? "ko", lastLoginAt: new Date() })
-      .returning({ id: readers.id });
-    await tx.insert(readerIdentities).values({ readerId: r.id, provider, providerUserId: profile.id, email: profile.email });
-    return r.id;
-  });
+export type SignInResult = "signed_in" | "needs_consent" | "pending";
+
+/**
+ * 같은 제공자 계정이면 같은 회원으로 로그인해요. 처음이면 회원을 바로 만들지 않고 '가입 대기'로 두었다가,
+ * 동의 화면에서 필수 항목에 동의하면 그때 만들어요 (completeSignup). 이메일만으로 다른 계정을 합치지는 않아요(가로채기 방지).
+ */
+export async function signIn(provider: Provider, profile: Profile, locale?: string): Promise<SignInResult> {
+  const [found] = await db
+    .select({ readerId: readerIdentities.readerId, termsVersion: readers.termsVersion, termsAgreedAt: readers.termsAgreedAt })
+    .from(readerIdentities)
+    .innerJoin(readers, eq(readers.id, readerIdentities.readerId))
+    .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
+  if (!found) {
+    (await cookies()).set(PENDING_COOKIE, await signPending({ provider, id: profile.id, email: profile.email, name: profile.name, locale }), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: PENDING_MAX_AGE,
+    });
+    return "pending";
+  }
+  await db.update(readers).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(readers.id, found.readerId));
+  await setReaderCookie(found.readerId);
+  return needsConsent(found) ? "needs_consent" : "signed_in";
+}
+
+async function setReaderCookie(id: string) {
   const [r] = await db.select({ v: readers.sessionVersion }).from(readers).where(eq(readers.id, id));
   (await cookies()).set(READER_COOKIE, await signReader(id, r.v), {
     httpOnly: true,
@@ -167,10 +181,87 @@ export async function signIn(provider: Provider, profile: Profile, locale?: stri
   });
 }
 
+/** 가입 대기 중인 사람 (동의 화면에서 이름을 보여줄 때) */
+export async function pendingSignup() {
+  return verifyPending((await cookies()).get(PENDING_COOKIE)?.value);
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function recordConsent(tx: Tx, readerId: string, choice: ConsentChoice, now: Date) {
+  await tx
+    .update(readers)
+    .set({
+      termsVersion: TERMS_VERSION,
+      termsAgreedAt: now,
+      marketingAgreedAt: choice.marketing ? now : null,
+      nightPushAgreedAt: choice.nightPush ? now : null,
+      updatedAt: now,
+    })
+    .where(eq(readers.id, readerId));
+  await tx.insert(readerConsents).values(consentRows(choice).map((c) => ({ readerId, ...c, version: TERMS_VERSION, createdAt: now })));
+  // 이벤트·혜택 알림은 광고성 정보 수신 동의와 같은 값이에요
+  await tx
+    .insert(notificationPrefs)
+    .values({ readerId, events: choice.marketing })
+    .onConflictDoUpdate({ target: notificationPrefs.readerId, set: { events: choice.marketing, updatedAt: now } });
+}
+
+/**
+ * 동의 화면에서 '동의하고 시작하기'. 가입 대기 중이면 회원을 만들고, 이미 회원이면(약관이 바뀐 경우) 동의만 기록해요.
+ * 돌려주는 값이 false면 가입 대기가 만료된 거예요.
+ */
+export async function completeSignup(choice: ConsentChoice): Promise<boolean> {
+  const now = new Date();
+  const existing = await signedInReader();
+  if (existing) {
+    await db.transaction((tx) => recordConsent(tx, existing.id, choice, now));
+    return true;
+  }
+  const jar = await cookies();
+  const p = await pendingSignup();
+  if (!p) return false;
+  const id = await db.transaction(async (tx) => {
+    // 동의 화면을 두 번 눌렀거나 다른 탭에서 먼저 가입했으면 그 회원을 써요
+    const [found] = await tx
+      .select({ readerId: readerIdentities.readerId })
+      .from(readerIdentities)
+      .where(and(eq(readerIdentities.provider, p.provider), eq(readerIdentities.providerUserId, p.id)));
+    if (found) return found.readerId;
+    const nickname = (p.name ?? "").trim().slice(0, 20) || `독자${Math.floor(1000 + Math.random() * 9000)}`;
+    const [r] = await tx.insert(readers).values({ nickname, email: p.email, locale: p.locale ?? "ko", lastLoginAt: now }).returning({ id: readers.id });
+    await tx.insert(readerIdentities).values({ readerId: r.id, provider: p.provider, providerUserId: p.id, email: p.email });
+    await recordConsent(tx, r.id, choice, now);
+    return r.id;
+  });
+  jar.delete(PENDING_COOKIE);
+  await setReaderCookie(id);
+  return true;
+}
+
+/** 알림 설정에서 광고성 정보·야간 알림 동의를 바꿔요. 바뀐 항목만 기록에 남겨요. */
+export async function updateMarketingConsent(readerId: string, marketing: boolean, nightPush: boolean) {
+  const now = new Date();
+  nightPush = marketing && nightPush;
+  await db.transaction(async (tx) => {
+    const [r] = await tx.select({ m: readers.marketingAgreedAt, n: readers.nightPushAgreedAt }).from(readers).where(eq(readers.id, readerId));
+    if (!r) return;
+    const rows: { kind: "marketing" | "night_push"; agreed: boolean }[] = [];
+    if (Boolean(r.m) !== marketing) rows.push({ kind: "marketing", agreed: marketing });
+    if (Boolean(r.n) !== nightPush) rows.push({ kind: "night_push", agreed: nightPush });
+    if (!rows.length) return;
+    await tx
+      .update(readers)
+      .set({ marketingAgreedAt: marketing ? (r.m ?? now) : null, nightPushAgreedAt: nightPush ? (r.n ?? now) : null, updatedAt: now })
+      .where(eq(readers.id, readerId));
+    await tx.insert(readerConsents).values(rows.map((x) => ({ readerId, ...x, version: TERMS_VERSION, createdAt: now })));
+  });
+}
+
 export type Reader = typeof readers.$inferSelect;
 
-/** 지금 로그인한 독자. 로그아웃·탈퇴로 세션 버전이 바뀌었으면 null. */
-export async function currentReader(): Promise<Reader | null> {
+/** 로그인 쿠키의 독자 (가입 동의 여부와 상관없이). 로그아웃·탈퇴로 세션 버전이 바뀌었으면 null. */
+export async function signedInReader(): Promise<Reader | null> {
   const t = await verifyReader((await cookies()).get(READER_COOKIE)?.value);
   if (!t) return null;
   const [r] = await db.select().from(readers).where(eq(readers.id, t.readerId));
@@ -178,10 +269,16 @@ export async function currentReader(): Promise<Reader | null> {
   return r;
 }
 
+/** 지금 로그인한 독자. 가입 동의(약관 버전)를 마치지 않았으면 로그인하지 않은 것으로 봐요. */
+export async function currentReader(): Promise<Reader | null> {
+  const r = await signedInReader();
+  return r && !needsConsent(r) ? r : null;
+}
+
 export async function signOut(everywhere = false) {
   const jar = await cookies();
   if (everywhere) {
-    const r = await currentReader();
+    const r = await signedInReader();
     if (r) await db.update(readers).set({ sessionVersion: sql`${readers.sessionVersion} + 1` }).where(eq(readers.id, r.id));
   }
   jar.delete(READER_COOKIE);

@@ -1,5 +1,5 @@
 /**
- * 독자 흐름 전체 시험 (비평 F7): 로그인 → 무료 회차 → 코인 회차 열기 → 관심 작품 담기 → 서재 확인 → 새 회차 알림.
+ * 독자 흐름 전체 시험 (비평 F7): 로그인 → 가입 동의 → 무료 회차 → 코인 회차 열기 → 관심 작품 담기 → 서재 확인 → 새 회차 알림.
  *
  * 로컬에서 돌려요. 돈이 드는 호출은 없어요.
  *   1) 시험 DB로 웹을 띄워요:  DATABASE_URL=postgres://... READER_DEV_LOGIN=1 SESSION_SECRET=... npx next dev -p 3100
@@ -50,9 +50,28 @@ async function main() {
   const page = await browser.newPage({ locale: "ko-KR" });
   try {
     console.log(`시험 작품 ${slug}`);
-    await page.goto(`${BASE}/auth/dev`);
+    // 시험 계정을 지우고 처음 가입하는 사람처럼 시작해요
+    await q(`delete from readers where id in (select reader_id from reader_identities where provider = 'dev' and provider_user_id = 'local-dev')`);
+    await page.goto(`${BASE}/auth/dev?next=/library`);
+    check(new URL(page.url()).pathname === "/signup", "처음 로그인하면 가입 동의 화면으로");
+    const before = await q(`select 1 from reader_identities where provider = 'dev' and provider_user_id = 'local-dev'`);
+    check(before.length === 0, "동의하기 전에는 회원을 만들지 않음");
+    await page.getByLabel("모두 동의해요 (선택 항목 포함)").check();
+    await Promise.all([page.waitForURL(`${BASE}/library`), page.getByRole("button", { name: "동의하고 시작하기" }).click()]);
     const [reader] = await q(`select reader_id from reader_identities where provider = 'dev' and provider_user_id = 'local-dev'`);
-    check(Boolean(reader), "시험 계정으로 로그인");
+    check(Boolean(reader), "동의하고 시작하면 회원이 생기고 원래 가려던 곳으로");
+    const consents = await q(`select kind, agreed from reader_consents where reader_id = $1`, [reader.reader_id]);
+    check(consents.length === 5 && consents.every((c) => c.agreed), "동의 5개(필수 3, 선택 2)가 기록됨");
+
+    // 이벤트 알림을 끄면 광고성 정보 동의 철회가 기록되고 날짜와 함께 알려요
+    await page.goto(`${BASE}/me/notifications`);
+    await page.getByRole("checkbox", { name: /^이벤트·혜택/ }).uncheck();
+    await Promise.all([page.waitForURL(/changed=/), page.getByRole("button", { name: "저장" }).click()]);
+    check(await page.getByText(/일에 광고성 정보 수신에 동의를 철회했어요/).isVisible(), "철회 결과를 날짜와 함께 보여줌");
+    const [m] = await q(`select marketing_agreed_at, night_push_agreed_at from readers where id = $1`, [reader.reader_id]);
+    check(m.marketing_agreed_at === null && m.night_push_agreed_at === null, "광고성 정보·야간 동의가 모두 꺼짐");
+    const logs = await q(`select kind from reader_consents where reader_id = $1 and agreed = false order by kind`, [reader.reader_id]);
+    check(logs.map((l) => l.kind).join(",") === "marketing,night_push", "철회 기록이 남음");
 
     await page.goto(`${BASE}/series/${slug}/1`);
     check((await page.locator("figure[data-panel]").count()) === 2, "무료 1화의 컷 2개가 보임");

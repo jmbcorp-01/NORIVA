@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { LogoMark } from "@/components/logo";
 import { DICT, getLocale } from "@/lib/i18n";
-import { currentReader, enabledProviders, safeNext } from "@/lib/reader-auth";
+import { needsConsent } from "@/lib/consent";
+import { enabledProviders, safeNext, signedInReader } from "@/lib/reader-auth";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Log in" };
@@ -19,7 +20,8 @@ const STYLE: Record<string, string> = {
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const { next, error } = await searchParams;
   const dest = safeNext(next);
-  if (await currentReader()) redirect(dest);
+  const signed = await signedInReader();
+  if (signed) redirect(needsConsent(signed) ? `/signup?next=${encodeURIComponent(dest)}` : dest);
   const locale = await getLocale();
   const t = DICT[locale];
   const providers = enabledProviders();

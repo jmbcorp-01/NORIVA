@@ -530,6 +530,11 @@ export const readers = pgTable("readers", {
   sessionVersion: integer("session_version").notNull().default(1),
   // 회차 열기 시트에서 '다음부터 묻지 않고 바로 열기'를 골랐는지
   autoUnlock: boolean("auto_unlock").notNull().default(false),
+  // 가입 동의 (lib/consent.ts). 약관 버전과 동의 시각, 선택 동의(광고성 정보·야간 알림)의 현재 상태
+  termsVersion: text("terms_version"),
+  termsAgreedAt: timestamp("terms_agreed_at", { withTimezone: true }),
+  marketingAgreedAt: timestamp("marketing_agreed_at", { withTimezone: true }),
+  nightPushAgreedAt: timestamp("night_push_agreed_at", { withTimezone: true }),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   ...ts(),
 });
@@ -748,6 +753,22 @@ export const notificationPrefs = pgTable("notification_prefs", {
   events: boolean("events").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 동의 기록: 언제 무엇에 동의·철회했는지 한 줄씩 남겨요 (정보통신망법·개인정보보호법 입증 자료) */
+export const readerConsents = pgTable(
+  "reader_consents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    readerId: uuid("reader_id")
+      .notNull()
+      .references(() => readers.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // age14 | terms | privacy | marketing | night_push
+    agreed: boolean("agreed").notNull(),
+    version: text("version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("reader_consents_reader_idx").on(t.readerId, t.createdAt)],
+);
 
 /** 스튜디오 설정 값 (대표 2단계 인증 비밀 키 등) */
 export const studioSettings = pgTable("studio_settings", {
