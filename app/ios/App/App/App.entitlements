@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 푸시 알림. App Store·TestFlight로 내보낼 때 Xcode가 production으로 바꿔요 -->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>

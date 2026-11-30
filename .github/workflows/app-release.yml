@@ -1,0 +1,209 @@
+# 앱 시험 버전 올리기: Android → Google Play 내부 테스트, iOS → TestFlight
+# 실행: GitHub → Actions → "앱 시험 버전 올리기" → Run workflow (main 브랜치)
+# 심사 제출은 대표가 각 콘솔에서 직접 해요. 필요한 비밀 값: docs/app-release.md
+#
+# PR에서는 Android 빌드만 해 보고(올리지 않음) iOS는 돌리지 않아요. Mac 실행기는 시간이 10배로 깎여서요.
+name: 앱 시험 버전 올리기
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "어느 앱을 올릴까요"
+        type: choice
+        options: [both, android, ios]
+        default: both
+      version:
+        description: "보이는 버전 (예: 1.0.0)"
+        type: string
+        default: "1.0.0"
+  pull_request:
+    paths:
+      - "app/**"
+      - ".github/workflows/app-release.yml"
+
+concurrency:
+  group: app-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 앱이 여는 서비스 주소 (바뀌면 여기만 고쳐요)
+  NORIVA_URL: https://k-noriva.com
+  # 스토어는 같은 빌드 번호를 두 번 받지 않아서 실행 번호를 써요
+  BUILD_NUMBER: ${{ github.run_number }}
+  APP_VERSION: ${{ inputs.version || '1.0.0' }}
+
+jobs:
+  android:
+    if: github.event_name == 'pull_request' || inputs.platform != 'ios'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Android SDK 36 준비
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: 준비
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: 빌드만 해 보기 (PR)
+        if: github.event_name == 'pull_request'
+        working-directory: app/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: 비밀 값 확인
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          PLAY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=""
+          [ -n "$KS" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -n "$KSP" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KA" ] || missing="$missing ANDROID_KEY_ALIAS"
+          [ -n "$KP" ] || missing="$missing ANDROID_KEY_PASSWORD"
+          [ -n "$GS" ] || missing="$missing GOOGLE_SERVICES_JSON"
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub 비밀 값이 없어요:$missing (docs/app-release.md 참고)"
+            exit 1
+          fi
+          [ -n "$PLAY" ] || echo "::warning::PLAY_SERVICE_ACCOUNT_JSON이 없어서 빌드 파일만 만들고 Play에는 올리지 않아요"
+
+      - name: 서명해서 빌드 (.aab)
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: app/android
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          printf '%s' "$GS" > app/google-services.json
+          ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks" APP_VERSION_CODE="$BUILD_NUMBER" APP_VERSION_NAME="$APP_VERSION" \
+            ./gradlew --no-daemon bundleRelease
+          rm -f "$RUNNER_TEMP/upload.jks" app/google-services.json
+
+      - name: 빌드 파일 보관 (첫 업로드는 Play Console에 직접 올려요)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: noriva-android-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
+          path: app/android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      - name: Google Play 내부 테스트에 올리기
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PLAY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        working-directory: app
+        run: |
+          if [ -z "$PLAY" ]; then echo "Play 서비스 계정이 없어 올리지 않았어요. 위 빌드 파일을 내려받아 직접 올려 주세요."; exit 0; fi
+          printf '%s' "$PLAY" > "$RUNNER_TEMP/play.json"
+          node scripts/play-upload.mjs "$RUNNER_TEMP/play.json" kr.noriva.app android/app/build/outputs/bundle/release/app-release.aab internal "$APP_VERSION ($BUILD_NUMBER)"
+          rm -f "$RUNNER_TEMP/play.json"
+
+  ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 최신 Xcode 고르기 (애플은 최신 SDK로 만든 빌드만 받아요)
+        run: |
+          x=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
+          echo "Xcode: $x"
+          sudo xcode-select -s "$x"
+          xcodebuild -version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: 비밀 값 확인
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          GSI: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          missing=""
+          [ -n "$TEAM" ] || missing="$missing APPLE_TEAM_ID"
+          [ -n "$KID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ISS" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$P8" ] || missing="$missing ASC_KEY_P8"
+          [ -n "$GSI" ] || missing="$missing GOOGLE_SERVICE_INFO_PLIST"
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub 비밀 값이 없어요:$missing (docs/app-release.md 참고)"
+            exit 1
+          fi
+
+      - name: 준비
+        env:
+          GSI: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          npm ci
+          npx cap sync ios
+          printf '%s' "$GSI" > ios/App/App/GoogleService-Info.plist
+
+      - name: 빌드하고 TestFlight에 올리기
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$KID.p8"
+          printf '%s' "$P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS")
+          # 인증서·프로비저닝은 App Store Connect API 키로 자동 관리해요 (Mac·인증서 파일 필요 없음)
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            "${AUTH[@]}" DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$APP_VERSION" \
+            archive | tail -40
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            "${AUTH[@]}" | tail -40
+          rm -f "$KEY" ios/App/App/GoogleService-Info.plist
+          echo "TestFlight에 올렸어요. App Store Connect에서 처리(10~30분)가 끝나면 시험할 수 있어요." >> "$GITHUB_STEP_SUMMARY"

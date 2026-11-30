@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NORIVA</string>
+    <string name="title_activity_main">NORIVA</string>
+    <string name="package_name">kr.noriva.app</string>
+    <string name="custom_url_scheme">kr.noriva.app</string>
+</resources>

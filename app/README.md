@@ -11,17 +11,12 @@
 | `@capacitor/app` | 로그인 뒤 앱으로 돌아오기 (`kr.noriva.app://auth`) | `components/app/app-bridge.tsx` |
 | `@capacitor-firebase/messaging` | 푸시 알림 (iOS·Android 모두 Firebase) | `components/app/app-bridge.tsx`, `lib/push.ts` |
 
-## 1. 처음 만들기 (Mac에서)
-```bash
-cd app
-npm install
-NORIVA_URL=https://k-noriva.com npx cap add ios
-NORIVA_URL=https://k-noriva.com npx cap add android
-NORIVA_URL=https://k-noriva.com npx cap sync
-```
-- 스토어 심사용은 시험 서버 주소로 만들어도 돼요. 출시용은 반드시 `https://k-noriva.com`.
+## 1. 빌드와 올리기
+`ios/`, `android/` 기기 프로젝트는 저장소에 들어 있어요. 아래 설정(복귀 주소, 푸시, 아이콘, iPhone 전용)도 이미 들어 있어요.
+빌드와 TestFlight·Play 내부 테스트 업로드는 GitHub 작업이 해요: **[docs/app-release.md](../docs/app-release.md)**.
+직접 열어 볼 때만: `npm install && NORIVA_URL=https://k-noriva.com npx cap sync && npx cap open ios`
 
-## 2. 앱 설정 (한 번만)
+## 2. 앱 설정 (이미 들어 있어요. 참고용)
 
 ### 로그인 뒤 앱으로 돌아오기 (주소 체계 `kr.noriva.app`)
 - iOS: Xcode → App 타깃 → Info → URL Types에 `+` → URL Schemes에 `kr.noriva.app`.
