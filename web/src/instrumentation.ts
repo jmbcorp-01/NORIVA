@@ -13,6 +13,9 @@ export async function register() {
   } catch (e) {
     console.error("defaults failed", e);
   }
+  // 앱 푸시: 알림함에 쌓인 알림을 1분마다 보내요 (FCM 키가 있을 때만)
+  const { startPushLoop } = await import("./lib/push");
+  startPushLoop();
 }
 
 /**

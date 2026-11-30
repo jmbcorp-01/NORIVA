@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { AppBuyButton, AppPurchaseRecovery } from "@/components/app/app-buy-button";
 import { CoinIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
@@ -20,7 +21,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const t = DICT[locale];
   const sp = await searchParams;
   const [w, products] = await Promise.all([wallet(reader.id), activeProducts()]);
-  // 앱 안: 앱 결제(준비 중) / 웹: 토스 결제, 토스 키가 없으면 시험 결제(개발·시험 서버만)
+  // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제 안내는 하지 않아요) / 웹: 토스 결제, 토스 키가 없으면 시험 결제(개발·시험 서버만)
   const app = await isAppRequest();
   const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : "off";
   const test = mode === "test";
@@ -61,13 +62,18 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
                 {p.bonusCoins ? <span className="text-[13px] text-seal">{t.bonus(p.bonusCoins)}</span> : null}
                 {p.badge ? <span className="rounded-[3px] bg-ink px-1.5 py-0.5 text-[10.5px] text-paper">{p.badge}</span> : null}
               </div>
-              <button type="submit" disabled={mode === "app" || mode === "off"} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`}>
-                {t.won(p.priceKrw)}
-              </button>
+              {mode === "app" ? (
+                <AppBuyButton ios={p.appleProductId} android={p.googleProductId} readerId={reader.id} label={t.won(p.priceKrw)} msg={t.appPay} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`} />
+              ) : (
+                <button type="submit" disabled={mode === "off"} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`}>
+                  {t.won(p.priceKrw)}
+                </button>
+              )}
             </form>
           </li>
         ))}
       </ul>
+      {mode === "app" ? <AppPurchaseRecovery readerId={reader.id} /> : null}
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
       <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "off" ? t.coinPayOff : null}</p>
 

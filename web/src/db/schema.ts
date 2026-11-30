@@ -765,10 +765,40 @@ export const notifications = pgTable(
     body: text("body").notNull().default(""),
     href: text("href").notNull().default(""),
     readAt: timestamp("read_at", { withTimezone: true }),
+    // 앱 푸시를 보낸(또는 보내지 않기로 정한) 시각. 비어 있으면 아직 처리 전 (lib/push.ts)
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("notifications_reader_at").on(t.readerId, t.createdAt)],
+  (t) => [index("notifications_reader_at").on(t.readerId, t.createdAt), index("notifications_push").on(t.pushedAt, t.createdAt)],
 );
+
+/** 앱 푸시를 받을 기기 (Firebase 토큰). 로그아웃·탈퇴하면 지워져요. */
+export const pushDevices = pgTable(
+  "push_devices",
+  {
+    token: text("token").primaryKey(),
+    readerId: uuid("reader_id")
+      .notNull()
+      .references(() => readers.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(), // ios | android
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_devices_reader").on(t.readerId)],
+);
+
+/**
+ * 앱 로그인 넘겨주기: 앱은 로그인을 시스템 브라우저에서 하고(구글은 앱 안 화면 로그인을 막아요),
+ * 끝나면 한 번만 쓸 수 있는 코드로 앱 화면에 로그인을 넘겨요 (lib/app-login.ts).
+ */
+export const appLogins = pgTable("app_logins", {
+  codeHash: text("code_hash").primaryKey(),
+  challenge: text("challenge").notNull(), // 앱이 만든 확인값의 해시 (가로챈 코드만으로는 못 쓰게)
+  payload: jsonb("payload").notNull(), // { readerId } 또는 { pending }
+  next: text("next").notNull().default("/"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const notificationPrefs = pgTable("notification_prefs", {
   readerId: uuid("reader_id")

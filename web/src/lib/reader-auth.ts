@@ -5,8 +5,10 @@ import { Apple, decodeIdToken, generateCodeVerifier, generateState, Google, Kaka
 import { db, schema } from "@/db";
 import { revokeApple } from "./apple-revoke";
 import { seal, unseal } from "./secret-box";
+import { PUSH_COOKIE } from "./push-policy";
+import { createHandoff, isChallenge, type HandoffPayload } from "./app-login";
 import { consentRows, needsConsent, TERMS_VERSION, type ConsentChoice } from "./consent";
-import { PENDING_COOKIE, PENDING_MAX_AGE, READER_COOKIE, READER_MAX_AGE, signPending, signReader, verifyPending, verifyReader } from "./reader-session";
+import { PENDING_COOKIE, PENDING_MAX_AGE, READER_COOKIE, READER_MAX_AGE, signPending, signReader, verifyPending, verifyReader, type PendingSignup } from "./reader-session";
 
 const { readers, readerIdentities, readerConsents, notificationPrefs } = schema;
 
@@ -63,7 +65,8 @@ function safeNext(next: string | null | undefined) {
 }
 
 /** 로그인 시작: 상태 값을 쿠키에 두고 제공자 로그인 화면 주소를 돌려줘요. */
-export async function beginLogin(p: Exclude<Provider, "dev">, next: string | null): Promise<URL> {
+/** app: 앱이 시스템 브라우저로 로그인할 때 보내는 확인값 해시. 있으면 끝난 뒤 쿠키 대신 앱으로 넘겨줘요. */
+export async function beginLogin(p: Exclude<Provider, "dev">, next: string | null, app?: string | null): Promise<URL> {
   const state = generateState();
   const verifier = p === "google" ? generateCodeVerifier() : "";
   let url: URL;
@@ -76,7 +79,7 @@ export async function beginLogin(p: Exclude<Provider, "dev">, next: string | nul
     url.searchParams.set("response_mode", "form_post"); // 이름·이메일을 받으려면 애플은 POST로 돌아와요
   } else url = (client(p) as Kakao).createAuthorizationURL(state, []); // 받을 항목은 카카오 콘솔의 동의항목 설정을 따라요
 
-  (await cookies()).set(STATE_COOKIE, JSON.stringify({ p, state, verifier, next: safeNext(next) }), {
+  (await cookies()).set(STATE_COOKIE, JSON.stringify({ p, state, verifier, next: safeNext(next), app: isChallenge(app) ? app : undefined }), {
     httpOnly: true,
     secure: p === "apple" || process.env.NODE_ENV === "production",
     // 애플은 다른 사이트에서 POST로 돌아오므로 SameSite=None이어야 쿠키가 따라와요
@@ -101,7 +104,7 @@ export async function completeLogin(p: Exclude<Provider, "dev">, params: URLSear
   const jar = await cookies();
   const raw = jar.get(STATE_COOKIE)?.value;
   jar.delete({ name: STATE_COOKIE, path: "/auth" });
-  const saved = raw ? (JSON.parse(raw) as { p: string; state: string; verifier: string; next: string }) : null;
+  const saved = raw ? (JSON.parse(raw) as { p: string; state: string; verifier: string; next: string; app?: string }) : null;
   if (params.get("error")) throw new LoginError("로그인을 취소했어요");
   const code = params.get("code");
   if (!saved || saved.p !== p || !code || params.get("state") !== saved.state) throw new LoginError("로그인 요청이 만료됐어요. 다시 시도해 주세요");
@@ -134,7 +137,31 @@ export async function completeLogin(p: Exclude<Provider, "dev">, params: URLSear
     if (!r.id) throw new LoginError("네이버 프로필을 받지 못했어요");
     profile = { id: r.id, email: r.email ?? null, name: r.nickname ?? r.name ?? null };
   }
+  if (saved.app) return appHandoff(saved.app, await resolveSignIn(p, profile), saved.next);
   return afterSignIn(await signIn(p, profile), saved.next);
+}
+
+/** 앱 로그인: 이 브라우저에는 로그인 쿠키를 두지 않고, 앱으로 넘길 한 번용 코드를 만들어 '앱으로 돌아가기' 화면으로 보내요. */
+export async function appHandoff(challenge: string, r: Resolved, next: string): Promise<string> {
+  const payload: HandoffPayload = r.kind === "pending" ? { pending: r.pending } : { readerId: r.readerId };
+  const code = await createHandoff(challenge, payload, safeNext(next));
+  return `/auth/app/return?code=${encodeURIComponent(code)}`;
+}
+
+/** 앱 화면에서 넘겨받은 로그인을 이 화면(앱)의 쿠키로 만들어요. */
+export async function acceptHandoff(payload: HandoffPayload): Promise<SignInResult> {
+  if ("pending" in payload) {
+    await setPendingCookie(payload.pending);
+    return "pending";
+  }
+  const [r] = await db
+    .select({ termsVersion: readers.termsVersion, termsAgreedAt: readers.termsAgreedAt, restrictedUntil: readers.restrictedUntil })
+    .from(readers)
+    .where(eq(readers.id, payload.readerId));
+  if (!r) throw new LoginError("회원을 찾지 못했어요");
+  if (r.restrictedUntil && r.restrictedUntil > new Date()) throw new RestrictedError(r.restrictedUntil);
+  await setReaderCookie(payload.readerId);
+  return needsConsent(r) ? "needs_consent" : "signed_in";
 }
 
 /** 로그인 뒤 갈 곳: 가입 동의가 필요하면 동의 화면으로 */
@@ -161,30 +188,43 @@ export type SignInResult = "signed_in" | "needs_consent" | "pending";
  * 동의 화면에서 필수 항목에 동의하면 그때 만들어요 (completeSignup). 이메일만으로 다른 계정을 합치지는 않아요(가로채기 방지).
  */
 export async function signIn(provider: Provider, profile: Profile, locale?: string): Promise<SignInResult> {
+  const r = await resolveSignIn(provider, profile, locale);
+  if (r.kind === "pending") {
+    await setPendingCookie(r.pending);
+    return "pending";
+  }
+  await setReaderCookie(r.readerId);
+  return r.needsConsent ? "needs_consent" : "signed_in";
+}
+
+export type Resolved = { kind: "pending"; pending: PendingSignup } | { kind: "reader"; readerId: string; needsConsent: boolean };
+
+/** 로그인한 제공자 계정이 누구인지 정해요 (쿠키는 만들지 않아요). 제한된 계정이면 RestrictedError. */
+export async function resolveSignIn(provider: Provider, profile: Profile, locale?: string): Promise<Resolved> {
   const [found] = await db
     .select({ readerId: readerIdentities.readerId, termsVersion: readers.termsVersion, termsAgreedAt: readers.termsAgreedAt, restrictedUntil: readers.restrictedUntil })
     .from(readerIdentities)
     .innerJoin(readers, eq(readers.id, readerIdentities.readerId))
     .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
   if (found && found.restrictedUntil && found.restrictedUntil > new Date()) throw new RestrictedError(found.restrictedUntil);
-  if (!found) {
-    (await cookies()).set(PENDING_COOKIE, await signPending({ provider, id: profile.id, email: profile.email, name: profile.name, locale, revokeToken: profile.revokeToken ?? null }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: PENDING_MAX_AGE,
-    });
-    return "pending";
-  }
+  if (!found) return { kind: "pending", pending: { provider, id: profile.id, email: profile.email, name: profile.name, locale, revokeToken: profile.revokeToken ?? null } };
   await db.update(readers).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(readers.id, found.readerId));
   if (profile.revokeToken)
     await db
       .update(readerIdentities)
       .set({ revokeToken: profile.revokeToken })
       .where(and(eq(readerIdentities.provider, provider), eq(readerIdentities.providerUserId, profile.id)));
-  await setReaderCookie(found.readerId);
-  return needsConsent(found) ? "needs_consent" : "signed_in";
+  return { kind: "reader", readerId: found.readerId, needsConsent: needsConsent(found) };
+}
+
+async function setPendingCookie(p: PendingSignup) {
+  (await cookies()).set(PENDING_COOKIE, await signPending(p), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: PENDING_MAX_AGE,
+  });
 }
 
 async function setReaderCookie(id: string) {
@@ -298,6 +338,12 @@ export async function signOut(everywhere = false) {
   if (everywhere) {
     const r = await signedInReader();
     if (r) await db.update(readers).set({ sessionVersion: sql`${readers.sessionVersion} + 1` }).where(eq(readers.id, r.id));
+  }
+  // 앱에서 로그아웃하면 이 기기로는 푸시를 보내지 않아요
+  const push = jar.get(PUSH_COOKIE)?.value;
+  if (push) {
+    await db.delete(schema.pushDevices).where(eq(schema.pushDevices.token, push));
+    jar.delete(PUSH_COOKIE);
   }
   jar.delete(READER_COOKIE);
 }
