@@ -68,6 +68,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 class MainViewController: CAPBridgeViewController {
     private var lastInsets: UIEdgeInsets?
 
+    /// 화면 왼쪽 끝에서 오른쪽으로 밀면 이전 화면으로 돌아가요 (아이폰에는 뒤로 가기 버튼이 없어서).
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        webView?.allowsBackForwardNavigationGestures = true
+    }
+
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         applySafeAreaInsets()

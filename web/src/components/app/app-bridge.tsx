@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { APP_SCHEME } from "@/lib/app-login-core";
+import { backAction } from "@/lib/back-nav";
 import { LOGIN_VERIFIER_KEY, platform, plugin } from "@/lib/native";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -23,6 +24,7 @@ const store = {
 /**
  * 앱 안에서만 쓰는 연결 (레이아웃에 한 번):
  *  - 시스템 브라우저 로그인이 끝나 앱이 다시 열리면(kr.noriva.app://auth?code=...) 로그인을 넘겨받아요.
+ *  - 안드로이드 뒤로 버튼·제스처: 이전 화면 → (없으면) 홈 → 홈이면 앱 닫기.
  *  - 로그인한 독자는 푸시 토큰을 서버에 알려요. 알림을 누르면 그 화면으로 가요.
  */
 export function AppBridge({ signedIn }: { signedIn: boolean }) {
@@ -38,6 +40,14 @@ export function AppBridge({ signedIn }: { signedIn: boolean }) {
         store.del(LOGIN_VERIFIER_KEY);
         plugin("Browser")?.close?.().catch?.(() => {});
         window.location.href = `/auth/app?code=${encodeURIComponent(code)}&verifier=${encodeURIComponent(verifier)}`;
+      }),
+    );
+    handles.push(
+      App.addListener("backButton", ({ canGoBack }: { canGoBack: boolean }) => {
+        const act = backAction(canGoBack, window.location.pathname);
+        if (act === "back") window.history.back();
+        else if (act === "home") window.location.href = "/";
+        else App.exitApp?.();
       }),
     );
     const Push = plugin("FirebaseMessaging");
