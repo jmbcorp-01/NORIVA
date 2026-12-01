@@ -61,7 +61,7 @@ function slugOf(v: FormDataEntryValue | null) {
   return /^[a-z0-9-]{1,120}$/.test(s) ? s : null;
 }
 
-/** 회차 열기 (코인 또는 기다무). 성공하면 바로 뷰어로 가요. */
+/** 회차 열기 (등불 또는 기다무). 성공하면 바로 뷰어로 가요. */
 export async function unlockAction(formData: FormData) {
   const slug = slugOf(formData.get("slug"));
   const ep = intIn(formData.get("ep"));

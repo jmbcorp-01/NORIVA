@@ -14,7 +14,7 @@ import { ArtView, isArtBody, isLetteredBody, LetteredView } from "./panel-views"
 import { ImageModelPicker, isStyleBody, StyleRefs, StyleScout, StyleView } from "./style-view";
 import { HistoryRefs, isSheetsBody, SheetsView } from "./sheets-view";
 import { isResearchBody, ResearchView } from "./research-view";
-import { CopyeditView, isCopyeditBody, isManuscriptBody, StatsLine } from "./novel-view";
+import { CopyeditView, isCopyeditBody, isManuscriptBody, isTranslateBody, StatsLine, TranslateView } from "./novel-view";
 import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, VoiceGauge } from "./voice-views";
 import { NovelEditor } from "./novel-editor";
 import { voiceOf, type Analysis } from "@/lib/voice";
@@ -148,6 +148,8 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
                         {isAnalysis(field(a.body, "voice")) ? <VoiceGauge a={field(a.body, "voice") as Analysis} title="퇴고본 읽기 난이도" /> : null}
                         <CopyeditView body={a.body} />
                       </>
+                    ) : isTranslateBody(a.body) ? (
+                      <TranslateView body={a.body} />
                     ) : isSheetsBody(a.body) ? (
                       <SheetsView
                         body={a.body}

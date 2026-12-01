@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AppBuyButton, AppPurchaseRecovery } from "@/components/app/app-buy-button";
-import { CoinIcon } from "@/components/reader/icons";
+import { LanternIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
 import { isAppRequest } from "@/lib/app-shell";
@@ -12,7 +12,7 @@ import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Coins" };
+export const metadata: Metadata = { title: "Lanterns" };
 
 export default async function Coins({ searchParams }: { searchParams: Promise<{ charged?: string; next?: string; error?: string }> }) {
   const reader = await currentReader();
@@ -43,7 +43,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       <div className="mt-4 rounded-[10px] bg-[#1f2830] p-5 text-[#efe9dd]">
         <p className="text-[12.5px] opacity-70">{t.balance}</p>
         <p className="mt-1.5 flex items-center gap-2 text-[30px] font-bold">
-          <CoinIcon size={26} /> {w.total.toLocaleString()}
+          <LanternIcon size={26} /> {w.total.toLocaleString()}
         </p>
         <p className="mt-2 text-[12.5px] opacity-70">{t.balanceSplit(w.paid, w.free)}</p>
       </div>
@@ -56,7 +56,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
             <form action={mode === "toss" ? startWebPayAction : testChargeAction} className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}`}>
               <input type="hidden" name="productId" value={p.id} />
               <input type="hidden" name="next" value={next} />
-              <CoinIcon size={24} />
+              <LanternIcon size={24} />
               <div className="flex flex-1 flex-wrap items-center gap-x-2 text-[16px] font-bold">
                 {t.coinUnit(p.coins)}
                 {p.bonusCoins ? <span className="text-[13px] text-seal">{t.bonus(p.bonusCoins)}</span> : null}

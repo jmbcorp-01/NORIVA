@@ -17,7 +17,7 @@ export class PayError extends Error {
 export async function startWebOrder(readerId: string, productId: string) {
   const [p] = await db.select().from(coinProducts).where(and(eq(coinProducts.id, productId), eq(coinProducts.active, true)));
   if (!p) throw new CommerceError("not_found");
-  const orderName = `NORIVA 코인 ${p.coins}${p.bonusCoins ? ` (+보너스 ${p.bonusCoins})` : ""}`;
+  const orderName = `NORIVA 등불 ${p.coins}개${p.bonusCoins ? ` (+보너스 ${p.bonusCoins})` : ""}`;
   const [o] = await db.insert(webOrders).values({ readerId, productId: p.id, orderName, amountKrw: p.priceKrw }).returning();
   return o;
 }
@@ -28,7 +28,7 @@ export async function webOrder(readerId: string, orderId: string) {
   return o ?? null;
 }
 
-/** 승인된 토스 결제를 코인으로 바꾸고 주문을 끝내요. 같은 결제는 몇 번 불러도 한 번만 들어가요 (creditPurchase가 거래 번호로 막아요). */
+/** 승인된 토스 결제를 등불로 바꾸고 주문을 끝내요. 같은 결제는 몇 번 불러도 한 번만 들어가요 (creditPurchase가 거래 번호로 막아요). */
 async function settle(order: typeof webOrders.$inferSelect, pay: TossPayment) {
   if (pay.status !== "DONE" || pay.totalAmount !== order.amountKrw || pay.orderId !== order.id || !order.readerId) {
     await db.update(webOrders).set({ status: "failed", failCode: `mismatch:${pay.status}`, updatedAt: new Date() }).where(eq(webOrders.id, order.id));
@@ -88,8 +88,8 @@ export async function failWebOrder(readerId: string, orderId: string, code: stri
 
 /**
  * 토스 웹훅(결제 상태 변경)이나 관리자 '다시 확인'에서 불러요. 웹훅 본문은 믿지 않고 토스에 직접 조회해요.
- * - 승인됐는데 코인이 안 들어간 주문(서버가 중간에 꺼진 경우)은 코인을 넣어요
- * - 토스 화면에서 전액 취소된 결제는 코인을 회수해요
+ * - 승인됐는데 등불이 안 들어간 주문(서버가 중간에 꺼진 경우)은 등불을 넣어요
+ * - 토스 화면에서 전액 취소된 결제는 등불을 회수해요
  */
 export async function reconcileWebPayment(paymentKey: string): Promise<string> {
   const pay = await getPayment(paymentKey);
@@ -110,7 +110,7 @@ export async function reconcileWebPayment(paymentKey: string): Promise<string> {
   return "nothing";
 }
 
-/** 결제로 넣은 코인을 회수하고 결제를 환불됨으로 바꿔요. quote가 없으면 그 결제 묶음만큼(남은 만큼) 회수해요. */
+/** 결제로 넣은 등불을 회수하고 결제를 환불됨으로 바꿔요. quote가 없으면 그 결제 묶음만큼(남은 만큼) 회수해요. */
 async function takeBackCoins(paymentId: string, quote: Extract<RefundQuote, { ok: true }> | null, raw: Record<string, unknown>) {
   await db.transaction(async (tx) => {
     const [pay] = await tx.select().from(payments).where(eq(payments.id, paymentId));
@@ -144,15 +144,15 @@ export async function quoteWebRefund(paymentId: string, ourFault = false): Promi
 }
 
 /**
- * 웹 결제 환불 (관리자). 환불 규정대로 금액을 계산해서 토스에 취소를 요청하고, 성공하면 코인을 회수해요.
+ * 웹 결제 환불 (관리자). 환불 규정대로 금액을 계산해서 토스에 취소를 요청하고, 성공하면 등불을 회수해요.
  * 같은 결제에 같은 키로 요청해서, 두 번 눌러도 토스에서 한 번만 취소돼요.
  */
 export async function refundWebPayment(paymentId: string, opts: { ourFault?: boolean; reason: string }) {
   const q = await quoteWebRefund(paymentId, opts.ourFault);
-  if (!q.ok || !q.payment) throw new PayError("refund", q.ok ? "결제를 찾을 수 없어요" : q.reason === "below_fee" ? "남은 금액이 수수료보다 적어서 환불할 수 없어요" : "환불할 코인이 남아 있지 않아요");
+  if (!q.ok || !q.payment) throw new PayError("refund", q.ok ? "결제를 찾을 수 없어요" : q.reason === "below_fee" ? "남은 금액이 수수료보다 적어서 환불할 수 없어요" : "환불할 등불이 남아 있지 않아요");
   const pay = q.payment;
   if (pay.store === "test") {
-    // 시험 결제는 돈이 오가지 않아서 코인만 회수해요
+    // 시험 결제는 돈이 오가지 않아서 등불만 회수해요
     await takeBackCoins(pay.id, q, { test: true, reason: opts.reason });
     return q;
   }

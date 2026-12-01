@@ -5,6 +5,7 @@ import { genreLabel } from "@/lib/i18n";
 import type { Locale } from "@/lib/publish";
 import type { ReaderSeries } from "@/lib/reader";
 import { Cover } from "./cover";
+import { FORMAT_ORDER, formatParam, type ReaderFormat } from "@/lib/reader-format";
 
 /** 독자 화면 공통 조각: 표지 카드, 배지, 섹션 제목, 가로 줄, 링크 탭. 화면마다 따로 만들지 않고 여기서 같이 써요. */
 
@@ -96,17 +97,18 @@ export function SectionHead({ id, title, aside, href }: { id?: string; title: st
 }
 
 /** 홈·탐색 맨 위 웹툰 | 웹소설 전환. 고른 형식만 아래에 보여요 */
-export function FormatTabs({ base, current, t, keep = {} }: { base: string; current: "webtoon" | "novel"; t: Dict; keep?: Record<string, string | undefined> }) {
-  const href = (f: "webtoon" | "novel") => {
+export function FormatTabs({ base, current, t, keep = {} }: { base: string; current: ReaderFormat; t: Dict; keep?: Record<string, string | undefined> }) {
+  const href = (f: ReaderFormat) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(keep)) if (v) q.set(k, v);
-    if (f === "novel") q.set("f", "novel");
+    const fp = formatParam(f);
+    if (fp) q.set("f", fp);
     const s = q.toString();
     return s ? `${base}?${s}` : base;
   };
   return (
     <nav aria-label={`${t.tabWebtoon} / ${t.tabNovel}`} className="flex gap-5 text-[17px]">
-      {(["webtoon", "novel"] as const).map((f) => (
+      {FORMAT_ORDER.map((f) => (
         <Link
           key={f}
           href={href(f)}

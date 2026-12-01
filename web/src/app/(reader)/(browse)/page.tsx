@@ -7,13 +7,15 @@ import { DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, todayKey } from 
 import { continueReading } from "@/lib/library";
 import { isFresh, listSeries, weeklyRanking } from "@/lib/reader";
 import { currentReader } from "@/lib/reader-auth";
+import { formatParam, parseFormat } from "@/lib/reader-format";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const locale = await getLocale();
   const t = DICT[locale];
-  const format = (await searchParams).f === "novel" ? "novel" : "webtoon";
+  const format = parseFormat((await searchParams).f);
+  const fq = formatParam(format) ? `&f=${formatParam(format)}` : "";
   const everything = await listSeries(locale);
 
   if (everything.length === 0) {
@@ -85,7 +87,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
 
       {todayRow.length ? (
         <section className="pt-8" aria-labelledby="today">
-          <SectionHead id="today" title={t.todayUpdates} aside={DAY_LABEL[locale][today]} href={`/explore?day=${today}${format === "novel" ? "&f=novel" : ""}`} />
+          <SectionHead id="today" title={t.todayUpdates} aside={DAY_LABEL[locale][today]} href={`/explore?day=${today}${fq}`} />
           <Shelf items={todayRow} locale={locale} t={t} badge={(s) => (s.isDummy ? "sample" : "up")} />
         </section>
       ) : null}
@@ -99,7 +101,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
 
       <div className="md:grid md:grid-cols-2 md:gap-10">
         <section className="pt-8" aria-labelledby="rank">
-          <SectionHead id="rank" title={t.ranking} aside={t.seeAll} href={`/explore?tab=popular${format === "novel" ? "&f=novel" : ""}`} />
+          <SectionHead id="rank" title={t.ranking} aside={t.seeAll} href={`/explore?tab=popular${fq}`} />
           <ol>
             {ranking.map((s, i) => {
               const b = seriesBadge(s);
@@ -143,7 +145,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
               <SectionHead id="by-root" title={t.byRoot} />
               <div className="flex flex-wrap gap-2">
                 {categories.map((c) => (
-                  <Chip key={c} href={`/explore?root=${c}`} active={false}>
+                  <Chip key={c} href={`/explore?root=${c}${fq}`} active={false}>
                     {ROOT_CATEGORY[locale][c]}
                   </Chip>
                 ))}

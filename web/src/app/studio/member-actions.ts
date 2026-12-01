@@ -18,7 +18,7 @@ function back(id: string, q: Record<string, string>): never {
   redirect(`/studio/members/${id}?${new URLSearchParams(q)}`);
 }
 
-/** 웹 결제 환불: 환불 규정대로 계산한 금액만큼 토스에서 취소하고 코인을 회수해요 */
+/** 웹 결제 환불: 환불 규정대로 계산한 금액만큼 토스에서 취소하고 등불을 회수해요 */
 export async function refundAction(fd: FormData) {
   const owner = await requireOwner();
   const id = uuid(fd.get("readerId"));
@@ -36,7 +36,7 @@ export async function refundAction(fd: FormData) {
   }
 }
 
-/** 보너스 코인 지급·회수 */
+/** 보너스 등불 지급·회수 */
 export async function grantAction(fd: FormData) {
   const owner = await requireOwner();
   const id = uuid(fd.get("readerId"));
@@ -44,10 +44,10 @@ export async function grantAction(fd: FormData) {
   const amount = Number(fd.get("amount"));
   const note = String(fd.get("note") ?? "").trim();
   const key = uuid(fd.get("key")) ?? randomUUID();
-  if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10000 || !note) back(id, { error: "코인 수(1~10,000, 회수는 음수)와 사유를 넣어 주세요." });
+  if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 10000 || !note) back(id, { error: "등불 수(1~10,000, 회수는 음수)와 사유를 넣어 주세요." });
   const delta = await grantCoins(id, amount, note, key);
   await audit(owner.email, "grant_coins", id, { amount: delta, note });
-  back(id, { done: delta ? `보너스 코인 ${delta > 0 ? "+" : ""}${delta}을 반영했어요.` : "이미 처리한 요청이에요." });
+  back(id, { done: delta ? `보너스 등불 ${delta > 0 ? "+" : ""}${delta}개를 반영했어요.` : "이미 처리한 요청이에요." });
 }
 
 /** 이용 제한·해제 */

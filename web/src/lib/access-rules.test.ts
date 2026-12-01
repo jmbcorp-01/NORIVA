@@ -17,7 +17,7 @@ describe("episodeAccess", () => {
     expect(episodeAccess(paid, ep(5), 20, { ...none, passActive: true }).kind).toBe("pass");
     expect(episodeAccess(paid, ep(21, true), 20, { ...none, passActive: true }).kind).toBe("locked");
   });
-  it("최신 3화와 선공개는 기다무에서 빠지고, 선공개는 5코인 이상", () => {
+  it("최신 3화와 선공개는 기다무에서 빠지고, 선공개는 등불 5개 이상", () => {
     const a = episodeAccess(paid, ep(18), 20, none, now);
     expect(a).toMatchObject({ kind: "locked", waitFree: "excluded" });
     const e = episodeAccess(paid, ep(21, true), 20, none, now);

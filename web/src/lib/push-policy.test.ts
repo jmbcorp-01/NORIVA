@@ -23,8 +23,8 @@ describe("푸시 보내는 규칙", () => {
     expect(pushDecision("event", all, kst(12))).toBe("send");
   });
   it("광고성 알림은 (광고) 표시와 수신 거부 방법을 붙임", () => {
-    const t = pushText("event", "이번 주 코인 2배", "");
-    expect(t.title).toBe("(광고) 이번 주 코인 2배");
+    const t = pushText("event", "이번 주 등불 2배", "");
+    expect(t.title).toBe("(광고) 이번 주 등불 2배");
     expect(t.body).toContain("수신 거부");
     expect(pushText("new_episode", "3화가 올라왔어요", "제목")).toEqual({ title: "3화가 올라왔어요", body: "제목" });
   });

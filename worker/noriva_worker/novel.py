@@ -1,4 +1,4 @@
-"""웹소설 회차 단계 (docs/07): ⑥ 집필, ⑦ 퇴고·교정.
+"""웹소설 회차 단계 (docs/07): ⑥ 집필, ⑦ 퇴고·교정, ⑧ 영어판.
 
 집필은 글 단계 공통 흐름(초안 → 지침 점검 → 한 번 고쳐 쓰기)을 쓰고, 분량이 기준을 벗어나면 분량만 맞춰 한 번 더 고쳐 써요.
 퇴고·교정은 본문을 고친 결과와 고친 곳 목록을 함께 받아요. 금지 소재는 고치지 않고 경고로 올려 대표가 판단해요.
@@ -226,4 +226,103 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
     }
     if voice:
         body["voice"] = analyze(revised, voice["level"])
+    return body, [r.result.cost_entry()]
+
+
+# ── ⑧ 영어판 ──
+
+NOTE_KINDS = ["meaning", "culture", "banned", "name", "length"]
+
+TRANSLATE_SCHEMA = _obj(
+    {
+        "english": _STR,
+        "glossary": _arr(_obj({"ko": _STR, "en": _STR, "note": _STR})),
+        "notes": _arr(_obj({"kind": {"type": "string", "enum": NOTE_KINDS}, "quote": _STR, "note": _STR})),
+        "summary": _STR,
+    }
+)
+
+TRANSLATE_TASK = """# 과제: ⑧ 영어판
+
+아래 '퇴고본'(승인된 한국어 웹소설 회차)을 미국 독자가 읽는 영어 웹소설 문장으로 옮겨라.
+위 지침 중 말풍선·효과음에 관한 규칙(말풍선 길이, 효과음)은 웹소설에 해당하지 않는다. 직역 금지, 인물 말투, 존댓말·반말의 거리감, 문화 용어 풀이 규칙은 그대로 따른다.
+
+옮기는 기준
+1. 줄거리, 사건 순서, 대사의 뜻, 회차 끝 절단(다음 화가 궁금한 마지막 문단)을 그대로 살린다. 내용을 더하거나 빼지 않는다
+2. 문단은 한국어판과 1:1로 맞춘다 (문단 수 {ko_paragraphs}개, 장면 구분선 '* * *'도 같은 자리에)
+3. 첫 줄은 회차 제목: '# ' 뒤에 영어 제목 (예: # Episode 3: The Salt Road)
+4. 인물 이름은 로마자로 쓰고 바꾸지 않는다. 아래 '지난 회 용어집'이 있으면 이름·호칭·용어를 반드시 그대로 쓴다
+5. 한국 문화 용어(굿, 구미호, 도깨비 등)는 처음 나올 때 문장 안에서 짧게 풀어 준다. 각주는 쓰지 않는다
+6. 모바일에서 읽기 좋게 한 문단 1~4문장
+{banned}
+출력
+- english: 영어 본문 전체 (마크다운, 첫 줄 제목, 문단 사이 빈 줄)
+- glossary: 이번 회에 나온 인물 이름, 호칭, 고유 용어의 한국어 → 영어 (지난 회 용어집 항목도 포함해서 이어 쓴다)
+- notes: 대표가 확인할 것만. meaning(옮기며 뜻이 조금 바뀐 곳), culture(풀이한 문화 용어), name(새로 정한 이름 표기), banned(금지 표현이 원문에 있어 옮기기 곤란한 곳). quote는 한국어 원문 한 문장 이내
+- summary: 대표에게 보여줄 한두 문장 (한국어)
+{glossary}
+## 퇴고본
+{source}
+{inputs}{instruction}"""
+
+
+def _paragraphs(text: str) -> list[str]:
+    """제목 줄을 뺀 문단 (빈 줄로 나눈 덩어리, 장면 구분선 포함)"""
+    out = []
+    for block in re.split(r"\n\s*\n", text or ""):
+        b = block.strip()
+        if b and not b.startswith("#"):
+            out.append(b)
+    return out
+
+
+def run_translate(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    src = (ctx.get("input_bodies") or {}).get("copyedit") or {}
+    source = src.get("markdown") if isinstance(src, dict) else None
+    # 돈을 쓰기 전에 막아요 (CLAUDE.md 1-5): 승인된 퇴고본이 없으면 부르지 않아요
+    if not isinstance(source, str) or not source.strip():
+        raise StageInputError("승인된 ⑦ 퇴고본이 없어요. ⑦ 퇴고·교정을 먼저 승인해 주세요.")
+    ko_paras = _paragraphs(source)
+    banned = [t["term"] for t in ctx.get("banned_terms") or [] if t.get("kind") == "dialogue_en"]
+    prev_glossary = ctx.get("prev_glossary") or []
+    glossary = (
+        "\n## 지난 회 용어집 (그대로 쓴다)\n" + "\n".join(f"- {g.get('ko', '')} → {g.get('en', '')}" for g in prev_glossary if g.get("ko")) + "\n"
+        if prev_glossary
+        else ""
+    )
+    inputs = "".join(f"\n## 참고: {label}\n{text}\n" for label, text in ctx.get("inputs") or [] if label != "퇴고본")
+    task = TRANSLATE_TASK.format(
+        ko_paragraphs=len(ko_paras),
+        banned=("7. 영어 금지 표현 (쓰지 않는다): " + "; ".join(banned) + "\n") if banned else "",
+        glossary=glossary,
+        source=source,
+        inputs=inputs,
+        instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
+    )
+    _report(ctx, "영어로 옮기는 중")
+    r = writer.json(system, task, TRANSLATE_SCHEMA, max_tokens=32000)
+    data = r.data
+    english = (data.get("english") or "").strip()
+    if not english:
+        raise RuntimeError("영어판 본문이 비어 있어요. 다시 생성해 주세요.")
+    en_paras = _paragraphs(english)
+    words = len(re.findall(r"[A-Za-z0-9'’-]+", english))
+    notes = list(data.get("notes") or [])
+    lower = english.lower()
+    for term in banned:
+        if term and term.lower() in lower:
+            notes.append({"kind": "banned", "quote": term, "note": f"영어 금지 표현 '{term}'이 들어 있어요. 고친 뒤 승인해 주세요."})
+    if abs(len(en_paras) - len(ko_paras)) > max(3, len(ko_paras) * 0.2):
+        notes.append(
+            {"kind": "length", "quote": "", "note": f"문단 수가 한국어판({len(ko_paras)}개)과 많이 달라요({len(en_paras)}개). 빠진 곳이 없는지 확인해 주세요."}
+        )
+    body = {
+        "stage": "translate",
+        "kind": "translate",
+        "markdown": english,
+        "glossary": data.get("glossary") or prev_glossary,
+        "notes": notes,
+        "summary": data.get("summary") or "",
+        "stats": {"words": words, "paragraphs": len(en_paras), "ko_paragraphs": len(ko_paras)},
+    }
     return body, [r.result.cost_entry()]

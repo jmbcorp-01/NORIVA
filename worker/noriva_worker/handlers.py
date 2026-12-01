@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
 from .llm import LLMResult
-from .novel import run_copyedit, run_manuscript, run_rewrite
+from .novel import run_copyedit, run_manuscript, run_rewrite, run_translate
 from .prompts import TEXT_STAGES, render_guidelines, render_task
 from .research import run_research
 from .sheets import run_sheets
@@ -50,6 +50,8 @@ def run_stage(stage: str, ctx: dict[str, Any], tools: Tools) -> tuple[dict[str, 
         return run_manuscript(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx))
     if stage == "copyedit":
         return run_copyedit(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
+    if stage == "translate":
+        return run_translate(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
     if stage in TEXT_STAGES:
         return write_checked(stage, ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx))
     if stage == "art":

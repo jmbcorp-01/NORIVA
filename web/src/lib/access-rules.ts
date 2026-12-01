@@ -2,9 +2,9 @@
  * 회차를 어떻게 볼 수 있는지 정하는 규칙 (01번 기획서 4.1). DB를 읽지 않는 순수 함수라 시험하기 쉬워요.
  *
  * - 무료 작품(오픈 베타)이거나 처음 N화, 또는 샘플 작품: 누구나 무료
- * - 이미 연 회차(코인 소장, 기다무로 연 회차): 계속 볼 수 있어요
+ * - 이미 연 회차(등불 소장, 기다무로 연 회차): 계속 볼 수 있어요
  * - 패스 구독 중: 선공개를 뺀 모든 회차
- * - 그 밖에는 잠겨 있고, 열 수 있는 방법(기다무, 코인)을 알려줘요
+ * - 그 밖에는 잠겨 있고, 열 수 있는 방법(기다무, 등불)을 알려줘요
  */
 
 export const EARLY_ACCESS_PRICE = 5;
@@ -50,7 +50,7 @@ export function latestRegularNumber(eps: EpisodeSale[]): number {
   return eps.filter((e) => !e.earlyAccess).reduce((m, e) => Math.max(m, e.number), 0);
 }
 
-/** 코인 쓰기: 보너스 코인부터 써요. 모자라면 null. */
+/** 등불 쓰기: 보너스 등불부터 써요. 모자라면 null. */
 export function splitSpend(wallet: { paid: number; free: number }, price: number): { paid: number; free: number } | null {
   if (price < 0 || wallet.paid + wallet.free < price) return null;
   const free = Math.min(wallet.free, price);

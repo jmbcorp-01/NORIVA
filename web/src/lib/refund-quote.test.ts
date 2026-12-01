@@ -5,7 +5,7 @@ const day = 24 * 3600 * 1000;
 const paidAt = new Date("2026-12-01T00:00:00Z");
 const base = { priceKrw: 10000, coins: 100, bonusCoins: 15, paidAt };
 
-describe("코인 환불 금액", () => {
+describe("등불 환불 금액", () => {
   it("7일 안에 그대로 남아 있으면 전액, 보너스도 회수", () => {
     expect(refundQuote({ ...base, now: new Date(paidAt.getTime() + 6 * day), walletPaid: 120, walletFree: 15 })).toEqual({ ok: true, amountKrw: 10000, feeKrw: 0, takePaid: 100, takeFree: 15, full: true });
   });

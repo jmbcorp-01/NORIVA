@@ -26,6 +26,7 @@ STAGE_LABEL_KO = {
     "review": "검수",
     "manuscript": "집필 원고",
     "copyedit": "퇴고본",
+    "translate": "영어판",
 }
 
 
@@ -466,6 +467,18 @@ class Store:
                 text = body_text(prev["body"])
                 inputs.append((f"{prev['number']}화 본문 끝부분 (지난 회)", text[-3000:]))
 
+        # 웹소설 ⑧ 영어판: 지난 회 영어판의 용어집을 줘서 이름·호칭·용어를 회차마다 같게 옮겨요
+        prev_glossary: list[dict[str, Any]] = []
+        if episode and job["type"] == "translate":
+            prev = c.execute(
+                """select a.body from artifacts a join episodes e on e.id = a.episode_id
+                   where a.series_id = %s and a.stage = 'translate' and a.status in ('approved','edited')
+                     and e.number < %s order by e.number desc, a.created_at desc limit 1""",
+                (job["series_id"], episode["number"]),
+            ).fetchone()
+            if prev and isinstance(prev["body"], dict):
+                prev_glossary = [g for g in prev["body"].get("glossary") or [] if isinstance(g, dict)][:200]
+
         # ④+ 인물 시트: 다른 작품의 주요 인물 외모를 함께 줘서 작품끼리 얼굴이 겹치지 않게 해요
         other_faces: list[dict[str, Any]] = []
         if job["type"] == "sheets":
@@ -519,7 +532,7 @@ class Store:
             previous = body_text(prev_row["body"])
 
         banned = []
-        if job["type"] in ("lettering", "review", "copyedit"):
+        if job["type"] in ("lettering", "review", "copyedit", "translate"):
             banned = c.execute("select kind, term from banned_terms where active").fetchall()
 
         return {
@@ -532,6 +545,7 @@ class Store:
             "previous_attempt": previous,
             "previous_body": previous_body,
             "input_bodies": input_bodies,
+            "prev_glossary": prev_glossary,
             "payload": payload,
             "artifact_id": str(artifact["id"]),
             "attempt": artifact["attempt"],

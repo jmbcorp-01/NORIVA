@@ -7,7 +7,7 @@ import { latestArtifacts, StudioError } from "./studio";
 import { protectSeriesPanels } from "./panel-media";
 import { creditBlockers } from "./credits";
 import { seriesCreditsOf } from "./credits-store";
-import { novelChars, readMinutes, toNovelParagraphs } from "./novel-text";
+import { englishReadMinutes, englishWords, novelChars, readMinutes, toNovelParagraphs } from "./novel-text";
 
 /** 독자 화면 lib/reader.ts의 EASY_LOCALE과 같은 값 (reader.ts는 독자 전용이라 여기서 따로 적어요) */
 const EASY_LOCALE = "ko-easy";
@@ -41,12 +41,15 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
     if (paragraphs.length < 3) throw new StudioError("퇴고본에 본문이 없어요. ⑦ 퇴고·교정 결과를 확인해 주세요");
     const chars = novelChars(paragraphs);
     source = copyedit.id;
+    // ⑧ 영어판이 승인돼 있으면 함께 붙여요. 없으면 한국어만 공개하고, 나중에 영어판을 승인하는 순간 붙어요.
+    const en = isApproved(as("translate")) ? await englishRow(latest.translate!.id, latest.translate!.body) : null;
     write = async (tx) => {
       const v = { paragraphs, chars, readMinutes: readMinutes(chars), sourceArtifactId: copyedit.id };
       await tx
         .insert(episodeTexts)
         .values({ episodeId, locale: "ko", ...v })
         .onConflictDoUpdate({ target: [episodeTexts.episodeId, episodeTexts.locale], set: { ...v, updatedAt: new Date() } });
+      if (en) await upsertText(tx, episodeId, "en", en);
     };
   } else {
     if (!isApproved(as("review"))) throw new StudioError("검수 단계를 승인해야 공개할 수 있어요");
@@ -139,6 +142,46 @@ export async function publishEasyText(episodeId: string, artifactId: string, act
       .onConflictDoUpdate({ target: [episodeTexts.episodeId, episodeTexts.locale], set: { ...v, updatedAt: new Date() } });
     await tx.insert(decisionLedger).values({ artifactId: a.id, seriesId: ep.seriesId, actor, action: "publish", note: `${ep.number}화 쉬운 버전(${body.rewrite!.level}단계) 공개` });
   });
+}
+
+type TextRow = { paragraphs: string[]; chars: number; readMinutes: number; sourceArtifactId: string };
+
+async function upsertText(tx: Tx, episodeId: string, locale: string, v: TextRow) {
+  await tx
+    .insert(episodeTexts)
+    .values({ episodeId, locale, ...v })
+    .onConflictDoUpdate({ target: [episodeTexts.episodeId, episodeTexts.locale], set: { ...v, updatedAt: new Date() } });
+}
+
+/** ⑧ 영어판 결과를 영어 공개본 한 줄로. 본문이 없거나 영어 금지 표현이 있으면 공개하지 않아요. */
+async function englishRow(artifactId: string, body: unknown): Promise<TextRow> {
+  const md = (body as { markdown?: unknown } | null)?.markdown;
+  const paragraphs = typeof md === "string" ? toNovelParagraphs(md) : [];
+  if (paragraphs.length < 3) throw new StudioError("⑧ 영어판에 본문이 없어요. 다시 생성해 주세요");
+  const banned = await db.select({ term: schema.bannedTerms.term }).from(schema.bannedTerms).where(and(eq(schema.bannedTerms.active, true), eq(schema.bannedTerms.kind, "dialogue_en")));
+  const text = paragraphs.join("\n").toLowerCase();
+  const hit = banned.find((b) => b.term && text.includes(b.term.toLowerCase()));
+  if (hit) throw new StudioError(`영어판에 금지 표현 '${hit.term}'이 있어요. 직접 고치거나 다시 생성해 주세요`);
+  const words = englishWords(paragraphs);
+  return { paragraphs, chars: novelChars(paragraphs), readMinutes: englishReadMinutes(words), sourceArtifactId: artifactId };
+}
+
+/**
+ * ⑧ 영어판을 승인했을 때: 이미 공개(또는 예약)한 회차면 영어 공개본을 바로 붙여요.
+ * 아직 공개 전이면 아무것도 하지 않아요 (공개할 때 함께 붙어요).
+ */
+export async function publishEnglishText(episodeId: string, actor: string) {
+  const [ep] = await db.select().from(episodes).where(eq(episodes.id, episodeId));
+  if (!ep || (ep.status !== "published" && ep.status !== "scheduled")) return false;
+  const latest = await latestArtifacts(ep.seriesId, ep.id);
+  const t = latest.translate;
+  if (!t || !isApproved({ id: t.id, stage: "translate", status: t.status })) return false;
+  const row = await englishRow(t.id, t.body);
+  await db.transaction(async (tx) => {
+    await upsertText(tx, episodeId, "en", row);
+    await tx.insert(decisionLedger).values({ artifactId: t.id, seriesId: ep.seriesId, actor, action: "publish", note: `${ep.number}화 영어판 공개` });
+  });
+  return true;
 }
 
 export async function unpublishEpisode(episodeId: string, actor: string) {

@@ -88,15 +88,18 @@ export function IconLock() {
     </svg>
   );
 }
-/** 코인 표시: 황토색 동전 안에 N */
-export function CoinIcon({ size = 18 }: { size?: number }) {
+/** 등불 표시: 불 켜진 둥근 초롱. 작은 크기에서도 또렷하게 굵은 면으로 그려요. */
+export function LanternIcon({ size = 18 }: { size?: number }) {
   return (
-    <span
-      aria-hidden="true"
-      className="inline-grid flex-none place-items-center rounded-full bg-[#c79a3e] font-extrabold text-[#fff8e8] shadow-[inset_0_0_0_1.5px_#a67c26]"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}
-    >
-      N
-    </span>
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="inline-block flex-none">
+      <path d="M12 .8v2.4" stroke="#7a4f12" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="7.6" y="2.8" width="8.8" height="2.6" rx="1" fill="#7a4f12" />
+      <ellipse cx="12" cy="12.2" rx="8.2" ry="7.4" fill="#f0a521" />
+      <ellipse cx="12" cy="12.2" rx="5.2" ry="5.6" fill="#ffd45e" />
+      <ellipse cx="12" cy="12.4" rx="2.4" ry="3" fill="#fff6d6" />
+      <path d="M12 4.9v14.6" stroke="#c97a12" strokeWidth="1" opacity=".55" />
+      <rect x="7.6" y="18.9" width="8.8" height="2.6" rx="1" fill="#7a4f12" />
+      <path d="M12 21.4v1.8" stroke="#7a4f12" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
   );
 }

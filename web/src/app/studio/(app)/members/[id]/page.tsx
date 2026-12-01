@@ -38,7 +38,7 @@ export default async function Member({ params, searchParams }: { params: Promise
 
       <div className="mb-6 grid gap-3 md:grid-cols-3">
         <Card className="p-4 text-[13px]">
-          <p className="text-[12px] text-ink-faint">코인</p>
+          <p className="text-[12px] text-ink-faint">등불</p>
           <p className="mt-1 text-[18px] font-semibold">{(m.wallet.paid + m.wallet.free).toLocaleString()}</p>
           <p className="text-ink-faint">
             충전 {m.wallet.paid} · 보너스 {m.wallet.free}
@@ -81,14 +81,14 @@ export default async function Member({ params, searchParams }: { params: Promise
                       <Input name="reason" placeholder="고객 요청 환불" maxLength={200} />
                     </label>
                     <Button name="ourFault" value="0" variant="danger" disabled={!q.normal.ok}>
-                      {q.normal.ok ? `규정대로 ${q.normal.amountKrw.toLocaleString("ko-KR")}원 환불${q.normal.feeKrw ? ` (수수료 ${q.normal.feeKrw.toLocaleString("ko-KR")}원)` : ""}` : q.normal.reason === "below_fee" ? "수수료보다 적어 환불 불가" : "남은 코인 없음"}
+                      {q.normal.ok ? `규정대로 ${q.normal.amountKrw.toLocaleString("ko-KR")}원 환불${q.normal.feeKrw ? ` (수수료 ${q.normal.feeKrw.toLocaleString("ko-KR")}원)` : ""}` : q.normal.reason === "below_fee" ? "수수료보다 적어 환불 불가" : "남은 등불 없음"}
                     </Button>
                     <Button name="ourFault" value="1" variant="danger" disabled={!q.fault.ok}>
                       {q.fault.ok ? `회사 잘못: ${q.fault.amountKrw.toLocaleString("ko-KR")}원 환불` : "회사 잘못 환불 불가"}
                     </Button>
                   </form>
                 ) : p.status === "paid" && (p.store === "app_store" || p.store === "play") ? (
-                  <p className="mt-1 text-[12px] text-ink-faint">앱스토어 결제는 회원이 스토어에 환불을 요청해요. 스토어에서 환불되면 코인은 자동으로 회수돼요.</p>
+                  <p className="mt-1 text-[12px] text-ink-faint">앱스토어 결제는 회원이 스토어에 환불을 요청해요. 스토어에서 환불되면 등불은 자동으로 회수돼요.</p>
                 ) : null}
               </div>
             );
@@ -100,13 +100,13 @@ export default async function Member({ params, searchParams }: { params: Promise
 
       <div className="mb-6 grid gap-4 md:grid-cols-2">
         <Card className="p-5">
-          <h2 className="text-[15px] font-semibold">보너스 코인 지급·회수</h2>
-          <p className="mt-1 text-[12.5px] text-ink-faint">오류 보상이나 이벤트에 써요. 회수는 음수로 넣어요. 보너스 코인은 환불되지 않아요.</p>
+          <h2 className="text-[15px] font-semibold">보너스 등불 지급·회수</h2>
+          <p className="mt-1 text-[12.5px] text-ink-faint">오류 보상이나 이벤트에 써요. 회수는 음수로 넣어요. 보너스 등불은 환불되지 않아요.</p>
           <form action={grantAction} className="mt-3 space-y-2">
             <input type="hidden" name="readerId" value={r.id} />
             <input type="hidden" name="key" value={randomUUID()} />
             <label className="block">
-              <Label>코인 수</Label>
+              <Label>등불 수</Label>
               <Input name="amount" type="number" min={-10000} max={10000} required />
             </label>
             <label className="block">
@@ -139,7 +139,7 @@ export default async function Member({ params, searchParams }: { params: Promise
         </Card>
       </div>
 
-      <h2 className="mb-2 text-[15px] font-semibold">코인 내역 (최근 50건)</h2>
+      <h2 className="mb-2 text-[15px] font-semibold">등불 내역 (최근 50건)</h2>
       <Card className="mb-6 divide-y divide-line text-[12.5px]">
         {m.transactions.map((t) => (
           <div key={t.id} className="flex justify-between gap-3 px-4 py-2">

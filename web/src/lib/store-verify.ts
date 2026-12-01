@@ -4,7 +4,7 @@ import { decodeJwt, importPKCS8, SignJWT } from "jose";
 /**
  * 인앱결제 영수증 확인 (3단계 앱 출시 때 켜요).
  * 앱은 결제가 끝나면 거래 번호(iOS) 또는 구매 토큰(Android)을 /api/iap/verify로 보내고,
- * 서버는 애플·구글 서버에 직접 물어본 뒤에만 코인을 넣어요. 앱이 보낸 내용만 믿지 않아요.
+ * 서버는 애플·구글 서버에 직접 물어본 뒤에만 등불을 넣어요. 앱이 보낸 내용만 믿지 않아요.
  *
  * 필요한 설정 (AWS Secrets Manager):
  *  - iOS: APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_PRIVATE_KEY(.p8 내용), APPLE_BUNDLE_ID, APPLE_IAP_SANDBOX=1(심사·시험 중)
@@ -78,7 +78,7 @@ async function googleAccessToken(): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token;
 }
 
-/** Android: Play Developer API로 구매 토큰을 조회해요. 코인을 넣은 뒤 consumeGoogle로 '사용함' 처리해야 같은 상품을 다시 살 수 있어요. */
+/** Android: Play Developer API로 구매 토큰을 조회해요. 등불을 넣은 뒤 consumeGoogle로 '사용함' 처리해야 같은 상품을 다시 살 수 있어요. */
 export async function verifyGoogle(productId: string, purchaseToken: string): Promise<VerifiedPurchase> {
   if (!storeConfigured("play")) throw new StoreVerifyError("Google Play 결제 설정이 없어요");
   if (!/^[\w.]{1,100}$/.test(productId) || !/^[\w.\-:]{10,4096}$/.test(purchaseToken)) throw new StoreVerifyError("구매 정보 형식이 아니에요");

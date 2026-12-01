@@ -14,7 +14,8 @@ export type Stage =
   | "lettering"
   | "review"
   | "manuscript"
-  | "copyedit";
+  | "copyedit"
+  | "translate";
 
 /** 작품 형식 (07번). 형식마다 제작 단계가 달라요 */
 export type SeriesFormat = "webtoon" | "novel";
@@ -31,11 +32,11 @@ export type ArtifactStatus =
 
 export const SERIES_STAGES: Stage[] = ["concept", "story", "characters", "research", "style", "sheets"];
 export const EPISODE_STAGES: Stage[] = ["plot", "storyboard", "art", "lettering", "review"];
-export const ALL_STAGES: Stage[] = [...SERIES_STAGES, ...EPISODE_STAGES, "manuscript", "copyedit"];
+export const ALL_STAGES: Stage[] = [...SERIES_STAGES, ...EPISODE_STAGES, "manuscript", "copyedit", "translate"];
 
 /** 웹소설: 그림 단계 없이 ① ② ③ ③+ 다음 회차마다 ⑤ 회차 플롯 → ⑥ 집필 → ⑦ 퇴고·교정 */
 export const NOVEL_SERIES_STAGES: Stage[] = ["concept", "story", "characters", "research"];
-export const NOVEL_EPISODE_STAGES: Stage[] = ["plot", "manuscript", "copyedit"];
+export const NOVEL_EPISODE_STAGES: Stage[] = ["plot", "manuscript", "copyedit", "translate"];
 
 export function seriesStagesFor(format: SeriesFormat = "webtoon"): Stage[] {
   return format === "novel" ? NOVEL_SERIES_STAGES : SERIES_STAGES;
@@ -65,6 +66,7 @@ export const STAGE_INFO: Record<Stage, { no: string; label: string; agent: strin
   review: { no: "⑨", label: "검수", agent: "reviewer", desc: "고정 채점표, 최종 승인" },
   manuscript: { no: "⑥", label: "집필", agent: "novelist", desc: "회차 본문 (공백 포함 5,000~5,500자)" },
   copyedit: { no: "⑦", label: "퇴고·교정", agent: "copyeditor", desc: "맞춤법·문체·분량·반복·설정·금지 소재 검사, 고친 곳 비교" },
+  translate: { no: "⑧", label: "영어판", agent: "translator_en", desc: "퇴고본을 영어 독자용 본문으로 (회차당 약 $0.6~0.8)" },
 };
 
 /** 단계 카드의 도움말: AI가 하는 일, 대표가 볼 것, 승인 기준 (docs/03-agent-pipeline.md 2절) */
@@ -132,7 +134,12 @@ export const STAGE_HELP: Record<Stage, { ai: string; look: string; approve: stri
   copyedit: {
     ai: "맞춤법, 문체, 분량, 반복 표현, 앞 회차와의 설정 충돌, 금지 소재를 검사하고 고친 본문을 만들어요. 고친 곳마다 이유를 적어요.",
     look: "색으로 표시한 고친 곳만 읽어 보세요. 금지 소재 경고가 있으면 반드시 확인하세요.",
-    approve: "승인이 이 회차의 최종 검수예요. 마음에 들지 않으면 지시를 적어 다시 교정하거나 ⑥ 집필로 돌아가세요.",
+    approve: "승인이 이 회차의 한국어 최종 검수예요. 승인하면 ⑧ 영어판이 자동으로 시작돼요(회차당 약 $0.6~0.8). 마음에 들지 않으면 지시를 적어 다시 교정하거나 ⑥ 집필로 돌아가세요.",
+  },
+  translate: {
+    ai: "승인한 퇴고본을 미국 독자가 읽는 자연스러운 영어 소설 문장으로 옮겨요. 인물 이름과 용어는 지난 회 영어판의 용어집을 그대로 따르고, 뜻이 빠지거나 더해진 곳은 메모로 남겨요. 회차당 약 $0.6~0.8 들어요.",
+    look: "'대표 확인' 메모와 용어집을 먼저 보세요. 이름·호칭·문화 용어가 지난 회와 같은지, 문단 수가 한국어판과 비슷한지 보세요.",
+    approve: "승인하면 영어 독자에게 이 본문이 보여요. 이미 공개한 회차면 승인하는 즉시 영어판이 붙어요. 한국어 공개는 이 단계를 기다리지 않아요.",
   },
 };
 
@@ -177,6 +184,7 @@ export const UPSTREAM: Record<Stage, Stage[]> = {
   review: ["lettering"],
   manuscript: ["plot", "characters", "research"],
   copyedit: ["manuscript"],
+  translate: ["copyedit"],
 };
 
 export function isSeriesStage(stage: Stage): boolean {

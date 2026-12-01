@@ -86,7 +86,7 @@ export async function canRead(readerId: string | null, slug: string, number: num
 }
 
 /**
- * 회차 열기. 한 번의 DB 처리 안에서 권한 확인 → 코인 차감 → 장부 → 소장 기록을 해요.
+ * 회차 열기. 한 번의 DB 처리 안에서 권한 확인 → 등불 차감 → 장부 → 소장 기록을 해요.
  * 같은 회차를 두 번 눌러도 장부 키(unlock:회차)가 같아서 한 번만 차감돼요.
  */
 export async function unlockEpisode(readerId: string, slug: string, number: number, method: "coin" | "wait_free") {
@@ -159,7 +159,7 @@ async function readerRightsTx(tx: Tx, readerId: string, seriesId: string): Promi
 }
 
 /**
- * 결제가 확인된 뒤 코인을 넣어요. 같은 스토어 거래 번호는 한 번만 처리돼요.
+ * 결제가 확인된 뒤 등불을 넣어요. 같은 스토어 거래 번호는 한 번만 처리돼요.
  * 인앱결제(lib/store-verify.ts)와 시험 결제가 모두 이 함수를 써요.
  */
 export async function creditPurchase(input: {
@@ -206,7 +206,7 @@ export async function creditPurchase(input: {
 }
 
 /**
- * 환불: 스토어 환불 알림이 오면 그 결제로 넣은 코인을 거둬요. 이미 쓴 코인이면 잔액이 0 아래로 가지 않게 남은 만큼만 거둬요.
+ * 환불: 스토어 환불 알림이 오면 그 결제로 넣은 등불을 거둬요. 이미 쓴 등불이면 잔액이 0 아래로 가지 않게 남은 만큼만 거둬요.
  * (애플 App Store Server Notifications, 구글 실시간 개발자 알림을 연결할 때 이 함수를 불러요)
  */
 export async function refundPayment(store: string, storeTransactionId: string) {

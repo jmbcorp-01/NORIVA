@@ -11,6 +11,7 @@ import {
   ALL_STAGES,
   extraGuidelineAgents,
   stagesFor,
+  episodeStagesFor,
   type LatestArtifact,
 } from "./pipeline";
 
@@ -155,7 +156,7 @@ describe("restGate", () => {
 
 describe("웹소설 단계 (07번)", () => {
   it("그림 단계 없이 플롯 → 집필 → 퇴고로 가요", () => {
-    expect(stagesFor("novel")).toEqual(["concept", "story", "characters", "research", "plot", "manuscript", "copyedit"]);
+    expect(stagesFor("novel")).toEqual(["concept", "story", "characters", "research", "plot", "manuscript", "copyedit", "translate"]);
     expect(UPSTREAM.manuscript).toEqual(["plot", "characters", "research"]);
     expect(UPSTREAM.copyedit).toEqual(["manuscript"]);
   });
@@ -172,13 +173,27 @@ describe("웹소설 단계 (07번)", () => {
 
   it("웹툰 단계 흐름은 그대로예요", () => {
     expect(allDownstream("plot")).toEqual(["storyboard", "art", "lettering", "review"]);
-    expect(allDownstream("plot", "novel")).toEqual(["manuscript", "copyedit"]);
-    expect(allDownstream("characters", "novel")).toEqual(["research", "plot", "manuscript", "copyedit"]);
+    expect(allDownstream("plot", "novel")).toEqual(["manuscript", "copyedit", "translate"]);
+    expect(allDownstream("characters", "novel")).toEqual(["research", "plot", "manuscript", "copyedit", "translate"]);
   });
 
   it("웹소설 글 단계는 웹소설 작가 지침을 함께 읽어요", () => {
     expect(extraGuidelineAgents("story", "novel")).toEqual(["novelist"]);
     expect(extraGuidelineAgents("story")).toEqual([]);
     expect(extraGuidelineAgents("lettering")).toEqual(["translator_en"]);
+  });
+});
+
+describe("웹소설 ⑧ 영어판", () => {
+  it("퇴고 다음 단계이고, 퇴고를 승인하면 자동으로 시작돼요", () => {
+    expect(episodeStagesFor("novel")).toEqual(["plot", "manuscript", "copyedit", "translate"]);
+    expect(episodeStagesFor("webtoon")).not.toContain("translate");
+    const latest = {
+      plot: { id: "p", stage: "plot", status: "approved" },
+      manuscript: { id: "m", stage: "manuscript", status: "approved" },
+      copyedit: { id: "c", stage: "copyedit", status: "approved" },
+    } as const;
+    expect(nextToEnqueue("copyedit", latest, "novel")).toEqual(["translate"]);
+    expect(allDownstream("manuscript", "novel")).toEqual(["copyedit", "translate"]);
   });
 });

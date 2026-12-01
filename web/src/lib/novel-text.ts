@@ -1,6 +1,6 @@
 // 웹소설 공개본과 글 뷰어 설정 (07번 2단계). DB를 읽지 않는 순수 함수예요.
 
-/** 웹소설 판매 기본값 (07번 정책표): 무료 10화, 회차 1코인, 선공개 2코인, 최신 10화는 기다무 제외 */
+/** 웹소설 판매 기본값 (07번 정책표): 무료 10화, 회차 등불 1개, 선공개 등불 2개, 최신 10화는 기다무 제외 */
 export const NOVEL_SALE = { freeEpisodes: 10, priceCoins: 1, earlyPrice: 2, waitFreeExclude: 10 } as const;
 export const WEBTOON_SALE = { freeEpisodes: 3, priceCoins: 3, earlyPrice: 5, waitFreeExclude: 3 } as const;
 export const saleDefaults = (format: "webtoon" | "novel") => (format === "novel" ? NOVEL_SALE : WEBTOON_SALE);
@@ -49,6 +49,10 @@ export function novelChars(paragraphs: string[]): number {
 }
 
 export const readMinutes = (chars: number) => Math.max(1, Math.round(chars / READ_CHARS_PER_MIN));
+
+/** 영어판 분량: 단어 수와 읽는 시간 (분당 약 230단어) */
+export const englishWords = (paragraphs: string[]) => paragraphs.reduce((n, p) => n + (p.match(/[A-Za-z0-9'’-]+/g)?.length ?? 0), 0);
+export const englishReadMinutes = (words: number) => Math.max(1, Math.round(words / 230));
 
 /* ─── 글 뷰어 설정 (독자 기기에 쿠키로 저장) ─── */
 

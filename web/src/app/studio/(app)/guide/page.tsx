@@ -18,6 +18,7 @@ const COST: Record<Stage, string> = {
   review: "3~6분 · 약 $0.5",
   manuscript: "4~8분 · 예상 약 $1~1.5 (실측 전)",
   copyedit: "3~6분 · 예상 약 $0.8 (실측 전)",
+  translate: "3~6분 · 예상 약 $0.6~0.8 (실측 전)",
 };
 
 const GLOSSARY: [string, string][] = [

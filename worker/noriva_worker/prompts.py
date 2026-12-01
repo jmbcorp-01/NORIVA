@@ -20,6 +20,7 @@ STAGE_LABEL = {
     "review": "⑨ 검수",
     "manuscript": "⑥ 집필 (웹소설)",
     "copyedit": "⑦ 퇴고·교정 (웹소설)",
+    "translate": "⑧ 영어판 (웹소설)",
 }
 
 TEXT_STAGES = {"concept", "story", "characters", "style", "plot", "storyboard", "manuscript"}

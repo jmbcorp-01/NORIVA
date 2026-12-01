@@ -37,7 +37,7 @@ describe("웹소설 판매 기준", () => {
     expect(a).toMatchObject({ kind: "locked", price: 1, waitFree: "excluded" });
     expect(episodeAccess(novel, { number: 20, priceCoins: 1, earlyAccess: false }, 30, null)).toMatchObject({ waitFree: "ready" });
   });
-  it("선공개는 2코인", () => {
+  it("선공개는 등불 2개", () => {
     expect(episodeAccess(novel, { number: 31, priceCoins: 1, earlyAccess: true }, 30, null)).toMatchObject({ price: 2, early: true });
   });
 });

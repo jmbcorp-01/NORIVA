@@ -12,8 +12,8 @@ async function verify(body: object): Promise<{ credited?: number; error?: string
 }
 
 /**
- * 앱 결제 버튼: 스토어 결제 창 → 서버가 스토어에 직접 확인한 뒤 코인을 넣어요.
- * appAccountToken에 회원 번호를 넣어서, 앱이 확인 전에 꺼져도 스토어 알림으로 코인이 들어가요 (/api/iap/apple, /api/iap/google).
+ * 앱 결제 버튼: 스토어 결제 창 → 서버가 스토어에 직접 확인한 뒤 등불을 넣어요.
+ * appAccountToken에 회원 번호를 넣어서, 앱이 확인 전에 꺼져도 스토어 알림으로 등불이 들어가요 (/api/iap/apple, /api/iap/google).
  */
 export function AppBuyButton({ ios, android, readerId, label, msg, className }: { ios: string; android: string; readerId: string; label: string; msg: Msg; className: string }) {
   const [busy, setBusy] = useState(false);

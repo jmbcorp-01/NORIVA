@@ -135,3 +135,78 @@ function StatsInline({ stats }: { stats: Stats }) {
     </span>
   );
 }
+
+type Term = { ko: string; en: string; note?: string };
+type Note = { kind: string; quote: string; note: string };
+export type TranslateBody = {
+  kind: "translate";
+  markdown: string;
+  glossary?: Term[];
+  notes?: Note[];
+  summary?: string;
+  stats?: { words: number; paragraphs: number; ko_paragraphs: number };
+};
+
+const NOTE_KIND: Record<string, string> = { meaning: "뜻 차이", culture: "문화 용어", banned: "금지 표현", name: "이름·호칭", length: "분량" };
+
+export function isTranslateBody(b: unknown): b is TranslateBody {
+  const x = b as TranslateBody | null;
+  return !!x && x.kind === "translate" && typeof x.markdown === "string";
+}
+
+/** ⑧ 영어판 검수: 대표 확인 메모 → 용어집 → 영어 본문 */
+export function TranslateView({ body }: { body: TranslateBody }) {
+  const notes = body.notes ?? [];
+  const glossary = body.glossary ?? [];
+  const st = body.stats;
+  return (
+    <div className="space-y-3">
+      {body.summary ? <p className="text-[13px] text-ink-soft">{body.summary}</p> : null}
+      {st ? (
+        <p className={`text-[12px] ${Math.abs(st.paragraphs - st.ko_paragraphs) > Math.max(3, st.ko_paragraphs * 0.2) ? "text-plum" : "text-ink-soft"}`}>
+          영어 {st.words.toLocaleString()}단어 · 문단 {st.paragraphs}개 (한국어판 {st.ko_paragraphs}개)
+        </p>
+      ) : null}
+      {notes.length ? (
+        <div className="rounded-[5px] border border-plum px-4 py-3 text-[13px]">
+          <p className="font-medium text-plum">대표 확인이 필요한 곳 {notes.length}개</p>
+          <ul className="mt-2 space-y-1.5">
+            {notes.map((n, i) => (
+              <li key={i}>
+                <span className="mr-1.5 rounded-[3px] bg-paper-sunk px-1.5 text-[11px]">{NOTE_KIND[n.kind] ?? n.kind}</span>
+                {n.quote ? <q className="text-ink-soft">{n.quote}</q> : null} {n.note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {glossary.length ? (
+        <details className="rounded-[5px] border border-line px-4 py-3 text-[13px]">
+          <summary className="cursor-pointer font-medium">용어집 {glossary.length}개 (다음 회차도 이대로 옮겨요)</summary>
+          <table className="mt-2 w-full text-left text-[12.5px]">
+            <tbody>
+              {glossary.map((g, i) => (
+                <tr key={i} className="border-t border-line">
+                  <td className="py-1 pr-3">{g.ko}</td>
+                  <td className="py-1 pr-3 font-medium">{g.en}</td>
+                  <td className="py-1 text-ink-faint">{g.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ) : null}
+      <div className="max-w-[680px] space-y-3 font-serif text-[15px] leading-[1.8]">
+        {body.markdown
+          .split(/\n{2,}/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .map((p, i) => (
+            <p key={i} className={i === 0 ? "font-bold" : undefined}>
+              {p}
+            </p>
+          ))}
+      </div>
+    </div>
+  );
+}
