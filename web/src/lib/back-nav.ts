@@ -1,10 +1,44 @@
-/** 아래 탭의 첫 화면들. 여기서는 뒤로 가기 버튼을 보이지 않아요. */
+/** 아래 탭의 첫 화면들. 여기서는 큰 머리막대(로고·검색·알림)를 보이고, 뒤로 가기는 없어요. */
 export const TAB_ROOTS = ["/", "/explore", "/library", "/me"] as const;
 
-/** 이 화면에 뒤로 가기 버튼을 보일지 */
+const norm = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+
+/** 이 화면이 안쪽 화면(‹ 뒤로 + 화면 이름 머리막대)인지 */
 export function showBack(path: string): boolean {
-  const p = path.length > 1 ? path.replace(/\/+$/, "") : path;
-  return !(TAB_ROOTS as readonly string[]).includes(p);
+  return !(TAB_ROOTS as readonly string[]).includes(norm(path));
+}
+
+/** 안쪽 화면 머리막대에 쓸 이름(DICT 키). 목록에 없으면 null이고, 그때는 문서 제목(작품명 등)을 써요. 긴 주소부터 맞춰요. */
+const SUB_TITLES: [string, string][] = [
+  ["/coins/checkout", "checkoutTitle"],
+  ["/coins", "coins"],
+  ["/me/account", "account"],
+  ["/me/purchases", "purchases"],
+  ["/me/coins", "coinHistory"],
+  ["/me/payments", "payments"],
+  ["/me/notifications", "notifSettings"],
+  ["/notifications", "notifications"],
+  ["/notices", "noticesTitle"],
+  ["/search", "search"],
+  ["/support", "support"],
+  ["/report", "reportLink"],
+  ["/login", "login"],
+  ["/signup", "signupTitle"],
+  ["/pass", "pass"],
+  ["/account-deletion", "deleteAccount"],
+  ["/legal/business", "business"],
+];
+
+export function subTitleKey(path: string): string | null {
+  const p = norm(path);
+  for (const [prefix, key] of SUB_TITLES) if (p === prefix || p.startsWith(`${prefix}/`)) return key;
+  return null;
+}
+
+/** 문서 제목에서 뒤에 붙는 ' · NORIVA'를 떼요 */
+export function pageTitle(docTitle: string): string {
+  const t = docTitle.replace(/\s*·\s*NORIVA$/, "").trim();
+  return t === "NORIVA" ? "" : t;
 }
 
 /**
