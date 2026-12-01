@@ -3,6 +3,7 @@ import { Chip, FormatTabs, LinkTabs, PageTitle, SeriesGrid } from "@/components/
 import { SearchBox } from "@/components/reader/search-box";
 import { DAY_KEYS, DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, todayKey } from "@/lib/i18n";
 import { LEVEL_GROUPS, levelGroup, listSeries, weeklyRanking, type LevelGroup } from "@/lib/reader";
+import { formatParam, parseFormat } from "@/lib/reader-format";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Explore" };
@@ -16,7 +17,7 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const tab: Tab = TABS.includes(sp.tab as Tab) ? (sp.tab as Tab) : "day";
   const day = DAY_KEYS.includes(sp.day as (typeof DAY_KEYS)[number]) ? sp.day! : todayKey();
-  const format = sp.f === "novel" ? "novel" : "webtoon";
+  const format = parseFormat(sp.f);
   const all = (await listSeries(locale)).filter((s) => s.format === format);
   const genres = [...new Set(all.map((s) => s.genre))];
   const roots = [...new Set(all.flatMap((s) => s.roots.map((r) => r.category)))];
@@ -35,7 +36,7 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
 
   const href = (p: Partial<{ genre: string; root: string; tab: string; day: string; f: string; lv: string }>) => {
     const q = new URLSearchParams();
-    const v = { f: format === "novel" ? "novel" : undefined, genre: sp.genre, root: sp.root, lv, tab: tab === "day" ? undefined : tab, day: sp.day, ...p };
+    const v = { f: formatParam(format), genre: sp.genre, root: sp.root, lv, tab: tab === "day" ? undefined : tab, day: sp.day, ...p };
     for (const [k, x] of Object.entries(v)) if (x) q.set(k, x);
     const s = q.toString();
     return s ? `/explore?${s}` : "/explore";

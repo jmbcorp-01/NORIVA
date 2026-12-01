@@ -15,6 +15,7 @@ import { bookmarkCount, episodeThumbs, getSeries, readerCredits } from "@/lib/re
 import { creditsForEpisode, headlineCredits, roleLabel } from "@/lib/credits";
 import { currentReader } from "@/lib/reader-auth";
 import { LevelBadge } from "@/components/reader/level-badge";
+import { withFormat } from "@/lib/reader-format";
 
 export const dynamic = "force-dynamic";
 
@@ -103,7 +104,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             {s.roots.length ? (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {s.roots.map((r) => (
-                  <Link key={r.name} href={`/explore?root=${r.category}`} className="inline-flex h-7 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-soft">
+                  <Link key={r.name} href={withFormat(`/explore?root=${r.category}`, novel ? "novel" : "webtoon")} className="inline-flex h-7 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-soft">
                     {locale === "ko" ? r.name : ROOT_CATEGORY.en[r.category]}
                   </Link>
                 ))}
