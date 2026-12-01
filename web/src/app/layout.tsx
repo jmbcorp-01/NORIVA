@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Noto_Serif_KR } from "next/font/google";
 import "./globals.css";
@@ -21,6 +21,9 @@ const serif = Noto_Serif_KR({
   display: "swap",
   preload: false,
 });
+
+// 노치·홈 막대가 있는 폰과 앱에서 화면을 끝까지 쓰고, 머리·탭 막대는 env(safe-area-inset-*)로 안전 영역만큼 띄워요
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export const metadata: Metadata = {
   title: { default: "NORIVA", template: "%s · NORIVA" },
