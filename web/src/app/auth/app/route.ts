@@ -1,3 +1,4 @@
+import { redirectBase } from "@/lib/site-url";
 import { NextResponse, type NextRequest } from "next/server";
 import { consumeHandoff } from "@/lib/app-login";
 import { acceptHandoff, afterSignIn, LoginError, RestrictedError } from "@/lib/reader-auth";
@@ -5,7 +6,7 @@ import { acceptHandoff, afterSignIn, LoginError, RestrictedError } from "@/lib/r
 /** 앱 화면이 부르는 주소: /auth/app?code=...&verifier=... → 로그인 쿠키를 만들고 원래 가려던 곳으로 */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
-  const go = (path: string) => NextResponse.redirect(new URL(path, req.url), 303);
+  const go = (path: string) => NextResponse.redirect(new URL(path, redirectBase(req.url)), 303);
   const h = await consumeHandoff(sp.get("code") ?? "", sp.get("verifier") ?? "");
   if (!h) return go("/login?error=expired");
   try {
