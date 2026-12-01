@@ -58,7 +58,8 @@ jobs:
           java-version: 21
 
       - name: Android SDK 36 준비
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+        # yes는 sdkmanager가 끝나면 Broken pipe로 끝나서, 이 줄만 pipefail을 꺼요
+        run: set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
 
       - name: 준비
         run: |
