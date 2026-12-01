@@ -35,6 +35,7 @@ npx cdk deploy --all -c stage=prod      # 운영 환경 (나중에)
 
 ## 5. 비밀 값 채우기
 배포가 끝나면 출력에 `AppSecretName`이 나와요. Secrets Manager에서 그 비밀을 열어 값을 채워요.
+- 새 키는 그 비밀을 열어 **편집 → 행 추가**로 넣어요. 코드의 칸 목록(`noriva-stack.ts`의 AppSecret)은 바꾸지 않아요. 바꾸면 AWS가 비밀 값을 빈 값으로 새로 만들어 넣어 둔 키가 모두 지워져요. 배포 작업은 그런 변경이 있으면 멈춰요.
 
 | 키 | 값 |
 | --- | --- |
