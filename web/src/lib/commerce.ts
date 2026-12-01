@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { episodeAccess, latestRegularNumber, splitSpend, WAIT_FREE_HOURS, type Access, type ReaderRights } from "./access-rules";
 
@@ -9,7 +9,7 @@ const { coinWallets, coinTransactions, coinProducts, episodeUnlocks, episodes, s
 const visible = sql`${episodes.status} in ('published','scheduled') and ${episodes.publishAt} <= now()`;
 
 export class CommerceError extends Error {
-  constructor(public code: "not_found" | "no_coins" | "wait" | "excluded" | "sample" | "not_paid" | "disabled") {
+  constructor(public code: "not_found" | "no_coins" | "wait" | "excluded" | "sample" | "not_paid" | "disabled" | "store_managed") {
     super(code);
   }
 }
@@ -258,8 +258,22 @@ export async function startTestPass(readerId: string) {
     .onConflictDoUpdate({ target: subscriptions.readerId, set: { status: "active", store: "test", expiresAt, updatedAt: new Date() } });
 }
 
+/**
+ * 패스 해지. Paddle 구독은 다음 결제일에 해지되도록 Paddle에 요청하고, 그때까지는 그대로 볼 수 있어요.
+ * 시험 패스는 바로 끝나요. 앱 스토어 구독은 각 스토어에서 해지해요.
+ */
 export async function cancelPass(readerId: string) {
-  await db.update(subscriptions).set({ status: "canceled", updatedAt: new Date() }).where(eq(subscriptions.readerId, readerId));
+  const [s] = await db.select().from(subscriptions).where(eq(subscriptions.readerId, readerId));
+  if (!s) return;
+  if (s.store === "paddle" && s.externalId) {
+    const { cancelAtPeriodEnd } = await import("./paddle");
+    await cancelAtPeriodEnd(s.externalId);
+    // updatedAt은 건드리지 않아요: Paddle이 보내는 해지 예약 알림(변경 시각 기준)이 그대로 반영되게
+    await db.update(subscriptions).set({ renews: false }).where(eq(subscriptions.readerId, readerId));
+    return;
+  }
+  if (s.store === "app_store" || s.store === "play") throw new CommerceError("store_managed");
+  await db.update(subscriptions).set({ status: "canceled", renews: false, updatedAt: new Date() }).where(eq(subscriptions.readerId, readerId));
 }
 
 export async function activeProducts() {
@@ -296,4 +310,47 @@ export async function waitFreeStatus(readerId: string) {
     .select({ seriesId: waitFreeTimers.seriesId, nextAt: waitFreeTimers.nextAt })
     .from(waitFreeTimers)
     .where(eq(waitFreeTimers.readerId, readerId));
+}
+
+/** Paddle 구독 알림 반영. 같은 알림이 여러 번 와도 결과가 같아요(마지막 상태로 덮어써요). */
+export async function applyPassChange(c: { readerId: string; externalId: string; customerId: string | null; status: "active" | "canceled"; expiresAt: Date; renews: boolean; at: Date }) {
+  // 탈퇴한 회원이면 건너뛰어요 (구독 행이 회원을 가리켜야 해서)
+  const [r] = await db.select({ id: schema.readers.id }).from(schema.readers).where(eq(schema.readers.id, c.readerId));
+  if (!r) return false;
+  // updatedAt에 Paddle 쪽 변경 시각을 적고, 그보다 오래된 알림은 덮어쓰지 않아요 (알림은 순서 없이 올 수 있어요)
+  const v = { store: "paddle", status: c.status, expiresAt: c.expiresAt, renews: c.renews, externalId: c.externalId, customerId: c.customerId, updatedAt: c.at };
+  const rows = await db
+    .insert(subscriptions)
+    .values({ readerId: c.readerId, ...v })
+    .onConflictDoUpdate({ target: subscriptions.readerId, set: v, setWhere: or(ne(subscriptions.store, "paddle"), lte(subscriptions.updatedAt, c.at)) })
+    .returning({ readerId: subscriptions.readerId });
+  return rows.length > 0;
+}
+
+/** Paddle 환불·지불 거절 반영. 결제 기록만 바꿔요 (패스는 구독 해지 알림으로 꺼져요). */
+export async function markPaddleRefund(r: { transactionId: string; status: "refunded" | "partial_refunded" }) {
+  await db
+    .update(payments)
+    .set({ status: r.status, updatedAt: new Date() })
+    .where(and(eq(payments.store, "paddle"), eq(payments.storeTransactionId, r.transactionId)));
+}
+
+/** Paddle 결제 완료 기록 (결제 내역 화면·법정 보관용). 같은 거래는 한 번만 적어요. */
+export async function recordPaddlePayment(p: { readerId: string; transactionId: string; currency: string; amountMinor: number; amountKrw: number; raw: Record<string, unknown> }) {
+  const [r] = await db.select({ id: schema.readers.id }).from(schema.readers).where(eq(schema.readers.id, p.readerId));
+  await db
+    .insert(payments)
+    .values({
+      readerId: r ? p.readerId : null,
+      kind: "pass",
+      productId: "pass_monthly",
+      amountKrw: p.amountKrw,
+      currency: p.currency,
+      amountMinor: p.amountMinor,
+      store: "paddle",
+      storeTransactionId: p.transactionId,
+      status: "paid",
+      raw: p.raw,
+    })
+    .onConflictDoNothing({ target: [payments.store, payments.storeTransactionId] });
 }

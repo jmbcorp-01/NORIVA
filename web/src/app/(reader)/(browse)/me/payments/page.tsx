@@ -9,6 +9,17 @@ import { paymentHistory } from "@/lib/web-pay";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Payment history" };
 
+/** 원화가 아닌 결제(Paddle 달러 등)는 그 통화로 보여요. 금액은 최소 단위(센트)로 적혀 있어요. */
+function amountLabel(r: { amountKrw: number; currency: string; amountMinor: number }, locale: "ko" | "en") {
+  if (r.currency === "KRW") return DICT[locale].won(r.amountKrw);
+  try {
+    const digits = new Intl.NumberFormat("en-US", { style: "currency", currency: r.currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    return new Intl.NumberFormat(locale === "ko" ? "ko-KR" : "en-US", { style: "currency", currency: r.currency }).format(r.amountMinor / 10 ** digits);
+  } catch {
+    return `${r.amountMinor} ${r.currency}`;
+  }
+}
+
 export default async function Payments() {
   const reader = await currentReader();
   if (!reader) redirect("/login?next=/me/payments");
@@ -27,7 +38,7 @@ export default async function Payments() {
               <li key={r.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
                 <span className="min-w-0">
                   <span className="block text-[14.5px] font-semibold">
-                    {t.won(r.amountKrw)} <span className="text-[12.5px] font-normal text-ink-faint">· {t.payStore[r.store] ?? r.store}</span>
+                    {amountLabel(r, locale)} <span className="text-[12.5px] font-normal text-ink-faint">· {t.payStore[r.store] ?? r.store}</span>
                   </span>
                   <span className="block text-[12px] text-ink-faint">{fmt.format(r.createdAt)}</span>
                 </span>

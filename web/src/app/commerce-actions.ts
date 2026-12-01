@@ -72,6 +72,15 @@ export async function startPassAction() {
 export async function cancelPassAction() {
   const r = await currentReader();
   if (!r) redirect("/login?next=/pass");
-  await cancelPass(r.id);
-  redirect("/pass");
+  if (!(await rateLimit(`pass-cancel:${r.id}`, 5, 60))) redirect("/pass?error=too_many");
+  let failed = false;
+  try {
+    await cancelPass(r.id);
+  } catch (e) {
+    if (e instanceof CommerceError) redirect(`/pass?error=${e.code}`);
+    console.error("pass cancel failed", e instanceof Error ? e.message : e);
+    failed = true;
+  }
+  revalidatePath("/", "layout");
+  redirect(failed ? "/pass?error=cancel_failed" : "/pass");
 }
