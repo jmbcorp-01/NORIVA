@@ -2,7 +2,7 @@
 # 실행: GitHub → Actions → "앱 시험 버전 올리기" → Run workflow (main 브랜치)
 # 심사 제출은 대표가 각 콘솔에서 직접 해요. 필요한 비밀 값: docs/app-release.md
 #
-# PR에서는 Android 빌드만 해 보고(올리지 않음) iOS는 돌리지 않아요. Mac 실행기는 시간이 10배로 깎여서요.
+# PR에서는 Android 빌드만 해 보고(서명 값이 있으면 서명된 .aab를 보관, 올리지는 않음) iOS는 돌리지 않아요. Mac 실행기는 시간이 10배로 깎여서요.
 name: 앱 시험 버전 올리기
 
 on:
@@ -63,13 +63,9 @@ jobs:
           npm ci
           npx cap sync android
 
-      - name: 빌드만 해 보기 (PR)
-        if: github.event_name == 'pull_request'
-        working-directory: app/android
-        run: ./gradlew --no-daemon assembleDebug
-
+      # PR에서도 서명 값이 있으면 서명된 .aab를 만들어 보관해요 (Play 업로드는 실행 버튼으로만)
       - name: 비밀 값 확인
-        if: github.event_name == 'workflow_dispatch'
+        id: secrets
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KSP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -85,13 +81,21 @@ jobs:
           [ -n "$KP" ] || missing="$missing ANDROID_KEY_PASSWORD"
           [ -n "$GS" ] || missing="$missing GOOGLE_SERVICES_JSON"
           if [ -n "$missing" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "pull_request" ]; then echo "서명 값이 없어 빌드만 확인해요:$missing"; exit 0; fi
             echo "::error::GitHub 비밀 값이 없어요:$missing (docs/app-release.md 참고)"
             exit 1
           fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
           [ -n "$PLAY" ] || echo "::warning::PLAY_SERVICE_ACCOUNT_JSON이 없어서 빌드 파일만 만들고 Play에는 올리지 않아요"
 
+      - name: 빌드만 해 보기 (서명 값 없음)
+        if: steps.secrets.outputs.signed != 'true'
+        working-directory: app/android
+        run: ./gradlew --no-daemon assembleDebug
+
       - name: 서명해서 빌드 (.aab)
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.secrets.outputs.signed == 'true'
         working-directory: app/android
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -107,7 +111,7 @@ jobs:
           rm -f "$RUNNER_TEMP/upload.jks" app/google-services.json
 
       - name: 빌드 파일 보관 (첫 업로드는 Play Console에 직접 올려요)
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.secrets.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: noriva-android-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
