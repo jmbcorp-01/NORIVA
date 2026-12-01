@@ -99,6 +99,48 @@
       "when": 1795663310932,
       "tag": "0013_ai_cover",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796029243184,
+      "tag": "0014_signup_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796029647449,
+      "tag": "0015_web_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796030135111,
+      "tag": "0016_members_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796030467391,
+      "tag": "0017_revoke_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796030576800,
+      "tag": "0018_notices_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796031151739,
+      "tag": "0019_app_bridge",
+      "breakpoints": true
     }
   ]
 }

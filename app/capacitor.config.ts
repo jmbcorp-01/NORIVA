@@ -11,6 +11,8 @@ const config: CapacitorConfig = {
   appId: "kr.noriva.app",
   appName: "NORIVA",
   webDir: "www",
+  // 웹이 앱 안인지 알아보는 표시 (web/src/lib/app-shell.ts). 앱 안에서는 웹 결제를 숨겨요.
+  appendUserAgent: "NORIVAApp",
   server: { url, cleartext: false, allowNavigation: [new URL(url).host] },
   ios: { contentInset: "never" },
   android: { allowMixedContent: false },

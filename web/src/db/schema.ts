@@ -530,6 +530,14 @@ export const readers = pgTable("readers", {
   sessionVersion: integer("session_version").notNull().default(1),
   // 회차 열기 시트에서 '다음부터 묻지 않고 바로 열기'를 골랐는지
   autoUnlock: boolean("auto_unlock").notNull().default(false),
+  // 가입 동의 (lib/consent.ts). 약관 버전과 동의 시각, 선택 동의(광고성 정보·야간 알림)의 현재 상태
+  termsVersion: text("terms_version"),
+  termsAgreedAt: timestamp("terms_agreed_at", { withTimezone: true }),
+  marketingAgreedAt: timestamp("marketing_agreed_at", { withTimezone: true }),
+  nightPushAgreedAt: timestamp("night_push_agreed_at", { withTimezone: true }),
+  // 이용 제한 (운영정책 3항). 이 시각까지 로그인할 수 없어요. 영구 제한은 아주 먼 날짜로 둬요.
+  restrictedUntil: timestamp("restricted_until", { withTimezone: true }),
+  restrictReason: text("restrict_reason"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   ...ts(),
 });
@@ -544,6 +552,8 @@ export const readerIdentities = pgTable(
     provider: text("provider").notNull(), // kakao | naver | google | apple | dev
     providerUserId: text("provider_user_id").notNull(),
     email: text("email"),
+    // 탈퇴 때 로그인 연결을 끊는 토큰 (Apple refresh token). lib/secret-box.ts로 암호화해서 둬요
+    revokeToken: text("revoke_token"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("reader_identities_provider_user").on(t.provider, t.providerUserId)],
@@ -646,6 +656,27 @@ export const payments = pgTable(
   (t) => [uniqueIndex("payments_store_tx").on(t.store, t.storeTransactionId)],
 );
 
+/**
+ * 웹 결제 주문 (토스페이먼츠). 결제창을 열기 전에 금액을 서버에 적어 두고, 돌아온 금액과 맞을 때만 승인해요.
+ * 승인되면 payments에 한 줄(store=web, 거래 번호=paymentKey)이 생기고 코인이 들어가요.
+ */
+export const webOrders = pgTable(
+  "web_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(), // 토스 orderId로 그대로 써요
+    readerId: uuid("reader_id").references(() => readers.id, { onDelete: "set null" }),
+    productId: uuid("product_id").notNull(),
+    orderName: text("order_name").notNull(),
+    amountKrw: integer("amount_krw").notNull(),
+    status: text("status").notNull().default("ready"), // ready | confirming | paid | failed
+    paymentKey: text("payment_key"),
+    paymentId: uuid("payment_id"),
+    failCode: text("fail_code"),
+    ...ts(),
+  },
+  (t) => [index("web_orders_reader").on(t.readerId, t.createdAt)],
+);
+
 /** 독자가 연 회차 (영구 소장 또는 기다무·패스로 한 번 열람) */
 export const episodeUnlocks = pgTable(
   "episode_unlocks",
@@ -734,10 +765,40 @@ export const notifications = pgTable(
     body: text("body").notNull().default(""),
     href: text("href").notNull().default(""),
     readAt: timestamp("read_at", { withTimezone: true }),
+    // 앱 푸시를 보낸(또는 보내지 않기로 정한) 시각. 비어 있으면 아직 처리 전 (lib/push.ts)
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("notifications_reader_at").on(t.readerId, t.createdAt)],
+  (t) => [index("notifications_reader_at").on(t.readerId, t.createdAt), index("notifications_push").on(t.pushedAt, t.createdAt)],
 );
+
+/** 앱 푸시를 받을 기기 (Firebase 토큰). 로그아웃·탈퇴하면 지워져요. */
+export const pushDevices = pgTable(
+  "push_devices",
+  {
+    token: text("token").primaryKey(),
+    readerId: uuid("reader_id")
+      .notNull()
+      .references(() => readers.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(), // ios | android
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("push_devices_reader").on(t.readerId)],
+);
+
+/**
+ * 앱 로그인 넘겨주기: 앱은 로그인을 시스템 브라우저에서 하고(구글은 앱 안 화면 로그인을 막아요),
+ * 끝나면 한 번만 쓸 수 있는 코드로 앱 화면에 로그인을 넘겨요 (lib/app-login.ts).
+ */
+export const appLogins = pgTable("app_logins", {
+  codeHash: text("code_hash").primaryKey(),
+  challenge: text("challenge").notNull(), // 앱이 만든 확인값의 해시 (가로챈 코드만으로는 못 쓰게)
+  payload: jsonb("payload").notNull(), // { readerId } 또는 { pending }
+  next: text("next").notNull().default("/"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const notificationPrefs = pgTable("notification_prefs", {
   readerId: uuid("reader_id")
@@ -748,6 +809,69 @@ export const notificationPrefs = pgTable("notification_prefs", {
   events: boolean("events").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 동의 기록: 언제 무엇에 동의·철회했는지 한 줄씩 남겨요 (정보통신망법·개인정보보호법 입증 자료) */
+export const readerConsents = pgTable(
+  "reader_consents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    readerId: uuid("reader_id")
+      .notNull()
+      .references(() => readers.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // age14 | terms | privacy | marketing | night_push
+    agreed: boolean("agreed").notNull(),
+    version: text("version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("reader_consents_reader_idx").on(t.readerId, t.createdAt)],
+);
+
+/** 공지사항 (점검, 휴재, 약관 변경 등). 공개 시각이 지난 것만 독자에게 보여요. */
+export const notices = pgTable(
+  "notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull().default("notice"), // notice | maintenance | policy | event
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    pinned: boolean("pinned").notNull().default(false),
+    publishAt: timestamp("publish_at", { withTimezone: true }).notNull().defaultNow(),
+    ...ts(),
+  },
+  (t) => [index("notices_publish").on(t.publishAt)],
+);
+
+/** 독자 신고 (회차 오류, 불법 공유, 유해 정보, 기타). 처리하면 결과 메모를 남겨요. */
+export const reports = pgTable(
+  "reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    readerId: uuid("reader_id").references(() => readers.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(), // episode_error | illegal_share | harmful | other
+    target: text("target").notNull().default(""), // 작품 주소나 외부 주소
+    body: text("body").notNull(),
+    contact: text("contact").notNull().default(""),
+    status: text("status").notNull().default("open"), // open | done
+    note: text("note").notNull().default(""),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    ...ts(),
+  },
+  (t) => [index("reports_status").on(t.status, t.createdAt)],
+);
+
+/** 관리자 작업·회원 정보 열람 기록 (개인정보 안전성 확보조치: 개인정보 처리 기록을 1년 이상 보관) */
+export const adminAudit = pgTable(
+  "admin_audit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(), // view_member | search_members | refund | grant_coins | restrict | lift_restriction | reconcile | notice
+    target: text("target").notNull().default(""),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_audit_at").on(t.createdAt)],
+);
 
 /** 스튜디오 설정 값 (대표 2단계 인증 비밀 키 등) */
 export const studioSettings = pgTable("studio_settings", {

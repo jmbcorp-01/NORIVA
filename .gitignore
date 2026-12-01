@@ -6,3 +6,7 @@ production/runs/
 .pytest_cache/
 # 로컬 그림 저장 폴더 (작업 실행기 → 스튜디오 /media)
 .media/
+
+# 앱 Firebase 설정 파일 (app/README.md)
+GoogleService-Info.plist
+google-services.json

@@ -10,22 +10,35 @@ import { currentReader } from "@/lib/reader-auth";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Notification settings" };
 
-export default async function NotifSettings({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
+export default async function NotifSettings({ searchParams }: { searchParams: Promise<{ saved?: string; changed?: string }> }) {
   const reader = await currentReader();
   if (!reader) redirect("/login?next=/me/notifications");
   const locale = await getLocale();
   const t = DICT[locale];
   const [p] = await db.select().from(schema.notificationPrefs).where(eq(schema.notificationPrefs.readerId, reader.id));
-  const v = { newEpisode: p?.newEpisode ?? true, waitFree: p?.waitFree ?? true, events: p?.events ?? false };
+  const sp = await searchParams;
+  const v = { newEpisode: p?.newEpisode ?? true, waitFree: p?.waitFree ?? true, events: Boolean(reader.marketingAgreedAt), nightPush: Boolean(reader.nightPushAgreedAt) };
+  const date = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric" });
+  // 광고성 정보 수신 동의·철회 결과를 날짜와 함께 알려요
+  const notices = (sp.changed ?? "")
+    .split(",")
+    .filter((c) => /^[mn][01]$/.test(c))
+    .map((c) => t.consentChanged(c[0] === "m" ? t.marketingName : t.nightName, c[1] === "1", date.format(new Date())));
   const rows = [
     { name: "newEpisode", label: t.notifNew, sub: t.notifNewSub },
     { name: "waitFree", label: t.notifWait, sub: t.notifWaitSub },
     { name: "events", label: t.notifEvents, sub: t.notifEventsSub },
+    { name: "nightPush", label: t.notifNight, sub: t.notifNightSub },
   ] as const;
   return (
     <div className="mx-auto max-w-[640px] px-4 pt-5">
       <PageTitle>{t.notifSettings}</PageTitle>
-      {(await searchParams).saved ? <p className="mt-3 text-[13px] text-pine">✓</p> : null}
+      {sp.saved ? <p className="mt-3 text-[13px] text-pine">✓</p> : null}
+      {notices.map((n) => (
+        <p key={n} role="status" className="mt-2 rounded-[6px] bg-pine-soft px-3 py-2.5 text-[13px] text-pine">
+          {n}
+        </p>
+      ))}
       <form action={saveNotifPrefs} className="mt-4">
         <ul className="border-t border-line">
           {rows.map((r) => (
@@ -40,7 +53,8 @@ export default async function NotifSettings({ searchParams }: { searchParams: Pr
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-[12px] text-ink-faint">{t.pushLater}</p>
+        <p className="mt-3 text-[12px] text-ink-faint">{t.notifEventsLegal}</p>
+        <p className="mt-1 text-[12px] text-ink-faint">{t.pushLater}</p>
         <button type="submit" className={`${btn.ink} mt-5 w-full`}>
           {t.save}
         </button>

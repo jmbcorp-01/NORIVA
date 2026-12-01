@@ -22,8 +22,8 @@ export function storeConfigured(store: "app_store" | "play"): boolean {
     : Boolean(e.GOOGLE_PLAY_PACKAGE && e.GOOGLE_PLAY_SERVICE_ACCOUNT);
 }
 
-/** iOS: App Store Server API로 거래 하나를 조회해요 */
-export async function verifyApple(transactionId: string): Promise<VerifiedPurchase> {
+/** iOS: App Store Server API로 거래 하나를 조회해요 (우리 인증으로 애플 서버에서 직접 받은 값). 환불 여부는 revocationDate로 봐요. */
+export async function appleTransaction(transactionId: string): Promise<Record<string, unknown>> {
   const e = process.env;
   if (!storeConfigured("app_store")) throw new StoreVerifyError("App Store 결제 설정이 없어요");
   if (!/^\d{1,30}$/.test(transactionId)) throw new StoreVerifyError("거래 번호 형식이 아니에요");
@@ -37,14 +37,26 @@ export async function verifyApple(transactionId: string): Promise<VerifiedPurcha
     .sign(key);
   const host = e.APPLE_IAP_SANDBOX === "1" ? "api.storekit-sandbox.itunes.apple.com" : "api.storekit.itunes.apple.com";
   const res = await fetch(`https://${host}/inApps/v1/transactions/${transactionId}`, { headers: { authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new StoreVerifyError(`App Store 확인 실패 (${res.status})`);
+  if (res.status === 404) throw new StoreVerifyError("App Store에 없는 거래예요");
+  if (!res.ok) throw new Error(`App Store 확인 실패 (${res.status})`); // 일시적 오류: 다시 시도할 수 있게 일반 오류로
   const body = (await res.json()) as { signedTransactionInfo?: string };
   if (!body.signedTransactionInfo) throw new StoreVerifyError("App Store 응답에 거래 정보가 없어요");
-  // 애플 서버에서 직접(우리 인증으로) 받은 값이라 내용을 읽어 확인해요
   const info = decodeJwt(body.signedTransactionInfo) as Record<string, unknown>;
   if (info.bundleId !== e.APPLE_BUNDLE_ID) throw new StoreVerifyError("다른 앱의 거래예요");
+  return info;
+}
+
+/** iOS 결제 확인: 환불되지 않은 거래만 */
+export async function verifyApple(transactionId: string): Promise<VerifiedPurchase> {
+  const info = await appleTransaction(transactionId);
   if (info.revocationDate) throw new StoreVerifyError("환불된 거래예요");
   return { productId: String(info.productId), transactionId: String(info.transactionId), raw: info };
+}
+
+/** 결제할 때 앱이 넣은 회원 표시(appAccountToken / obfuscatedExternalAccountId). 다른 회원의 영수증을 가져다 쓰지 못하게 확인해요. */
+export function purchaseOwner(raw: Record<string, unknown>): string | null {
+  const v = raw.appAccountToken ?? raw.obfuscatedExternalAccountId;
+  return typeof v === "string" && v ? v.toLowerCase() : null;
 }
 
 async function googleAccessToken(): Promise<string> {
@@ -77,7 +89,27 @@ export async function verifyGoogle(productId: string, purchaseToken: string): Pr
   if (!res.ok) throw new StoreVerifyError(`Google Play 확인 실패 (${res.status})`);
   const info = (await res.json()) as Record<string, unknown>;
   if (info.purchaseState !== 0) throw new StoreVerifyError("결제가 끝나지 않은 구매예요");
-  return { productId, transactionId: String(info.orderId ?? purchaseToken), raw: info };
+  return { productId, transactionId: String(info.orderId ?? purchaseToken), raw: { ...info, purchaseToken } };
+}
+
+/** Android 환불 확인: 구글의 '취소된 구매' 목록(최근 30일)에 이 구매 토큰이 있으면 주문 번호를 돌려줘요. */
+export async function googleVoidedOrder(purchaseToken: string): Promise<string | null> {
+  if (!storeConfigured("play")) throw new StoreVerifyError("Google Play 결제 설정이 없어요");
+  const pkg = process.env.GOOGLE_PLAY_PACKAGE!;
+  const token = await googleAccessToken();
+  let page: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const qs = new URLSearchParams({ maxResults: "1000" });
+    if (page) qs.set("token", page);
+    const res = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${pkg}/purchases/voidedpurchases?${qs}`, { headers: { authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`Google Play 취소 목록 확인 실패 (${res.status})`);
+    const body = (await res.json()) as { voidedPurchases?: { purchaseToken?: string; orderId?: string }[]; tokenPagination?: { nextPageToken?: string } };
+    const hit = body.voidedPurchases?.find((v) => v.purchaseToken === purchaseToken);
+    if (hit?.orderId) return hit.orderId;
+    page = body.tokenPagination?.nextPageToken;
+    if (!page) return null;
+  }
+  return null;
 }
 
 export async function consumeGoogle(productId: string, purchaseToken: string) {

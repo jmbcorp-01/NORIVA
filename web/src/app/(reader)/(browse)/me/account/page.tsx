@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader, linkedProviders } from "@/lib/reader-auth";
 import { deleteAccountAction, logoutAction, saveNickname } from "@/app/reader-actions";
@@ -13,7 +14,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const locale = await getLocale();
   const t = DICT[locale];
   const { error } = await searchParams;
-  const providers = await linkedProviders(reader.id);
+  const [providers, w] = await Promise.all([linkedProviders(reader.id), wallet(reader.id)]);
   const btn = "flex h-11 items-center justify-center rounded-[5px] border border-line bg-paper-raised px-4 text-[14px]";
 
   return (
@@ -65,9 +66,11 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       <details className="mt-12 rounded-[6px] border border-line px-4 py-3" open={error === "confirm"}>
         <summary className="cursor-pointer text-[14px] text-plum">{t.deleteAccount}</summary>
         <form action={deleteAccountAction} className="mt-3">
+          {w.paid > 0 ? <p className="mb-2 rounded-[5px] bg-plum-soft px-3 py-2 text-[13px] text-plum">{t.deleteCoins(w.paid)}</p> : null}
           <label htmlFor="confirm" className="block text-[13px] leading-relaxed text-ink-soft">
             {t.deleteConfirm}
           </label>
+          <p className="mt-1 text-[12px] text-ink-faint">{t.deleteKeeps}</p>
           <div className="mt-2 flex gap-2">
             <input
               id="confirm"

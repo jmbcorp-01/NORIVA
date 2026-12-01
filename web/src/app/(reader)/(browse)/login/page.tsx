@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { LoginButton } from "@/components/app/app-login-button";
 import { LogoMark } from "@/components/logo";
 import { DICT, getLocale } from "@/lib/i18n";
-import { currentReader, enabledProviders, safeNext } from "@/lib/reader-auth";
+import { needsConsent } from "@/lib/consent";
+import { enabledProviders, safeNext, signedInReader } from "@/lib/reader-auth";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Log in" };
@@ -19,7 +21,8 @@ const STYLE: Record<string, string> = {
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const { next, error } = await searchParams;
   const dest = safeNext(next);
-  if (await currentReader()) redirect(dest);
+  const signed = await signedInReader();
+  if (signed) redirect(needsConsent(signed) ? `/signup?next=${encodeURIComponent(dest)}` : dest);
   const locale = await getLocale();
   const t = DICT[locale];
   const providers = enabledProviders();
@@ -37,13 +40,10 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         {providers.length === 0 ? <li className="text-[13px] text-ink-faint">{t.loginNone}</li> : null}
         {providers.map((p) => (
           <li key={p}>
-            {/* 제공자 화면으로 이동하는 일반 링크예요 (자바스크립트 없이 동작) */}
-            <a
-              href={`/auth/${p}?next=${encodeURIComponent(dest)}`}
-              className={`flex h-12 items-center justify-center rounded-[6px] text-[15px] font-semibold ${STYLE[p]}`}
-            >
+            {/* 웹: 제공자 화면으로 가는 일반 링크(자바스크립트 없이도 동작) / 앱: 시스템 브라우저로 열어요 */}
+            <LoginButton provider={p} next={dest} className={`flex h-12 items-center justify-center rounded-[6px] text-[15px] font-semibold ${STYLE[p]}`}>
               {t.loginWith[p]}
-            </a>
+            </LoginButton>
           </li>
         ))}
       </ul>

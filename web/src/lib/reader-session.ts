@@ -30,3 +30,29 @@ export async function verifyReader(token: string | undefined): Promise<{ readerI
     return null;
   }
 }
+
+/** 가입 대기: 소셜 로그인은 끝났지만 아직 동의하지 않은 사람. 동의하기 전에는 회원을 만들지 않아요. */
+export const PENDING_COOKIE = "noriva_signup";
+export const PENDING_MAX_AGE = 60 * 30; // 30분
+
+export type PendingSignup = { provider: string; id: string; email: string | null; name: string | null; locale?: string; revokeToken?: string | null };
+
+export async function signPending(p: PendingSignup): Promise<string> {
+  return new SignJWT({ p })
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience("signup")
+    .setIssuedAt()
+    .setExpirationTime(`${PENDING_MAX_AGE}s`)
+    .sign(key());
+}
+
+export async function verifyPending(token: string | undefined): Promise<PendingSignup | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"], audience: "signup" });
+    const p = payload.p as PendingSignup | undefined;
+    return p && typeof p.provider === "string" && typeof p.id === "string" ? p : null;
+  } catch {
+    return null;
+  }
+}
