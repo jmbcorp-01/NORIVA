@@ -25,11 +25,11 @@ export function ViewerChrome({ top, bottom, children }: { top: ReactNode; bottom
   const slide = "transition-transform duration-200";
   return (
     <>
-      <header className={`fixed inset-x-0 top-0 z-20 border-b border-line bg-paper/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm ${slide} ${shown ? "" : "-translate-y-full"}`}>
+      <header className={`fixed inset-x-0 top-0 z-20 border-b border-line bg-paper/95 pt-[var(--safe-area-inset-top,env(safe-area-inset-top))] backdrop-blur-sm ${slide} ${shown ? "" : "-translate-y-full"}`}>
         {top}
       </header>
       <div onClick={(e) => (e.target as HTMLElement).closest("a,button,form") ? null : setShown((v) => !v)}>{children}</div>
-      <div className={`fixed inset-x-0 bottom-0 z-20 border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm ${slide} ${shown ? "" : "translate-y-full"}`}>
+      <div className={`fixed inset-x-0 bottom-0 z-20 border-t border-line bg-paper/95 pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))] backdrop-blur-sm ${slide} ${shown ? "" : "translate-y-full"}`}>
         <div className="h-[3px] bg-paper-sunk">
           <div className="h-full bg-ink" style={{ width: `${progress}%` }} />
         </div>

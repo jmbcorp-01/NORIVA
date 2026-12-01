@@ -143,7 +143,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
           </nav>
         }
       >
-        <main className="mx-auto max-w-[720px] pt-[calc(56px+env(safe-area-inset-top))] [container-type:inline-size]">
+        <main className="mx-auto max-w-[720px] pt-[calc(56px+var(--safe-area-inset-top,env(safe-area-inset-top)))] [container-type:inline-size]">
           <h1 className="sr-only">
             {s.title} {t.epNo(episode.number)} {episode.title}
           </h1>

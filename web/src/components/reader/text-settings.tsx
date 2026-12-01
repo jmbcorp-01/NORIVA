@@ -67,7 +67,7 @@ export function TextSettingsButton({ initial, labels: l, rootId }: { initial: Te
         가<span className="text-[12px]">가</span>
       </button>
       {open ? (
-        <div role="dialog" aria-label={l.textSettings} className="fixed inset-x-0 top-[calc(56px+env(safe-area-inset-top))] z-30 border-b border-line bg-paper-raised shadow-[0_8px_24px_rgba(0,0,0,.12)]">
+        <div role="dialog" aria-label={l.textSettings} className="fixed inset-x-0 top-[calc(56px+var(--safe-area-inset-top,env(safe-area-inset-top)))] z-30 border-b border-line bg-paper-raised shadow-[0_8px_24px_rgba(0,0,0,.12)]">
           <div className="mx-auto max-w-[720px] space-y-3 px-4 py-4 text-[13px]">
             <Row label={l.textSize}>
               <button type="button" className={`${seg} ${off}`} disabled={v.size === 0} onClick={() => set({ size: Math.max(0, v.size - 1) })} aria-label={`${l.textSize} -`}>
@@ -129,7 +129,7 @@ export function ResumePrompt({ at, ask, go, close }: { at: number; ask: string; 
   const [shown, setShown] = useState(true);
   if (!shown) return null;
   return (
-    <div className="sticky top-[calc(64px+env(safe-area-inset-top))] z-10 mx-4 mt-3 flex items-center gap-3 rounded-[8px] border border-line bg-paper-raised px-3.5 py-2.5 text-[13px] shadow-[0_4px_14px_rgba(0,0,0,.08)]">
+    <div className="sticky top-[calc(64px+var(--safe-area-inset-top,env(safe-area-inset-top)))] z-10 mx-4 mt-3 flex items-center gap-3 rounded-[8px] border border-line bg-paper-raised px-3.5 py-2.5 text-[13px] shadow-[0_4px_14px_rgba(0,0,0,.08)]">
       <span className="flex-1 text-ink-soft">{ask}</span>
       <button
         type="button"

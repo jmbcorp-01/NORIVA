@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import WebKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -59,4 +60,39 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+}
+
+/// iOS 26의 웹 화면(WKWebView)에서는 CSS env(safe-area-inset-*)가 0으로 나올 때가 있어요.
+/// 그래서 기기의 안전 영역(노치·홈 막대)을 --safe-area-inset-* CSS 변수로 직접 넣어 줘요.
+/// 웹은 var(--safe-area-inset-top, env(safe-area-inset-top))처럼 이 값을 먼저 써요.
+class MainViewController: CAPBridgeViewController {
+    private var lastInsets: UIEdgeInsets?
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        applySafeAreaInsets()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        applySafeAreaInsets()
+    }
+
+    private func applySafeAreaInsets() {
+        guard let webView = webView else { return }
+        let i = view.safeAreaInsets
+        let js = """
+        (function(){var s=document.documentElement.style;
+        s.setProperty('--safe-area-inset-top','\(i.top)px');s.setProperty('--safe-area-inset-bottom','\(i.bottom)px');
+        s.setProperty('--safe-area-inset-left','\(i.left)px');s.setProperty('--safe-area-inset-right','\(i.right)px');})();
+        """
+        // 다음에 여는 페이지에도 들어가게 문서 시작 때 실행되는 스크립트로 등록해요 (값이 바뀔 때만 하나 더해요)
+        if lastInsets != i {
+            lastInsets = i
+            webView.configuration.userContentController.addUserScript(
+                WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        // 지금 열려 있는 페이지에도 바로 넣어요
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
 }
