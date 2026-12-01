@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { PaddleCheckout, PassPendingRefresh } from "@/components/reader/paddle-checkout";
@@ -14,11 +14,11 @@ export const metadata: Metadata = { title: "NORIVA Pass" };
 
 export default async function Pass({ searchParams }: { searchParams: Promise<{ paid?: string; error?: string }> }) {
   const reader = await currentReader();
-  if (!reader) redirect("/login?next=/pass");
+  // 로그인하지 않아도 가격과 혜택, 약관은 보여요 (결제 회사 심사와 손님 안내용). 시작 버튼만 로그인으로 보내요
   const locale = await getLocale();
   const t = DICT[locale];
   const sp = await searchParams;
-  const p = await passInfo(reader.id);
+  const p = reader ? await passInfo(reader.id) : null;
   const app = await isAppRequest();
   // 웹: Paddle 결제 (키가 다 있을 때만) / 앱: 스토어 구독을 붙이기 전까지는 시험 결제만 (애플·구글 규정상 웹 결제 안내는 하지 않아요)
   const mode = !app && paddleConfigured() ? "paddle" : testPaymentsEnabled() ? "test" : "off";
@@ -62,6 +62,10 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
           ) : null}
           {p.store === "app_store" || p.store === "play" ? <p className="mt-2 text-[12.5px] text-ink-soft">{t.passStoreManaged}</p> : null}
         </div>
+      ) : !reader ? (
+        <Link href="/login?next=/pass" className={`${btn.seal} mt-4 flex w-full items-center justify-center`}>
+          {t.passStart} · {t.passTrial}
+        </Link>
       ) : mode === "paddle" ? (
         <div className="mt-4">
           <PaddleCheckout
@@ -86,6 +90,14 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
         </form>
       )}
       <p className="mt-4 text-[11.5px] leading-relaxed text-ink-faint">{mode === "paddle" ? t.passFootWeb : t.passFoot}</p>
+      <p className="mt-2 flex gap-3 text-[11.5px] text-ink-faint">
+        <Link href="/legal/terms" className="underline">
+          {t.terms}
+        </Link>
+        <Link href="/legal/refund" className="underline">
+          {t.refund}
+        </Link>
+      </p>
     </div>
   );
 }
