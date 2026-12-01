@@ -40,6 +40,8 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
+        # bash를 적어 줘야 pipefail이 켜져서, '| tail'로 줄인 명령이 실패해도 단계가 실패로 나와요
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +58,8 @@ jobs:
           java-version: 21
 
       - name: Android SDK 36 준비
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+        # yes는 sdkmanager가 끝나면 Broken pipe로 끝나서, 이 줄만 pipefail을 꺼요
+        run: set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
 
       - name: 준비
         run: |
@@ -143,6 +146,8 @@ jobs:
     timeout-minutes: 60
     defaults:
       run:
+        # bash를 적어 줘야 pipefail이 켜져서, '| tail'로 줄인 명령이 실패해도 단계가 실패로 나와요
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v4

@@ -15,7 +15,8 @@ const config: CapacitorConfig = {
   appendUserAgent: "NORIVAApp",
   server: { url, cleartext: false, allowNavigation: [new URL(url).host] },
   ios: { contentInset: "never" },
-  android: { allowMixedContent: false },
+  // Android 15 이상은 앱이 상태 표시줄·내비게이션 막대 밑까지 그려져요. 그 막대만큼 웹 화면을 띄워 겹치지 않게 해요.
+  android: { allowMixedContent: false, adjustMarginsForEdgeToEdge: "auto" },
 };
 
 export default config;
