@@ -1,3 +1,4 @@
+import { redirectBase } from "@/lib/site-url";
 import { NextResponse, type NextRequest } from "next/server";
 import { currentReader } from "@/lib/reader-auth";
 import { failWebOrder } from "@/lib/web-pay";
@@ -10,5 +11,5 @@ export async function GET(req: NextRequest) {
   const reader = await currentReader();
   if (reader && /^[0-9a-f-]{36}$/.test(orderId)) await failWebOrder(reader.id, orderId, code);
   const err = code === "PAY_PROCESS_CANCELED" || code === "USER_CANCEL" ? "pay_canceled" : "pay_failed";
-  return NextResponse.redirect(new URL(`/coins?error=${err}`, req.url), 303);
+  return NextResponse.redirect(new URL(`/coins?error=${err}`, redirectBase(req.url)), 303);
 }

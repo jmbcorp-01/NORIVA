@@ -1,3 +1,4 @@
+import { redirectBase } from "@/lib/site-url";
 import { NextResponse, type NextRequest } from "next/server";
 import { isChallenge } from "@/lib/app-login-core";
 import { afterSignIn, appHandoff, beginLogin, devLoginEnabled, enabledProviders, PROVIDERS, resolveSignIn, RestrictedError, safeNext, signIn } from "@/lib/reader-auth";
@@ -14,15 +15,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ prov
     let r;
     try {
       const profile = { id: "local-dev", email: null, name: "시험 독자" };
-      if (isChallenge(app)) return NextResponse.redirect(new URL(await appHandoff(app, await resolveSignIn("dev", profile), safeNext(next)), req.url));
+      if (isChallenge(app)) return NextResponse.redirect(new URL(await appHandoff(app, await resolveSignIn("dev", profile), safeNext(next)), redirectBase(req.url)));
       r = await signIn("dev", profile);
     } catch (e) {
-      if (e instanceof RestrictedError) return NextResponse.redirect(new URL("/login?error=restricted", req.url));
+      if (e instanceof RestrictedError) return NextResponse.redirect(new URL("/login?error=restricted", redirectBase(req.url)));
       throw e;
     }
-    return NextResponse.redirect(new URL(afterSignIn(r, safeNext(next)), req.url));
+    return NextResponse.redirect(new URL(afterSignIn(r, safeNext(next)), redirectBase(req.url)));
   }
   const p = PROVIDERS.find((x) => x === provider);
-  if (!p || !enabledProviders().includes(p)) return NextResponse.redirect(new URL("/login?error=unavailable", req.url));
+  if (!p || !enabledProviders().includes(p)) return NextResponse.redirect(new URL("/login?error=unavailable", redirectBase(req.url)));
   return NextResponse.redirect(await beginLogin(p, next, app));
 }

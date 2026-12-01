@@ -1,10 +1,11 @@
+import { redirectBase } from "@/lib/site-url";
 import { NextResponse, type NextRequest } from "next/server";
 import { completeLogin, enabledProviders, LoginError, PROVIDERS, RestrictedError } from "@/lib/reader-auth";
 
 async function handle(req: NextRequest, provider: string, params: URLSearchParams) {
   const p = PROVIDERS.find((x) => x === provider);
   // 애플은 다른 사이트에서 POST로 돌아와요. 303으로 GET 화면으로 보내요.
-  const go = (path: string) => NextResponse.redirect(new URL(path, req.url), 303);
+  const go = (path: string) => NextResponse.redirect(new URL(path, redirectBase(req.url)), 303);
   if (!p || !enabledProviders().includes(p)) return go("/login?error=unavailable");
   try {
     return go(await completeLogin(p, params));

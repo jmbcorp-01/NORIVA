@@ -1,3 +1,4 @@
+import { redirectBase } from "@/lib/site-url";
 import { NextResponse, type NextRequest } from "next/server";
 import { currentReader, safeNext } from "@/lib/reader-auth";
 import { PayError, confirmWebOrder } from "@/lib/web-pay";
@@ -6,7 +7,7 @@ import { PayError, confirmWebOrder } from "@/lib/web-pay";
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const next = safeNext(q.get("next"));
-  const go = (path: string) => NextResponse.redirect(new URL(path, req.url), 303);
+  const go = (path: string) => NextResponse.redirect(new URL(path, redirectBase(req.url)), 303);
   const reader = await currentReader();
   if (!reader) return go("/login?next=/me/payments");
   const paymentKey = q.get("paymentKey") ?? "";
