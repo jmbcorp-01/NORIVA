@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Logo } from "@/components/logo";
+import { BackButton } from "@/components/reader/back-button";
 import { HeaderTools } from "@/components/reader/header-tools";
 import { IconSearch } from "@/components/reader/icons";
 import { LangToggle } from "@/components/reader/lang-toggle";
@@ -27,6 +28,7 @@ export default async function BrowseLayout({ children }: { children: React.React
     <div className="hanji min-h-dvh pb-[calc(84px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] md:pb-0">
       <header className="sticky top-0 z-20 border-b border-line bg-paper/95 pt-[var(--safe-area-inset-top,env(safe-area-inset-top))] backdrop-blur-sm">
         <div className="mx-auto flex h-[56px] max-w-[1200px] items-center gap-3 pl-4 pr-2 md:h-[64px] md:px-6">
+          <BackButton label={t.back} />
           <Link href="/" aria-label="NORIVA" className="flex items-center">
             <Logo size={30} sub="" />
           </Link>
