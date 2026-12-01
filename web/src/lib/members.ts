@@ -50,7 +50,7 @@ export async function memberDetail(id: string) {
   return { reader: r, identities, wallet: { paid: wallet?.paid ?? 0, free: wallet?.free ?? 0 }, payments: pays, transactions: txs, consents };
 }
 
-/** 보너스 코인 지급 (보상·이벤트). 음수면 회수예요. 같은 요청 키는 한 번만 들어가요. */
+/** 보너스 등불 지급 (보상·이벤트). 음수면 회수예요. 같은 요청 키는 한 번만 들어가요. */
 export async function grantCoins(readerId: string, amount: number, note: string, key: string) {
   return db.transaction(async (tx) => {
     await tx.insert(coinWallets).values({ readerId }).onConflictDoNothing();

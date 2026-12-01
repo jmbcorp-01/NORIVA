@@ -198,7 +198,7 @@ export const series = pgTable("series", {
   paid: boolean("paid").notNull().default(false),
   freeEpisodes: integer("free_episodes").notNull().default(3),
   waitFree: boolean("wait_free").notNull().default(true),
-  // 기다무에서 빼는 최신 회차 수 (웹툰 3, 매일 연재 웹소설 10). 선공개 코인 값 (웹툰 5, 웹소설 2)
+  // 기다무에서 빼는 최신 회차 수 (웹툰 3, 매일 연재 웹소설 10). 선공개 등불 값 (웹툰 5, 웹소설 2)
   waitFreeExclude: integer("wait_free_exclude").notNull().default(3),
   earlyPrice: integer("early_price").notNull().default(5),
   // 스튜디오 '더미 채우기'로 만든 IR용 샘플 작품. '더미 모두 삭제'가 이 표시만 보고 지워요
@@ -241,7 +241,7 @@ export const episodes = pgTable(
     logline: text("logline").notNull().default(""),
     status: episodeStatus("status").notNull().default("draft"),
     publishAt: timestamp("publish_at", { withTimezone: true }),
-    // 유료 작품에서 이 회차를 소장하는 값 (코인). 선공개 회차는 기다무로 열 수 없어요
+    // 유료 작품에서 이 회차를 소장하는 값 (등불). 선공개 회차는 기다무로 열 수 없어요
     priceCoins: integer("price_coins").notNull().default(3),
     earlyAccess: boolean("early_access").notNull().default(false),
     ...ts(),
@@ -593,9 +593,9 @@ export const readingProgress = pgTable(
   (t) => [primaryKey({ columns: [t.readerId, t.episodeId] }), index("reading_progress_reader_updated").on(t.readerId, t.updatedAt)],
 );
 
-/* ─── 판매: 코인, 회차 열기, 패스 (01번 4절, 05번 3절) ─── */
+/* ─── 판매: 등불, 회차 열기, 패스 (01번 4절, 05번 3절) ─── */
 
-/** 코인 충전 상품. 스튜디오에서 등록·수정·삭제해요. 스토어 상품 ID는 App Store Connect·Play Console에 만든 ID와 같게 적어요. */
+/** 등불 충전 상품. 스튜디오에서 등록·수정·삭제해요. 스토어 상품 ID는 App Store Connect·Play Console에 만든 ID와 같게 적어요. */
 export const coinProducts = pgTable("coin_products", {
   id: uuid("id").primaryKey().defaultRandom(),
   coins: integer("coins").notNull(),
@@ -609,7 +609,7 @@ export const coinProducts = pgTable("coin_products", {
   ...ts(),
 });
 
-/** 독자 코인 잔액. 충전 코인(paid)과 보너스 코인(free)을 나눠 두고 보너스부터 써요. */
+/** 독자 등불 잔액. 충전 등불(paid)과 보너스 등불(free)을 나눠 두고 보너스부터 써요. */
 export const coinWallets = pgTable("coin_wallets", {
   readerId: uuid("reader_id")
     .primaryKey()
@@ -619,7 +619,7 @@ export const coinWallets = pgTable("coin_wallets", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** 코인 장부: 잔액이 바뀔 때마다 한 줄. 같은 요청 키는 한 번만 들어가요 (두 번 눌러도 한 번만 처리). */
+/** 등불 장부: 잔액이 바뀔 때마다 한 줄. 같은 요청 키는 한 번만 들어가요 (두 번 눌러도 한 번만 처리). */
 export const coinTransactions = pgTable(
   "coin_transactions",
   {
@@ -658,7 +658,7 @@ export const payments = pgTable(
 
 /**
  * 웹 결제 주문 (토스페이먼츠). 결제창을 열기 전에 금액을 서버에 적어 두고, 돌아온 금액과 맞을 때만 승인해요.
- * 승인되면 payments에 한 줄(store=web, 거래 번호=paymentKey)이 생기고 코인이 들어가요.
+ * 승인되면 payments에 한 줄(store=web, 거래 번호=paymentKey)이 생기고 등불이 들어가요.
  */
 export const webOrders = pgTable(
   "web_orders",

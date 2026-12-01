@@ -7,7 +7,7 @@ import { testPaymentsEnabled } from "@/lib/commerce";
 
 export const dynamic = "force-dynamic";
 
-/** 판매 관리: 코인 상품(스토어 상품 ID 포함)과 작품별 판매 설정 */
+/** 판매 관리: 등불 상품(스토어 상품 ID 포함)과 작품별 판매 설정 */
 export default async function Store({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
   const sp = await searchParams;
   const { coinProducts, series, episodes } = schema;
@@ -37,7 +37,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
 
   return (
     <>
-      <PageHeader title="판매 관리" sub="코인 상품과 작품별 판매 조건을 정해요. 독자 화면의 코인 충전과 회차 잠금에 바로 반영돼요." />
+      <PageHeader title="판매 관리" sub="등불 상품과 작품별 판매 조건을 정해요. 독자 화면의 등불 충전과 회차 잠금에 바로 반영돼요." />
       <Notice>{sp.error}</Notice>
       {sp.saved ? <Notice tone="pine">저장했어요.</Notice> : null}
 
@@ -55,7 +55,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
         </p>
       </Card>
 
-      <h2 className="mb-3 text-[16px] font-semibold">코인 상품</h2>
+      <h2 className="mb-3 text-[16px] font-semibold">등불 상품</h2>
       <div className="space-y-3">
         {products.map((p) => (
           <Card key={p.id} className="p-4">
@@ -89,7 +89,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
       </div>
 
       <h2 className="mb-3 mt-10 text-[16px] font-semibold">작품별 판매 설정</h2>
-      <p className="mb-3 text-[12.5px] text-ink-faint">유료를 끄면 모든 회차가 무료예요 (오픈 베타). 선공개 회차는 기다무로 열 수 없어요. 웹소설 기본값은 무료 10화, 1화 1코인, 선공개 2코인, 최신 10화 기다무 제외예요.</p>
+      <p className="mb-3 text-[12.5px] text-ink-faint">유료를 끄면 모든 회차가 무료예요 (오픈 베타). 선공개 회차는 기다무로 열 수 없어요. 웹소설 기본값은 무료 10화, 1화 등불 1개, 선공개 등불 2개, 최신 10화 기다무 제외예요.</p>
       <div className="space-y-2">
         {seriesRows.map((s) => (
           <Card key={s.id} className="p-4">
@@ -109,11 +109,11 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
                 <Input type="number" name="freeEpisodes" min={0} defaultValue={s.freeEpisodes} />
               </label>
               <label className="w-[100px]">
-                <Label>1화 코인</Label>
+                <Label>1화 등불</Label>
                 <Input type="number" name="priceCoins" min={0} max={100} defaultValue={s.price} />
               </label>
               <label className="w-[100px]">
-                <Label>선공개 코인</Label>
+                <Label>선공개 등불</Label>
                 <Input type="number" name="earlyPrice" min={0} max={100} defaultValue={s.earlyPrice} />
               </label>
               <label className="flex items-center gap-1.5 text-[13px]">
@@ -138,7 +138,7 @@ function ProductFields({ p }: { p?: typeof schema.coinProducts.$inferSelect }) {
   return (
     <>
       <label>
-        <Label>코인</Label>
+        <Label>등불</Label>
         <Input type="number" name="coins" min={1} required defaultValue={p?.coins} />
       </label>
       <label>

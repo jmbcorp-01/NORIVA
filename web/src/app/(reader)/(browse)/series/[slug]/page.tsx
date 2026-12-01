@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { Cover } from "@/components/reader/cover";
-import { CoinIcon, IconClock, IconHeart, IconLock } from "@/components/reader/icons";
+import { LanternIcon, IconClock, IconHeart, IconLock } from "@/components/reader/icons";
 import { Badge, btn, LinkTabs } from "@/components/reader/parts";
 import { UnlockSheet } from "@/components/reader/unlock-sheet";
 import { toggleBookmark, unlockAction } from "@/app/reader-actions";
@@ -53,7 +53,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   const sort = sp.sort === "old" ? "old" : "new";
   const list = sort === "old" ? s.episodes : [...s.episodes].reverse();
 
-  // 회차 열기 시트: ?open=N 이고 그 회차가 잠겨 있을 때만. 바로 열기를 켠 독자는 코인으로 바로 열어요.
+  // 회차 열기 시트: ?open=N 이고 그 회차가 잠겨 있을 때만. 바로 열기를 켠 독자는 등불로 바로 열어요.
   const openN = Number(sp.open);
   const openEp = s.episodes.find((e) => e.number === openN);
   const openAccess = openEp ? access.get(openEp.number) : undefined;
@@ -170,7 +170,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             const isRead = readSet.has(e.number);
             const href = a.kind === "locked" ? `/series/${s.slug}?open=${e.number}${sort === "old" ? "&sort=old" : ""}` : `/series/${s.slug}/${e.number}`;
             const row = `flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-paper-sunk md:px-1 ${isRead ? "opacity-55" : ""}`;
-            // '다음부터 바로 열기'를 켠 독자는 시트 없이 코인으로 바로 열어요 (서버가 다시 확인)
+            // '다음부터 바로 열기'를 켠 독자는 시트 없이 등불로 바로 열어요 (서버가 다시 확인)
             const direct = a.kind === "locked" && reader?.autoUnlock && (coins?.total ?? 0) >= a.price;
             const body = (
               <>
@@ -274,7 +274,7 @@ function EpisodeTag({ a, t, read }: { a: Access; t: Dict; read: boolean }) {
       );
     return (
       <span className={cls}>
-        <IconLock /> <CoinIcon size={14} /> {a.price}
+        <IconLock /> <LanternIcon size={14} /> {a.price}
       </span>
     );
   }

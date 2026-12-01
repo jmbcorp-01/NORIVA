@@ -10,7 +10,7 @@ const Body = z.discriminatedUnion("store", [
   z.object({ store: z.literal("play"), productId: z.string().min(1).max(100), purchaseToken: z.string().min(10).max(4096) }),
 ]);
 
-/** 앱이 결제를 마친 뒤 부르는 주소. 스토어 서버에서 확인된 거래만 코인으로 바꿔요. 결제할 때 넣은 회원 표시가 이 회원과 달라도 거절해요. */
+/** 앱이 결제를 마친 뒤 부르는 주소. 스토어 서버에서 확인된 거래만 등불로 바꿔요. 결제할 때 넣은 회원 표시가 이 회원과 달라도 거절해요. */
 export async function POST(req: Request) {
   const reader = await currentReader();
   if (!reader) return NextResponse.json({ error: "login" }, { status: 401 });

@@ -6,7 +6,7 @@ import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Coin history" };
+export const metadata: Metadata = { title: "Lantern history" };
 
 export default async function CoinHistory() {
   const reader = await currentReader();

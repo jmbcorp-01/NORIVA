@@ -2,7 +2,7 @@ import Link from "next/link";
 import { unlockAction } from "@/app/reader-actions";
 import { formatCountdown, type Access } from "@/lib/access-rules";
 import type { Dict } from "@/lib/i18n";
-import { CoinIcon } from "./icons";
+import { LanternIcon } from "./icons";
 import { btn } from "./parts";
 
 type Locked = Extract<Access, { kind: "locked" }>;
@@ -82,11 +82,11 @@ export function UnlockSheet(p: {
               </div>
               {enough ? (
                 <button type="submit" className={`${btn.small} gap-1 bg-seal text-white`}>
-                  <CoinIcon size={15} /> {a.price}
+                  <LanternIcon size={15} /> {a.price}
                 </button>
               ) : (
                 <span className="flex items-center gap-1 font-bold">
-                  <CoinIcon size={16} /> {a.price}
+                  <LanternIcon size={16} /> {a.price}
                 </span>
               )}
             </form>

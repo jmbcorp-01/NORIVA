@@ -6,7 +6,7 @@
 
 | 플러그인 | 하는 일 | 웹 쪽 코드 |
 |---|---|---|
-| `@capgo/native-purchases` | App Store·Google Play 코인 결제 | `components/app/app-buy-button.tsx` |
+| `@capgo/native-purchases` | App Store·Google Play 등불 결제 | `components/app/app-buy-button.tsx` |
 | `@capacitor/browser` | 로그인을 시스템 브라우저(사파리·크롬)로 열기 | `components/app/app-login-button.tsx` |
 | `@capacitor/app` | 로그인 뒤 앱으로 돌아오기 (`kr.noriva.app://auth`) | `components/app/app-bridge.tsx` |
 | `@capacitor-firebase/messaging` | 푸시 알림 (iOS·Android 모두 Firebase) | `components/app/app-bridge.tsx`, `lib/push.ts` |
@@ -47,11 +47,11 @@
 3. 서버 설정 (AWS Secrets Manager):
    - iOS: `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_KEY_ID`, `APPLE_IAP_PRIVATE_KEY`(App Store Connect → 사용자 및 액세스 → 통합 → 인앱 구입 키), `APPLE_BUNDLE_ID`(`kr.noriva.app`). 심사·시험 중에는 `APPLE_IAP_SANDBOX=1`.
    - Android: `GOOGLE_PLAY_PACKAGE`(`kr.noriva.app`), `GOOGLE_PLAY_SERVICE_ACCOUNT`(Play Console에 권한을 준 서비스 계정 JSON).
-4. **환불·끊긴 결제 알림** (꼭 연결해요. 스토어에서 환불되면 코인을 거두고, 결제 직후 앱이 꺼져도 코인을 넣어요):
+4. **환불·끊긴 결제 알림** (꼭 연결해요. 스토어에서 환불되면 등불을 거두고, 결제 직후 앱이 꺼져도 등불을 넣어요):
    - iOS: App Store Connect → 앱 → 앱 정보 → App Store 서버 알림 → 운영·샌드박스 URL 모두 `https://k-noriva.com/api/iap/apple`, 버전 2.
    - Android: Google Cloud에서 Pub/Sub 주제를 만들고 Play Console → 수익 창출 설정 → 실시간 개발자 알림에 그 주제를 넣어요.
      주제에 **푸시 구독**을 만들고 엔드포인트를 `https://k-noriva.com/api/iap/google?token=<긴 임의 문자열>`로 해요. 같은 문자열을 `GOOGLE_RTDN_TOKEN`에 넣어요.
-- 결제 흐름: 금액 버튼 → 스토어 결제 창 → 앱이 `POST /api/iap/verify`로 거래 번호를 보냄 → 서버가 스토어에 직접 확인한 뒤에만 코인을 넣어요.
+- 결제 흐름: 금액 버튼 → 스토어 결제 창 → 앱이 `POST /api/iap/verify`로 거래 번호를 보냄 → 서버가 스토어에 직접 확인한 뒤에만 등불을 넣어요.
   같은 거래는 두 번 들어가지 않고, 결제할 때 넣은 회원 번호와 다른 계정으로는 쓸 수 없어요.
 - 앱 안에서는 애플·구글 규정 때문에 웹 결제(토스)와 웹 충전 안내를 보여주지 않아요 (`lib/app-shell.ts`).
 

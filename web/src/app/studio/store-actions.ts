@@ -38,7 +38,7 @@ function done(msg?: string): never {
   redirect(msg ? `/studio/store?error=${encodeURIComponent(msg)}` : "/studio/store?saved=1");
 }
 
-/** 코인 상품 추가 */
+/** 등불 상품 추가 */
 export async function createProduct(fd: FormData) {
   await requireOwner();
   let p;
@@ -51,7 +51,7 @@ export async function createProduct(fd: FormData) {
   done();
 }
 
-/** 코인 상품 수정 */
+/** 등불 상품 수정 */
 export async function updateProduct(fd: FormData) {
   await requireOwner();
   const id = z.string().uuid().parse(fd.get("id"));
@@ -65,7 +65,7 @@ export async function updateProduct(fd: FormData) {
   done();
 }
 
-/** 코인 상품 삭제. 이미 결제된 기록이 있으면 지우지 않고 판매만 멈춰요 (결제 기록 보관 의무). */
+/** 등불 상품 삭제. 이미 결제된 기록이 있으면 지우지 않고 판매만 멈춰요 (결제 기록 보관 의무). */
 export async function deleteProduct(fd: FormData) {
   await requireOwner();
   const id = z.string().uuid().parse(fd.get("id"));

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { CoinIcon } from "@/components/reader/icons";
+import { LanternIcon } from "@/components/reader/icons";
 import { MenuRow, PageTitle } from "@/components/reader/parts";
 import { logoutAction } from "@/app/reader-actions";
 import { ownedEpisodes, passInfo, testPaymentsEnabled, wallet } from "@/lib/commerce";
@@ -40,7 +40,7 @@ export default async function Me() {
         <Link href="/coins" className="rounded-[8px] border border-line bg-paper-raised p-3.5 hover:border-line-strong">
           <span className="text-[12px] text-ink-faint">{t.coins}</span>
           <span className="mt-1.5 flex items-center gap-1.5 text-[20px] font-bold">
-            <CoinIcon /> {w.total.toLocaleString()}
+            <LanternIcon /> {w.total.toLocaleString()}
           </span>
           <span className="mt-2 block text-[12.5px] font-bold text-seal">{t.charge} ›</span>
         </Link>

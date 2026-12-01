@@ -16,7 +16,7 @@ export default async function Members({ searchParams }: { searchParams: Promise<
   if (q) await audit(owner.email, "search_members", q, { results: rows.length });
   return (
     <>
-      <PageHeader title="회원·결제" sub="회원을 찾아 결제 내역을 보고, 환불·코인 지급·이용 제한을 해요. 회원 정보를 열면 열람 기록이 남아요." />
+      <PageHeader title="회원·결제" sub="회원을 찾아 결제 내역을 보고, 환불·등불 지급·이용 제한을 해요. 회원 정보를 열면 열람 기록이 남아요." />
       {sp.done ? <Notice tone="pine">{sp.done}</Notice> : null}
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
         {[
@@ -36,7 +36,7 @@ export default async function Members({ searchParams }: { searchParams: Promise<
       {stuck.length ? (
         <Card className="mb-6 p-5">
           <h2 className="text-[15px] font-semibold">확인이 필요한 웹 결제 {stuck.length}건</h2>
-          <p className="mt-1 text-[12.5px] text-ink-faint">승인 중에 멈춘 주문이에요. 토스에 다시 물어서, 결제됐으면 코인을 넣고 아니면 그대로 둬요.</p>
+          <p className="mt-1 text-[12.5px] text-ink-faint">승인 중에 멈춘 주문이에요. 토스에 다시 물어서, 결제됐으면 등불을 넣고 아니면 그대로 둬요.</p>
           <ul className="mt-3 divide-y divide-line text-[13px]">
             {stuck.map((o) => (
               <li key={o.id} className="flex items-center justify-between gap-3 py-2">

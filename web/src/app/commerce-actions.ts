@@ -16,8 +16,8 @@ function safeBack(v: FormDataEntryValue | null, fallback: string) {
 }
 
 /**
- * 시험 결제로 코인 충전 (스토어 결제를 붙이기 전 흐름 확인용).
- * 앱에서는 이 자리에서 스토어 결제 창을 띄우고, 결제가 끝나면 /api/iap/verify가 코인을 넣어요.
+ * 시험 결제로 등불 충전 (스토어 결제를 붙이기 전 흐름 확인용).
+ * 앱에서는 이 자리에서 스토어 결제 창을 띄우고, 결제가 끝나면 /api/iap/verify가 등불을 넣어요.
  */
 export async function testChargeAction(formData: FormData) {
   const next = safeBack(formData.get("next"), "/coins");
@@ -37,7 +37,7 @@ export async function testChargeAction(formData: FormData) {
   }
 }
 
-/** 웹 코인 충전: 주문을 만들고 결제 화면으로 가요. 앱 안에서는 웹 결제를 쓰지 않아요. */
+/** 웹 등불 충전: 주문을 만들고 결제 화면으로 가요. 앱 안에서는 웹 결제를 쓰지 않아요. */
 export async function startWebPayAction(formData: FormData) {
   const next = safeBack(formData.get("next"), "/coins");
   const r = await currentReader();

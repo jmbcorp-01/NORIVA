@@ -272,7 +272,7 @@ export async function createEpisode(formData: FormData) {
     .from(schema.episodes)
     .where(eq(schema.episodes.seriesId, seriesId));
   const number = (n ?? 0) + 1;
-  // 회차 값: 이미 정한 값이 있으면 그대로, 첫 회차면 형식 기본값 (웹툰 3코인, 웹소설 1코인)
+  // 회차 값: 이미 정한 값이 있으면 그대로, 첫 회차면 형식 기본값 (웹툰 등불 3개, 웹소설 등불 1개)
   const [sr] = await db.select({ format: schema.series.format }).from(schema.series).where(eq(schema.series.id, seriesId));
   const priceCoins = price ?? saleDefaults(sr?.format ?? "webtoon").priceCoins;
   const [ep] = await db

@@ -7,7 +7,7 @@ import type { AppleNote, GoogleNote } from "./iap-notify-core";
 
 type Store = "app_store" | "play";
 
-/** 스토어에서 확인된 구매를 코인으로. 결제할 때 넣은 회원 표시가 있으면 그 회원과 같아야 해요. 같은 거래는 한 번만 들어가요. */
+/** 스토어에서 확인된 구매를 등불로. 결제할 때 넣은 회원 표시가 있으면 그 회원과 같아야 해요. 같은 거래는 한 번만 들어가요. */
 export async function creditStorePurchase(readerId: string, store: Store, v: VerifiedPurchase) {
   const owner = purchaseOwner(v.raw);
   if (owner && owner !== readerId.toLowerCase()) throw new StoreVerifyError("다른 계정의 구매예요");
@@ -27,7 +27,7 @@ export type NotifyResult = "refunded" | "credited" | "nothing";
 
 /**
  * 애플 서버 알림: 거래를 애플에 다시 물어봐요.
- * 환불됐으면 코인을 거두고, 앱이 결제 확인 전에 꺼져 코인이 안 들어간 결제면(회원 표시가 있을 때) 코인을 넣어요.
+ * 환불됐으면 등불을 거두고, 앱이 결제 확인 전에 꺼져 등불이 안 들어간 결제면(회원 표시가 있을 때) 등불을 넣어요.
  */
 export async function handleApple(note: AppleNote): Promise<NotifyResult> {
   const info = await appleTransaction(note.transactionId);
