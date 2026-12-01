@@ -6,6 +6,7 @@ import { LanternIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
 import { isAppRequest } from "@/lib/app-shell";
+import { paddleConfigured } from "@/lib/paddle";
 import { tossConfigured } from "@/lib/toss";
 import { activeProducts, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
@@ -21,9 +22,11 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const t = DICT[locale];
   const sp = await searchParams;
   const [w, products] = await Promise.all([wallet(reader.id), activeProducts()]);
-  // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제 안내는 하지 않아요) / 웹: 토스 결제, 토스 키가 없으면 시험 결제(개발·시험 서버만)
+  // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제 안내는 하지 않아요)
+  // 웹: 토스 결제 → 시험 결제(개발·시험 서버만) → Paddle이 켜졌으면 등불은 앱에서만 (Paddle은 등불 같은 충전식 화폐를 팔 수 없어요)
   const app = await isAppRequest();
-  const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : "off";
+  const webPass = !app && paddleConfigured();
+  const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : webPass ? "appOnly" : "off";
   const test = mode === "test";
   const next = sp.next && sp.next.startsWith("/series/") ? sp.next : "/coins";
 
@@ -50,6 +53,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
 
       <h2 className="mt-6 text-[16px] font-bold">{t.charge}</h2>
       <p className="mt-0.5 text-[12px] text-ink-faint">{t.coinRule}</p>
+      {mode === "appOnly" ? null : (
       <ul className="mt-3 space-y-2">
         {products.map((p) => (
           <li key={p.id}>
@@ -73,12 +77,13 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
           </li>
         ))}
       </ul>
+      )}
       {mode === "app" ? <AppPurchaseRecovery readerId={reader.id} /> : null}
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
-      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "off" ? t.coinPayOff : null}</p>
+      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "appOnly" ? t.coinPayAppOnly : mode === "off" ? t.coinPayOff : null}</p>
 
-      {/* 패스는 출시 뒤에 열어요 (지금은 시험 결제가 켜진 서버에서만 보여요) */}
-      {testPaymentsEnabled() ? (
+      {/* 패스: 웹은 Paddle 키가 있을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
+      {webPass || testPaymentsEnabled() ? (
       <Link href="/pass" className="mt-4 flex items-center gap-3 rounded-[8px] border border-[#d8c5bf] bg-seal-soft p-3.5">
         <div className="flex-1">
           <p className="text-[14.5px] font-bold text-seal">

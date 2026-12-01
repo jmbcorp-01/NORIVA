@@ -648,7 +648,10 @@ export const payments = pgTable(
     kind: text("kind").notNull(), // coin | pass
     productId: text("product_id").notNull(),
     amountKrw: integer("amount_krw").notNull(),
-    store: text("store").notNull(), // test | app_store | play | web
+    // 원화가 아닌 결제(Paddle 달러 등)는 통화와 최소 단위 금액(센트)을 따로 적어요. 원화면 amountKrw와 같아요
+    currency: text("currency").notNull().default("KRW"),
+    amountMinor: integer("amount_minor").notNull().default(0),
+    store: text("store").notNull(), // test | app_store | play | web | paddle
     storeTransactionId: text("store_transaction_id").notNull(),
     status: text("status").notNull(), // paid | refunded | failed
     raw: jsonb("raw").$type<Record<string, unknown>>().notNull().default({}),
@@ -715,9 +718,14 @@ export const subscriptions = pgTable("subscriptions", {
   readerId: uuid("reader_id")
     .primaryKey()
     .references(() => readers.id, { onDelete: "cascade" }),
-  store: text("store").notNull(), // test | app_store | play | web
+  store: text("store").notNull(), // test | app_store | play | web | paddle
   status: text("status").notNull(), // active | canceled | expired
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  // 다음 달에 자동으로 갱신되는지. 해지를 예약하면 false이고 expiresAt까지는 그대로 볼 수 있어요
+  renews: boolean("renews").notNull().default(true),
+  // 결제 회사 쪽 구독·고객 번호 (Paddle: sub_..., ctm_...)
+  externalId: text("external_id"),
+  customerId: text("customer_id"),
   ...ts(),
 });
 

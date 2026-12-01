@@ -8,7 +8,7 @@ import { quoteWebRefund } from "@/lib/web-pay";
 
 export const dynamic = "force-dynamic";
 
-const STORE: Record<string, string> = { web: "웹(토스)", app_store: "App Store", play: "Google Play", test: "시험" };
+const STORE: Record<string, string> = { web: "웹(토스)", paddle: "웹(Paddle)", app_store: "App Store", play: "Google Play", test: "시험" };
 const STATUS: Record<string, string> = { paid: "결제 완료", refunded: "환불", partial_refunded: "부분 환불", failed: "실패" };
 const REASON: Record<string, string> = { charge: "충전", unlock: "회차 열기", refund: "환불", event: "지급", expire: "소멸" };
 
@@ -67,7 +67,7 @@ export default async function Member({ params, searchParams }: { params: Promise
               <div key={p.id} className="px-4 py-3 text-[13px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    <span className="font-semibold">{p.amountKrw.toLocaleString("ko-KR")}원</span> · {STORE[p.store] ?? p.store} · {formatDate(p.createdAt)}{" "}
+                    <span className="font-semibold">{p.currency === "KRW" ? `${p.amountKrw.toLocaleString("ko-KR")}원` : `${p.currency} ${(p.amountMinor / 100).toLocaleString("ko-KR")}`}</span> · {STORE[p.store] ?? p.store} · {formatDate(p.createdAt)}{" "}
                     <span className="text-ink-faint">{p.storeTransactionId}</span>
                   </span>
                   <Badge tone={p.status === "paid" ? "pine" : "neutral"}>{STATUS[p.status] ?? p.status}</Badge>
@@ -87,6 +87,8 @@ export default async function Member({ params, searchParams }: { params: Promise
                       {q.fault.ok ? `회사 잘못: ${q.fault.amountKrw.toLocaleString("ko-KR")}원 환불` : "회사 잘못 환불 불가"}
                     </Button>
                   </form>
+                ) : p.status === "paid" && p.store === "paddle" ? (
+                  <p className="mt-1 text-[12px] text-ink-faint">웹 패스(Paddle) 결제는 Paddle 관리 화면(Transactions)에서 환불해요. 환불되면 여기 상태가 자동으로 바뀌어요. 패스를 바로 끄려면 Paddle에서 구독도 해지해 주세요.</p>
                 ) : p.status === "paid" && (p.store === "app_store" || p.store === "play") ? (
                   <p className="mt-1 text-[12px] text-ink-faint">앱스토어 결제는 회원이 스토어에 환불을 요청해요. 스토어에서 환불되면 등불은 자동으로 회수돼요.</p>
                 ) : null}
