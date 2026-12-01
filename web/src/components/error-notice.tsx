@@ -17,7 +17,7 @@ export function ErrorNotice({ children }: { children?: string | null }) {
       {open ? (
         <div
           role="alert"
-          className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-xl items-start gap-3 rounded-[5px] bg-plum-soft px-4 py-3 text-[13px] text-plum shadow-lg"
+          className="fixed inset-x-4 bottom-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] z-50 mx-auto flex max-w-xl items-start gap-3 rounded-[5px] bg-plum-soft px-4 py-3 text-[13px] text-plum shadow-lg"
         >
           <p className="flex-1">{children}</p>
           <button type="button" onClick={() => setOpen(false)} className="shrink-0 text-[12px] underline">

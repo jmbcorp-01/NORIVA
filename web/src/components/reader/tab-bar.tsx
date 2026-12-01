@@ -13,7 +13,7 @@ export function TabBar({ labels }: { labels: { home: string; explore: string; li
     { href: "/me", label: labels.me, Icon: IconPerson, active: path.startsWith("/me") || path.startsWith("/login") || path.startsWith("/coins") || path.startsWith("/pass") },
   ];
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-paper-raised/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-paper-raised/95 pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom))] backdrop-blur-sm md:hidden">
       <ul className="mx-auto flex max-w-[720px]">
         {items.map(({ href, label, Icon, active }) => (
           <li key={href} className="flex-1">
