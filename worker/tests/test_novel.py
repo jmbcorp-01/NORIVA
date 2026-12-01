@@ -164,3 +164,55 @@ def test_novel_episode_flow_on_db(store):
     assert b["body"]["warnings"][0]["kind"] == "banned"
     cost = c.execute("select count(*) n from cost_ledger where series_id=%s", (sid,)).fetchone()
     assert cost["n"] >= 3  # 집필 초안 + 점검 + 교정, 호출마다 바로 기록
+
+
+class TranslateWriter:
+    def __init__(self, data):
+        self.data = data
+        self.jsons = []
+
+    def json(self, system, task, schema, effort=None, max_tokens=32000):
+        self.jsons.append((system, task))
+        return JSONResult(data=self.data, result=res(""))
+
+
+def test_translate_uses_copyedit_and_previous_glossary():
+    from noriva_worker.novel import run_translate
+
+    ko = "# 3화 소금길\n\n" + "\n\n".join(["가나다."] * 10)
+    en = "# Episode 3: The Salt Road\n\n" + "\n\n".join(["Ga na da."] * 10)
+    w = TranslateWriter({"english": en, "glossary": [{"ko": "연화", "en": "Yeonhwa", "note": ""}], "notes": [], "summary": "옮겼어요"})
+    c = ctx(
+        input_bodies={"copyedit": {"markdown": ko}},
+        prev_glossary=[{"ko": "연화", "en": "Yeonhwa", "note": "주인공"}],
+        banned_terms=[{"kind": "dialogue_en", "term": "suddenly"}, {"kind": "dialogue_ko", "term": "갑자기"}],
+    )
+    body, costs = run_translate(c, w, "sys")
+    task = w.jsons[0][1]
+    assert "연화 → Yeonhwa" in task and "suddenly" in task and "갑자기" not in task
+    assert "문단 수 10개" in task
+    assert body["kind"] == "translate" and body["markdown"] == en
+    assert body["stats"] == {"words": 35, "paragraphs": 10, "ko_paragraphs": 10}
+    assert body["notes"] == []
+    assert len(costs) == 1
+
+
+def test_translate_flags_missing_paragraphs_and_banned_words():
+    from noriva_worker.novel import run_translate
+
+    ko = "# 1화\n\n" + "\n\n".join(["가."] * 20)
+    en = "# Episode 1\n\n" + "\n\n".join(["Suddenly, it rained."] * 10)
+    w = TranslateWriter({"english": en, "glossary": [], "notes": [], "summary": ""})
+    body, _ = run_translate(ctx(input_bodies={"copyedit": {"markdown": ko}}, banned_terms=[{"kind": "dialogue_en", "term": "suddenly"}]), w, "sys")
+    kinds = [n["kind"] for n in body["notes"]]
+    assert "length" in kinds and "banned" in kinds
+
+
+def test_translate_without_copyedit_stops_before_paying():
+    from noriva_worker.novel import run_translate
+    from noriva_worker.visual import StageInputError
+
+    w = TranslateWriter({})
+    with pytest.raises(StageInputError):
+        run_translate(ctx(input_bodies={}), w, "sys")
+    assert w.jsons == []

@@ -50,6 +50,10 @@ export function novelChars(paragraphs: string[]): number {
 
 export const readMinutes = (chars: number) => Math.max(1, Math.round(chars / READ_CHARS_PER_MIN));
 
+/** 영어판 분량: 단어 수와 읽는 시간 (분당 약 230단어) */
+export const englishWords = (paragraphs: string[]) => paragraphs.reduce((n, p) => n + (p.match(/[A-Za-z0-9'’-]+/g)?.length ?? 0), 0);
+export const englishReadMinutes = (words: number) => Math.max(1, Math.round(words / 230));
+
 /* ─── 글 뷰어 설정 (독자 기기에 쿠키로 저장) ─── */
 
 export const TEXT_SIZES = [15, 17, 19, 21, 24] as const;

@@ -221,6 +221,11 @@ async function afterApproved(a: Artifact, actor: string) {
   for (const next of nextToEnqueue(a.stage as Stage, asLatest(latest), format)) {
     await startStage({ seriesId: a.seriesId, episodeId: a.episodeId, stage: next, actor });
   }
+  // ⑧ 영어판: 이미 공개한 회차면 승인하는 즉시 영어 독자에게 붙여요
+  if (a.stage === "translate" && a.episodeId) {
+    const { publishEnglishText } = await import("./studio-publish");
+    await publishEnglishText(a.episodeId, actor);
+  }
   // 인물까지 승인되면 연재 설정(제목, 소개, 뿌리 노트)의 빈 칸을 AI가 기본값으로 채워요
   if (a.stage === "characters" && !a.episodeId) await autoFillSeriesMeta(a.seriesId);
 }

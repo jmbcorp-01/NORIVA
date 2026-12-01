@@ -320,6 +320,7 @@ export const stage = pgEnum("stage", [
   // 웹소설 회차 단위 (07번): ⑤ 회차 플롯 → ⑥ 집필 → ⑦ 퇴고·교정
   "manuscript", // ⑥ 집필
   "copyedit", // ⑦ 퇴고·교정
+  "translate", // ⑧ 영어판 (퇴고본을 영어로)
   // 작품 밖 작업 (작품 없이 돌아요, jobs.type에만 써요)
   "scout", // 시장 분석 소재 발굴
   "source_fill", // 소재 이름만 보고 나머지 칸 채우기
