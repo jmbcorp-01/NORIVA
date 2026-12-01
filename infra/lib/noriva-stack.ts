@@ -107,6 +107,10 @@ export class NorivaStack extends Stack {
     });
 
     /* ─── 비밀 값: 배포 뒤 콘솔에서 값을 채워요 (docs/aws-deploy.md) ─── */
+    // 주의: 아래 설명(description)과 칸 목록(secretStringTemplate)은 절대 바꾸지 않아요.
+    // 바꾸면 CloudFormation이 비밀 값을 빈 값으로 새로 만들어서 넣어 둔 키가 모두 지워져요 (2026-12-01에 실제로 일어남).
+    // 새 키가 필요하면 여기 추가하지 말고, 코드에서는 없어도 되게 읽고(app-secrets.ts), 콘솔에서 '행 추가'로 넣어요.
+    // 배포 작업(deploy.yml)도 이 비밀이 바뀌는 배포는 멈춰요.
     const appSecret = new secretsmanager.Secret(this, "AppSecret", {
       description: "NORIVA 앱 비밀 값: SESSION_SECRET, STUDIO_OWNER_EMAIL, STUDIO_OWNER_PASSWORD_HASH, ANTHROPIC_API_KEY, FAL_KEY, 독자 로그인 키",
       generateSecretString: {
