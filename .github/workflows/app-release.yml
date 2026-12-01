@@ -40,6 +40,8 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
+        # bash를 적어 줘야 pipefail이 켜져서, '| tail'로 줄인 명령이 실패해도 단계가 실패로 나와요
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v4
@@ -143,6 +145,8 @@ jobs:
     timeout-minutes: 60
     defaults:
       run:
+        # bash를 적어 줘야 pipefail이 켜져서, '| tail'로 줄인 명령이 실패해도 단계가 실패로 나와요
+        shell: bash
         working-directory: app
     steps:
       - uses: actions/checkout@v4
