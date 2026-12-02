@@ -21,7 +21,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   if (everything.length === 0) {
     return (
       <section className="flex min-h-[70dvh] flex-col items-center justify-center px-4 text-center">
-        <Logo size={44} />
+        <Logo height={34} />
         <p className="mt-10 font-serif text-[19px] leading-relaxed text-ink">{t.tagline}</p>
         <p className="mt-6 text-[13px] text-ink-faint">{t.noSeries}</p>
       </section>

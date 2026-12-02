@@ -39,7 +39,7 @@ export default async function BrowseLayout({
         full={
           <div className="mx-auto flex h-[56px] max-w-[1200px] items-center gap-3 pl-4 pr-2 md:h-[64px] md:px-6">
             <Link href="/" aria-label="NORIVA" className="flex items-center">
-              <Logo size={30} sub="" />
+              <Logo height={22} />
             </Link>
             <nav
               aria-label="Main"
