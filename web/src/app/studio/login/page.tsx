@@ -21,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="hanji flex min-h-dvh items-center justify-center px-4">
       <div className="w-full max-w-[340px]">
         <div className="mb-10 flex justify-center">
-          <Logo sub="스튜디오" size={34} />
+          <Logo sub="스튜디오" height={26} />
         </div>
         <form action={login} className="space-y-4">
           <label className="block">

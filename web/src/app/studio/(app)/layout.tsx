@@ -12,7 +12,7 @@ export default async function StudioLayout({ children }: { children: React.React
       <aside className="border-b border-line bg-paper-raised md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0">
         <div className="flex items-center justify-between px-5 py-4 md:block md:py-6">
           <Link href="/studio">
-            <Logo sub="스튜디오" size={26} />
+            <Logo sub="스튜디오" height={18} />
           </Link>
         </div>
         <StudioNav />
