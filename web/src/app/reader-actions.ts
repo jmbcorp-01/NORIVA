@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -26,7 +26,7 @@ export async function toggleBookmark(formData: FormData) {
   if (existing) await db.delete(schema.bookmarks).where(where);
   else await db.insert(schema.bookmarks).values({ readerId: r.id, seriesId }).onConflictDoNothing();
   revalidatePath(back);
-  redirect(back);
+  redirect(back, RedirectType.replace);
 }
 
 export async function logoutAction(formData: FormData) {
@@ -69,17 +69,17 @@ export async function unlockAction(formData: FormData) {
   const back = `/series/${slug}?open=${ep}`;
   const r = await currentReader();
   if (!r) redirect(`/login?next=${encodeURIComponent(back)}`);
-  if (!(await rateLimit(`unlock:${r.id}`, 30, 60))) redirect(`${back}&error=too_many`);
+  if (!(await rateLimit(`unlock:${r.id}`, 30, 60))) redirect(`${back}&error=too_many`, RedirectType.replace);
   const method = formData.get("method") === "wait_free" ? "wait_free" : "coin";
   if (formData.get("auto") === "1" && !r.autoUnlock) await db.update(schema.readers).set({ autoUnlock: true }).where(eq(schema.readers.id, r.id));
   try {
     await unlockEpisode(r.id, slug, ep, method);
   } catch (e) {
-    if (e instanceof CommerceError) redirect(`${back}&error=${e.code}`);
+    if (e instanceof CommerceError) redirect(`${back}&error=${e.code}`, RedirectType.replace);
     throw e;
   }
   revalidatePath(`/series/${slug}`);
-  redirect(`/series/${slug}/${ep}`);
+  redirect(`/series/${slug}/${ep}`, RedirectType.replace);
 }
 
 /** 회차 반응: 재미있어 / 아쉬워. 같은 것을 다시 누르면 취소돼요. */
@@ -105,7 +105,7 @@ export async function reactAction(formData: FormData) {
       .insert(schema.episodeReactions)
       .values({ readerId: r.id, episodeId: row.id, kind })
       .onConflictDoUpdate({ target: [schema.episodeReactions.readerId, schema.episodeReactions.episodeId], set: { kind, createdAt: new Date() } });
-  redirect(back);
+  redirect(back, RedirectType.replace);
 }
 
 /** 알림 설정 저장 */

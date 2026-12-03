@@ -18,6 +18,7 @@ import { currentReader } from "@/lib/reader-auth";
 import { reactAction, toggleBookmark } from "@/app/reader-actions";
 import { isBookmarked } from "@/lib/library";
 import { ViewerChrome } from "@/components/reader/viewer-chrome";
+import { SeriesBackLink } from "@/components/reader/series-back-link";
 import { ResumePrompt, TextSettingsButton } from "@/components/reader/text-settings";
 import { episodeProgress } from "@/lib/library";
 import { parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, textStyle } from "@/lib/novel-text";
@@ -90,9 +91,9 @@ export default async function Viewer({ params, searchParams }: { params: Promise
       <ViewerChrome
         top={
           <div className="mx-auto flex h-14 max-w-[720px] items-center gap-1 pr-2">
-            <Link href={`/series/${s.slug}`} aria-label={t.back} className="grid h-11 w-11 place-items-center text-ink">
+            <SeriesBackLink href={`/series/${s.slug}`} label={t.back} className="grid h-11 w-11 place-items-center text-ink">
               <IconBack />
-            </Link>
+            </SeriesBackLink>
             <p className="min-w-0 flex-1 truncate text-[15px]">
               <span className="font-bold">{s.title}</span>
               <span className="ml-1.5 text-ink-faint">{t.episodes(episode.number)}</span>
@@ -126,7 +127,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
         }
         bottom={
           <nav aria-label={t.list} className="mx-auto flex h-14 max-w-[720px] items-center justify-between px-4 text-[13.5px] text-ink-soft">
-            {prev ? <Link href={`/series/${s.slug}/${prev}`}>‹ {t.prev}</Link> : <span className="opacity-40">‹ {t.prev}</span>}
+            {prev ? <Link replace href={`/series/${s.slug}/${prev}`}>‹ {t.prev}</Link> : <span className="opacity-40">‹ {t.prev}</span>}
             <a href="#react" className="flex gap-4">
               <span>
                 {t.fun}
@@ -134,7 +135,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
               </span>
             </a>
             {next ? (
-              <Link href={`/series/${s.slug}/${next}`} className="font-bold text-ink">
+              <Link replace href={`/series/${s.slug}/${next}`} className="font-bold text-ink">
                 {t.next} ›
               </Link>
             ) : (
@@ -180,6 +181,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
             <p className="font-serif text-[16px] text-ink-soft">{next ? t.endOfEpisode : t.nextComing}</p>
             {nextEp ? (
               <Link
+                replace
                 href={`/series/${s.slug}/${nextEp.number}`}
                 className="mx-auto mt-4 flex max-w-[420px] items-center gap-3 rounded-[8px] border border-line bg-paper-raised p-2.5 text-left hover:bg-paper-sunk"
               >
@@ -247,15 +249,15 @@ export default async function Viewer({ params, searchParams }: { params: Promise
             ) : null}
             <nav aria-label={t.list} className="mt-10 flex gap-2">
               {prev ? (
-                <Link href={`/series/${s.slug}/${prev}`} className={nav}>
+                <Link replace href={`/series/${s.slug}/${prev}`} className={nav}>
                   {t.prev}
                 </Link>
               ) : null}
-              <Link href={`/series/${s.slug}`} className={nav}>
+              <SeriesBackLink href={`/series/${s.slug}`} className={nav}>
                 {t.list}
-              </Link>
+              </SeriesBackLink>
               {next ? (
-                <Link href={`/series/${s.slug}/${next}`} className="flex h-12 flex-1 items-center justify-center rounded-[6px] bg-ink text-[14px] font-bold text-paper">
+                <Link replace href={`/series/${s.slug}/${next}`} className="flex h-12 flex-1 items-center justify-center rounded-[6px] bg-ink text-[14px] font-bold text-paper">
                   {t.next}
                 </Link>
               ) : null}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { pageTitle, showBack, subTitleKey } from "@/lib/back-nav";
+import { noteBrowsePath, pageTitle, showBack, subTitleKey } from "@/lib/back-nav";
 import { IconBack, IconHome } from "./icons";
 
 // 이 사이트 안에서 화면을 옮긴 적이 있는지. 링크로 바로 들어온 첫 화면에서는 뒤로 대신 홈으로 가요.
@@ -23,6 +23,7 @@ export function ReaderHeader({ full, labels }: { full: ReactNode; labels: Record
   const [docTitle, setDocTitle] = useState("");
   useEffect(() => {
     moves += 1;
+    noteBrowsePath(path);
   }, [path]);
   useEffect(() => {
     // 작품·약관처럼 이름이 화면마다 다른 곳은 문서 제목을 써요 (화면이 바뀌면 제목도 늦게 바뀌어서 지켜봐요)
