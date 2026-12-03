@@ -88,7 +88,24 @@ def _data_uri(image: bytes, max_side: int = 1280) -> str:
 
 def _permanent(status: int, text: str) -> bool:
     t = text.lower()
-    return status in (401, 402, 403) or "balance" in t or "credit" in t or "quota" in t or "missing the permission" in t
+    return (
+        status in (401, 402, 403)
+        or any(w in t for w in ("balance", "credit", "quota", "missing the permission", "invalid_api_key", "authentication_error"))
+    )
+
+
+def _why(text: str) -> str:
+    """대표가 할 일을 쉬운 말로 (원문은 뒤에 짧게)."""
+    t = text.lower()
+    if "api_key_id_used_as_api_key" in t:
+        return "키 ID가 들어 있어요. sk_로 시작하는 실제 키 값을 넣어 주세요 (키를 만들 때 한 번만 보여요)."
+    if "invalid_api_key" in t or "authentication" in t or "unauthorized" in t:
+        return "키가 맞지 않아요. AWS 비밀 값의 키를 확인해 주세요."
+    if "missing the permission" in t:
+        return "키에 이 기능 권한이 꺼져 있어요. 키 설정에서 권한을 켜 주세요."
+    if any(w in t for w in ("balance", "credit", "quota")):
+        return "크레딧이 부족해요. 충전한 뒤 다시 눌러 주세요."
+    return "키와 크레딧을 확인해 주세요."
 
 
 class FalVideo:
@@ -112,7 +129,7 @@ class FalVideo:
         r = self.http.post(f"https://queue.fal.run/{self.model}", json=body, headers=self.headers)
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
-                raise PermanentMediaError(f"영상 모델 오류 {r.status_code}: fal 크레딧이나 키를 확인해 주세요. {r.text[:300]}")
+                raise PermanentMediaError(f"영상 모델(fal) 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         job = r.json()
         start = time.monotonic()
@@ -153,7 +170,7 @@ class ElevenLabs:
         )
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
-                raise PermanentMediaError(f"ElevenLabs 오류 {r.status_code}: 키 권한이나 크레딧을 확인해 주세요. {r.text[:300]}")
+                raise PermanentMediaError(f"ElevenLabs 내레이션 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         j = r.json()
         words = words_from_alignment(j.get("alignment") or {})
@@ -166,7 +183,7 @@ class ElevenLabs:
         r = self.http.post("https://api.elevenlabs.io/v1/music", headers=self.headers, json={"prompt": prompt, "music_length_ms": ms})
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
-                raise PermanentMediaError(f"ElevenLabs 음악 오류 {r.status_code}: {r.text[:300]}")
+                raise PermanentMediaError(f"ElevenLabs 음악 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         return MediaResult(r.content, "elevenlabs", "music_v1", {"seconds": ms / 1000}, ms / 60000 * MUSIC_PRICE_PER_MINUTE)
 

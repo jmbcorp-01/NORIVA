@@ -412,3 +412,12 @@ def test_promo_render_permanent_error_returns_to_picking(store, monkeypatch):
 
 def teardown_module(_):
     ledger.set_sink(None)
+
+
+def test_key_id_instead_of_key_is_permanent_with_plain_message():
+    from noriva_worker.promo_media import _permanent, _why
+
+    body = '{"detail":{"type":"authentication_error","code":"invalid_api_key","status":"api_key_id_used_as_api_key"}}'
+    assert _permanent(400, body)
+    assert "sk_" in _why(body)
+    assert not _permanent(500, "server busy")
