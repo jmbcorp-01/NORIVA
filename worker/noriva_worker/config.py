@@ -25,6 +25,11 @@ class Config:
     art_test_panels: int = 5
     art_plan_model: str = ""
     art_check_model: str = ""
+    # 이 작업기가 맡을 작업 종류 (쉼표로). 비우면 전부. 영상 작업기는 promo_shots,promo_render만 맡아요
+    only_types: tuple[str, ...] = ()
+    skip_types: tuple[str, ...] = ()
+    promo_budget: float = 8.0
+    promo_parallel: int = 3
 
     @staticmethod
     def from_env() -> "Config":
@@ -51,4 +56,13 @@ class Config:
             idle_minutes=float(os.environ.get("WORKER_IDLE_MINUTES", "0")),
             ecs_cluster=os.environ.get("ECS_CLUSTER", ""),
             ecs_service=os.environ.get("ECS_SERVICE", ""),
+            only_types=_types("WORKER_JOB_TYPES"),
+            skip_types=_types("WORKER_SKIP_JOB_TYPES"),
+            # 작품 하나의 홍보 영상에 쓸 수 있는 돈 (달러)
+            promo_budget=float(os.environ.get("NORIVA_PROMO_BUDGET_USD", "8")),
+            promo_parallel=int(os.environ.get("NORIVA_PROMO_PARALLEL", "3")),
         )
+
+
+def _types(name: str) -> tuple[str, ...]:
+    return tuple(t.strip() for t in os.environ.get(name, "").split(",") if t.strip())

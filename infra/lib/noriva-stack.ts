@@ -105,6 +105,12 @@ export class NorivaStack extends Stack {
       visibilityTimeout: Duration.minutes(30),
       deadLetterQueue: { queue: dlq, maxReceiveCount: 3 },
     });
+    // 홍보 영상 작업 (docs/09-promo.md): 영상 합치기가 무거워서 따로 된 큐와 작업기가 맡아요
+    const promoDlq = new sqs.Queue(this, "PromoJobsDlq", { retentionPeriod: Duration.days(14) });
+    const promoQueue = new sqs.Queue(this, "PromoJobs", {
+      visibilityTimeout: Duration.minutes(60),
+      deadLetterQueue: { queue: promoDlq, maxReceiveCount: 3 },
+    });
 
     /* ─── 비밀 값: 배포 뒤 콘솔에서 값을 채워요 (docs/aws-deploy.md) ─── */
     // 주의: 아래 설명(description)과 칸 목록(secretStringTemplate)은 절대 바꾸지 않아요.
@@ -155,6 +161,8 @@ export class NorivaStack extends Stack {
     // 작업 서버 이름을 고정해서 웹과 작업 서버가 서로 순환 참조 없이 가리킬 수 있게 해요
     const workerServiceName = `noriva-${props.stage}-worker`;
     const workerServiceArn = `arn:${this.partition}:ecs:${this.region}:${this.account}:service/${cluster.clusterName}/${workerServiceName}`;
+    const promoServiceName = `noriva-${props.stage}-promo`;
+    const promoServiceArn = `arn:${this.partition}:ecs:${this.region}:${this.account}:service/${cluster.clusterName}/${promoServiceName}`;
     const dbSecret = db.secret!;
     const dbEnvSecrets = {
       DB_HOST: ecs.Secret.fromSecretsManager(dbSecret, "host"),
@@ -188,6 +196,8 @@ export class NorivaStack extends Stack {
         // 작업을 넣을 때 꺼져 있는 작업 서버를 깨워요 (web/src/lib/queue.ts)
         WORKER_CLUSTER: cluster.clusterName,
         WORKER_SERVICE: workerServiceName,
+        PROMO_QUEUE_URL: promoQueue.queueUrl,
+        PROMO_WORKER_SERVICE: promoServiceName,
       },
       secrets: {
         ...dbEnvSecrets,
@@ -208,9 +218,10 @@ export class NorivaStack extends Stack {
       },
     });
     queue.grantSendMessages(webTask.taskRole);
+    promoQueue.grantSendMessages(webTask.taskRole);
     assets.grantReadWrite(webTask.taskRole);
     webTask.addToTaskRolePolicy(
-      new iam.PolicyStatement({ actions: ["ecs:DescribeServices", "ecs:UpdateService"], resources: [workerServiceArn] }),
+      new iam.PolicyStatement({ actions: ["ecs:DescribeServices", "ecs:UpdateService"], resources: [workerServiceArn, promoServiceArn] }),
     );
 
     const webSg = new ec2.SecurityGroup(this, "WebSg", { vpc, description: "NORIVA web tasks" });
@@ -264,6 +275,8 @@ export class NorivaStack extends Stack {
         WORKER_IDLE_MINUTES: "15",
         ECS_CLUSTER: cluster.clusterName,
         ECS_SERVICE: workerServiceName,
+        // 홍보 영상 작업은 아래 영상 전용 작업기가 맡아요
+        WORKER_SKIP_JOB_TYPES: "promo_shots,promo_render",
       },
       secrets: {
         ...dbEnvSecrets,
@@ -308,6 +321,67 @@ export class NorivaStack extends Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       alarmDescription: "NORIVA 작업 대기열에 작업이 남아 있어 작업 서버를 켜요",
     }).addAlarmAction(new cwActions.ApplicationScalingAction(wake));
+
+    // 영상 전용 작업기 (홍보 영상): 같은 작업기 이미지, 더 큰 서버(1 vCPU / 3GB), 따로 된 큐. 할 일이 없으면 0대로 꺼져요.
+    const promoTask = new ecs.FargateTaskDefinition(this, "PromoTask", {
+      cpu: 1024,
+      memoryLimitMiB: 3072,
+      runtimePlatform: { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX },
+    });
+    promoTask.addContainer("promo", {
+      image: ecs.ContainerImage.fromAsset(path.join(repoRoot, "worker"), { platform: Platform.LINUX_ARM64 }),
+      logging: ecs.LogDrivers.awsLogs({ streamPrefix: "promo", logRetention }),
+      environment: {
+        DB_SSL: "true",
+        SQS_QUEUE_URL: promoQueue.queueUrl,
+        AWS_REGION: this.region,
+        ASSETS_BUCKET: assets.bucketName,
+        WORKER_IDLE_MINUTES: "10",
+        ECS_CLUSTER: cluster.clusterName,
+        ECS_SERVICE: promoServiceName,
+        WORKER_JOB_TYPES: "promo_shots,promo_render",
+      },
+      secrets: {
+        ...dbEnvSecrets,
+        ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(appSecret, "ANTHROPIC_API_KEY"),
+        FAL_KEY: ecs.Secret.fromSecretsManager(appSecret, "FAL_KEY"),
+        // ELEVENLABS_API_KEY 같은 선택 키는 묶음에서 읽어요 (없어도 작업기는 켜지고, 영상 만들기만 멈춰요)
+        APP_SECRETS: ecs.Secret.fromSecretsManager(appSecret),
+      },
+    });
+    promoQueue.grantConsumeMessages(promoTask.taskRole);
+    assets.grantReadWrite(promoTask.taskRole);
+    promoTask.addToTaskRolePolicy(new iam.PolicyStatement({ actions: ["ecs:UpdateService"], resources: [promoServiceArn] }));
+    const promoWorker = new ecs.FargateService(this, "PromoWorker", {
+      cluster,
+      serviceName: promoServiceName,
+      taskDefinition: promoTask,
+      assignPublicIp: true,
+      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
+      securityGroups: [workerSg],
+      minHealthyPercent: 0,
+      circuitBreaker: { rollback: true },
+    });
+    const promoScaling = new appscaling.ScalableTarget(this, "PromoScaling", {
+      serviceNamespace: appscaling.ServiceNamespace.ECS,
+      scalableDimension: "ecs:service:DesiredCount",
+      resourceId: `service/${cluster.clusterName}/${promoWorker.serviceName}`,
+      minCapacity: 0,
+      maxCapacity: 1,
+    });
+    const promoWake = new appscaling.StepScalingAction(this, "PromoWake", {
+      scalingTarget: promoScaling,
+      adjustmentType: appscaling.AdjustmentType.EXACT_CAPACITY,
+    });
+    promoWake.addAdjustment({ lowerBound: 0, adjustment: 1 });
+    new cloudwatch.Alarm(this, "PromoBacklog", {
+      metric: promoQueue.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(1), statistic: "Maximum" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 3,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription: "NORIVA 홍보 영상 대기열에 작업이 남아 있어 영상 작업기를 켜요",
+    }).addAlarmAction(new cwActions.ApplicationScalingAction(promoWake));
 
     // 매주 월요일 오전 9시(서울)에 소재 발굴(시장 리포트)을 대기열에 넣어요.
     // 꺼져 있던 작업 서버는 위 경보가 3분 안에 켜고, 작업 서버가 jobs 행을 만들어 실행해요.

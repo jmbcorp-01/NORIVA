@@ -1,6 +1,7 @@
 import "server-only";
 import { db, schema } from "@/db";
 import type { JobType } from "./pipeline";
+import { isPromoJob } from "./promo";
 
 export type EnqueueInput = {
   type: JobType;
@@ -26,7 +27,7 @@ export async function enqueueJob(input: EnqueueInput): Promise<string> {
     })
     .returning({ id: schema.jobs.id });
 
-  await notifyWorker(job.id);
+  await notifyWorker(job.id, input.type);
   return job.id;
 }
 
@@ -35,19 +36,21 @@ export async function enqueueJob(input: EnqueueInput): Promise<string> {
  * 작업 서버는 할 일이 없으면 스스로 0대로 줄어들어요 (worker WORKER_IDLE_MINUTES).
  * 로컬(SQS_QUEUE_URL 없음)에서는 아무것도 하지 않아요.
  */
-export async function notifyWorker(jobId: string): Promise<void> {
-  const queueUrl = process.env.SQS_QUEUE_URL;
+export async function notifyWorker(jobId: string, type?: string): Promise<void> {
+  // 홍보 영상은 영상 전용 작업기(더 큰 서버, 따로 된 큐)가 맡아요
+  const promo = !!type && isPromoJob(type) && !!process.env.PROMO_QUEUE_URL;
+  const queueUrl = promo ? process.env.PROMO_QUEUE_URL : process.env.SQS_QUEUE_URL;
   if (!queueUrl) return;
   const region = process.env.AWS_REGION ?? "ap-northeast-2";
   const { SQSClient, SendMessageCommand } = await import("@aws-sdk/client-sqs");
   await new SQSClient({ region }).send(new SendMessageCommand({ QueueUrl: queueUrl, MessageBody: JSON.stringify({ jobId }) }));
   // 메시지를 넣은 뒤에 확인해야, 작업 서버가 막 꺼지는 순간과 겹쳐도 작업이 남지 않아요.
-  await wakeWorker(region).catch((e) => console.error("작업 서버 깨우기 실패", e));
+  const service = promo ? process.env.PROMO_WORKER_SERVICE : process.env.WORKER_SERVICE;
+  await wakeWorker(region, service).catch((e) => console.error("작업 서버 깨우기 실패", e));
 }
 
-async function wakeWorker(region: string): Promise<void> {
+async function wakeWorker(region: string, service: string | undefined): Promise<void> {
   const cluster = process.env.WORKER_CLUSTER;
-  const service = process.env.WORKER_SERVICE;
   if (!cluster || !service) return;
   const { ECSClient, DescribeServicesCommand, UpdateServiceCommand } = await import("@aws-sdk/client-ecs");
   const ecs = new ECSClient({ region });

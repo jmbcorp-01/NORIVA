@@ -27,6 +27,8 @@ from .series_meta import run_episode_meta, run_series_meta
 from .cover import run_cover
 from .style_scout import run_style_scout
 from .store import Store
+from .promo import Saver, run_promo_render, run_promo_shots
+from .promo_media import ElevenLabs, FalVideo, PermanentMediaError, PromoNotConfiguredError
 from .visual import ArtSettings, StageInputError
 
 log = logging.getLogger("noriva.worker")
@@ -126,6 +128,8 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
             values, costs = run_episode_meta(ectx, tools.writer)
             filled = store.finish_episode_meta(job, ectx["episode"], values, costs)
             log.info("회차 정보 채움 %s화: %s", ectx["number"], ", ".join(filled) or "채울 빈 칸 없음")
+        elif job["type"] in ("promo_shots", "promo_render"):
+            costs = _process_promo(store, job, tools, cfg, report)
         else:
             ctx = store.context(job)
             ctx["progress"] = report
@@ -133,7 +137,7 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
             body, costs = run_stage(job["type"], ctx, tools)
             store.finish(job, body, costs)
         log.info("작업 완료 %s 비용 $%.4f", job["id"], sum(c["cost_usd"] for c in costs))
-    except (RefusedError, TruncatedError, StageInputError, ImageNotConfiguredError, NoImageError) as e:
+    except (RefusedError, TruncatedError, StageInputError, ImageNotConfiguredError, NoImageError, PromoNotConfiguredError, PermanentMediaError) as e:
         store.fail(job, str(e), cfg.max_attempts, retryable=False, partial=getattr(e, "partial_body", None))
     except (anthropic.RateLimitError, anthropic.InternalServerError, anthropic.APIConnectionError) as e:
         again = store.fail(job, f"일시적 오류: {e}", cfg.max_attempts, retryable=True, partial=getattr(e, "partial_body", None))
@@ -151,6 +155,34 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
     except Exception as e:  # 마지막 안전망: 작업이 '실행 중'에 묶이지 않게
         log.exception("처리 실패 %s", job["id"])
         store.fail(job, f"{type(e).__name__}: {e}", cfg.max_attempts, retryable=True, partial=getattr(e, "partial_body", None))
+
+
+def _voices() -> dict[str, str]:
+    return {"en": os.environ.get("NORIVA_PROMO_VOICE_EN", ""), "ko": os.environ.get("NORIVA_PROMO_VOICE_KO", "")}
+
+
+def _process_promo(store: Store, job: dict, tools: Tools, cfg: Config, report) -> list[dict]:
+    """홍보 영상: 컷 그리기(promo_shots) 또는 고른 컷으로 영상 만들기(promo_render). 단위마다 바로 저장해요."""
+    pctx = store.promo_context(job, tools.media)
+    if pctx is None:
+        raise StageInputError("홍보 영상을 찾지 못했어요 (지워졌을 수 있어요)")
+    if not pctx["cover"]:
+        raise StageInputError("표지가 없어요. 작품 화면에서 표지를 먼저 정해 주세요.")
+    pid = pctx["promo_id"]
+    pctx["progress"] = report
+    sv = Saver(pctx["state"], lambda st: store.save_promo(pid, st))
+    if job["type"] == "promo_shots":
+        if not pctx["inputs"]:
+            raise StageInputError("승인한 기획안이 없어요. ① 기획안을 먼저 승인해 주세요.")
+        store.save_promo(pid, sv.state, "drafting", error="")
+        costs = run_promo_shots(pctx, tools.writer, tools.image_factory, tools.media, sv)
+        store.finish_promo(job, pid, sv.state, "picking", costs)
+    else:
+        store.save_promo(pid, sv.state, "rendering", error="")
+        costs = run_promo_render(pctx, FalVideo, lambda: ElevenLabs(_voices()), tools.media, sv, cfg.promo_budget, cfg.promo_parallel)
+        store.finish_promo(job, pid, sv.state, "review", costs)
+    log.info("홍보 영상 %s %s: 지금까지 $%.2f", pid, job["type"], float(sv.state.get("spent") or 0))
+    return costs
 
 
 def claim_from_message(store: Store, raw: str, worker_id: str) -> dict | None:
@@ -206,7 +238,7 @@ def scale_to_zero(cfg: Config) -> bool:
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
     cfg = Config.from_env()
-    store = Store(cfg.database_url)
+    store = Store(cfg.database_url, cfg.only_types, cfg.skip_types)
     tools = tools_from_config(cfg)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     signal.signal(signal.SIGTERM, _handle_stop)

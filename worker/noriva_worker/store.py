@@ -30,15 +30,34 @@ STAGE_LABEL_KO = {
 }
 
 
+PROMO_TYPES = ("promo_shots", "promo_render")
+
+
 class Store:
-    def __init__(self, url: str):
+    def __init__(self, url: str, only_types: tuple[str, ...] = (), skip_types: tuple[str, ...] = ()):
         self.conn = psycopg.connect(url, row_factory=dict_row, autocommit=True)
+        # 영상 작업은 따로 도는 큰 작업기가 맡아요. 각 작업기는 자기 몫의 작업 종류만 꺼내요
+        self.only_types = list(only_types)
+        self.skip_types = list(skip_types)
+
+    def _type_filter(self) -> tuple[str, tuple[Any, ...]]:
+        sql, args = "", []
+        if self.only_types:
+            sql += " and type::text = any(%s)"
+            args.append(self.only_types)
+        if self.skip_types:
+            sql += " and not (type::text = any(%s))"
+            args.append(self.skip_types)
+        return sql, tuple(args)
 
     # ── 작업 꺼내기 ──
 
     def has_pending(self) -> bool:
         """대기 중(재시도 예약 포함)이거나 실행 중인 작업이 있는지 봐요. 오래 멈춘 실행 중 작업은 세지 않아요."""
-        row = self.conn.execute("select 1 from jobs where status = 'queued' or (status = 'running' and updated_at > now() - interval '2 hours') limit 1").fetchone()
+        f, args = self._type_filter()
+        row = self.conn.execute(
+            f"select 1 from jobs where (status = 'queued' or (status = 'running' and updated_at > now() - interval '2 hours')){f} limit 1", args
+        ).fetchone()
         return row is not None
 
     def reclaim_stale(self, max_attempts: int, minutes: int = 30) -> list[dict[str, Any]]:
@@ -56,15 +75,17 @@ class Store:
 
     def claim_next(self, worker_id: str) -> dict[str, Any] | None:
         """대기 중인 작업 하나를 잠그고 실행 중으로 바꿔요 (여러 실행기가 동시에 돌아도 겹치지 않음)."""
+        f, args = self._type_filter()
         with self.conn.transaction():
             row = self.conn.execute(
-                """
+                f"""
                 select * from jobs
-                where status = 'queued' and run_after <= now()
+                where status = 'queued' and run_after <= now(){f}
                 order by created_at
                 for update skip locked
                 limit 1
-                """
+                """,
+                args,
             ).fetchone()
             if not row:
                 return None
@@ -166,7 +187,70 @@ class Store:
                     "update scout_runs set status = 'failed', error = %s, updated_at = now() where job_id = %s",
                     (error[:2000], job["id"]),
                 )
+            pid = (job.get("payload") or {}).get("promoId")
+            if job["type"] in PROMO_TYPES and pid:
+                # 컷 그리기가 실패하면 '실패', 영상 만들기가 실패하면 컷 고르기로 돌아가요 (저장된 컷·영상은 그대로)
+                back = "failed" if job["type"] == "promo_shots" else "picking"
+                self.conn.execute(
+                    "update promo_videos set status = %s, error = %s, updated_at = now() where id = %s",
+                    (back, error[:2000], pid),
+                )
         return False
+
+    # ── 홍보 영상 ──
+
+    def promo_context(self, job: dict[str, Any], media: Any) -> dict[str, Any] | None:
+        """홍보 영상 작업 자료: 연재 설정과 같은 승인 자료 + 표지 + 웹툰이면 잠근 인물 시트와 얼굴 카드."""
+        from .promo import cover_bytes
+        from .visual import face_card_key
+
+        pid = (job.get("payload") or {}).get("promoId")
+        promo = self.conn.execute("select * from promo_videos where id = %s", (pid,)).fetchone() if pid else None
+        if promo is None:
+            return None
+        ctx = self.series_meta_context(job)
+        if ctx is None:
+            return None
+        sheet_row = self.conn.execute(
+            """select body from artifacts where series_id = %s and episode_id is null and stage = 'sheets'
+               and status in ('approved','edited') order by updated_at desc limit 1""",
+            (job["series_id"],),
+        ).fetchone()
+        sheets = []
+        for ch in ((sheet_row or {}).get("body") or {}).get("characters") or []:
+            if ch.get("name") and ch.get("sheet"):
+                face = face_card_key(ch["sheet"])
+                sheets.append({"name": ch["name"], "sheet": ch["sheet"], "face": face if media.get(face) else None})
+        cover_key = promo["cover_key"] or ctx["series"]["cover_url"]
+        ctx.update(
+            {
+                "promo": promo,
+                "promo_id": str(promo["id"]),
+                "state": dict(promo["state"] or {}),
+                "sheets": sheets,
+                "sheet_names": [c["name"] for c in sheets],
+                "cover_key": cover_key,
+                "cover": cover_bytes(media, cover_key),
+                "payload": job.get("payload") or {},
+                "direction": str((job.get("payload") or {}).get("direction") or "").strip(),
+                "job_id": str(job["id"]),
+                "seed": int(str(job["id"]).replace("-", "")[:6], 16),
+            }
+        )
+        return ctx
+
+    def save_promo(self, promo_id: str, state: dict[str, Any], status: str | None = None, error: str | None = None) -> None:
+        """단위 하나가 끝날 때마다 바로 저장해요 (CLAUDE.md 1-1)."""
+        self.conn.execute(
+            """update promo_videos set state = %s, status = coalesce(%s::promo_status, status),
+               error = case when %s::text is null then error else nullif(%s, '') end, updated_at = now() where id = %s""",
+            (Jsonb(state), status, error, error or "", promo_id),
+        )
+
+    def finish_promo(self, job: dict[str, Any], promo_id: str, state: dict[str, Any], status: str, costs: list[dict[str, Any]]) -> None:
+        with self.conn.transaction():
+            self.save_promo(promo_id, state, status, error="")
+            self.finish(job, {}, costs)
 
     # ── 소재 발굴 ──
 

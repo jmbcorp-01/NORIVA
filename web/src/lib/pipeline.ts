@@ -144,7 +144,7 @@ export const STAGE_HELP: Record<Stage, { ai: string; look: string; approve: stri
 };
 
 /** 작품 밖에서 도는 작업 (작업 큐 표시용) */
-export type JobType = Stage | "scout" | "source_fill" | "series_meta" | "episode_meta" | "style_scout" | "cover";
+export type JobType = Stage | "scout" | "source_fill" | "series_meta" | "episode_meta" | "style_scout" | "cover" | "promo_shots" | "promo_render";
 export const JOB_LABEL: Record<JobType, string> = {
   ...Object.fromEntries(Object.entries(STAGE_INFO).map(([k, v]) => [k, `${v.no} ${v.label}`])),
   scout: "소재 발굴 (시장 분석)",
@@ -153,6 +153,8 @@ export const JOB_LABEL: Record<JobType, string> = {
   episode_meta: "회차 제목 가져오기",
   style_scout: "어울리는 웹툰 화풍 찾기",
   cover: "AI 표지 그리기",
+  promo_shots: "홍보 영상 컷 그리기",
+  promo_render: "홍보 영상 만들기",
 } as Record<JobType, string>;
 
 /** 단계마다 함께 읽는 다른 에이전트의 지침 (말풍선은 영어 대사 지침도 따라요) */

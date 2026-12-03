@@ -20,6 +20,7 @@ import { ALL_STAGES, IMAGE_MODELS, restGate, type Stage } from "@/lib/pipeline";
 import { publishEasyText, publishEpisode, unpublishEpisode } from "@/lib/studio-publish";
 import { addCredit, deleteCredit, seriesCreditsOf, updateCredit, type CreditInput } from "@/lib/credits-store";
 import { enqueueJob, notifyWorker } from "@/lib/queue";
+import { maybeStartPromo } from "@/lib/promo-store";
 import { putPrivate } from "@/lib/private-media";
 import { putPublic } from "@/lib/public-media";
 import { saleDefaults } from "@/lib/novel-text";
@@ -904,7 +905,7 @@ export async function retryJob(formData: FormData) {
   if (job?.type === "scout") {
     await db.update(schema.scoutRuns).set({ status: "running", error: null, updatedAt: new Date() }).where(eq(schema.scoutRuns.jobId, id));
   }
-  if (job) await notifyWorker(id);
+  if (job) await notifyWorker(id, job.type);
   revalidatePath("/studio/jobs");
   redirect("/studio/jobs");
 }
@@ -922,7 +923,7 @@ export async function resumeJob(formData: FormData) {
   if (job?.artifactId) {
     await db.update(schema.artifacts).set({ status: "generating" }).where(eq(schema.artifacts.id, job.artifactId));
   }
-  if (job) await notifyWorker(id);
+  if (job) await notifyWorker(id, job.type);
   revalidatePath(path);
   redirect(path);
 }
@@ -952,6 +953,7 @@ export async function saveSeriesPublic(formData: FormData) {
       updatedAt: new Date(),
     })
     .where(eq(schema.series.id, id));
+  if (cover) await maybeStartPromo(id);
   revalidatePath(path);
   revalidatePath("/");
   redirect(`${path}?saved=1`);
@@ -1014,6 +1016,7 @@ export async function pickCoverAI(formData: FormData) {
       after: { coverUrl: key, prompt: ai.prompt, direction: ai.direction ?? "" },
       note: `AI 표지 후보 ${ai.images.length}장 중 ${n + 1}번을 표지로 골랐어요`,
     });
+    await maybeStartPromo(seriesId);
   } catch (e) {
     back(path, e);
   }
@@ -1047,6 +1050,7 @@ export async function uploadCover(formData: FormData) {
       after: { coverUrl: key },
       note: `표지를 올린 그림으로 바꿨어요${credit ? `: ${credit}` : ""}`,
     });
+    await maybeStartPromo(id);
   } catch (e) {
     back(path, e);
   }
