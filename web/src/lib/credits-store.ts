@@ -52,7 +52,7 @@ function check(input: CreditInput) {
   if (input.role === "original" && !["contract", "public_domain", "own"].includes(input.basis)) {
     throw new StudioError("원작은 이용 근거(계약, 저작권 만료, 자체 원작)를 골라 주세요");
   }
-  if (input.role === "ai" && input.kind === "human") throw new StudioError("AI 제작 표시는 사람으로 적을 수 없어요");
+  if (input.role === "ai" && input.kind === "human") throw new StudioError("AI 도구 활용 항목은 사람으로 적을 수 없어요");
 }
 
 export async function addCredit(seriesId: string, input: CreditInput, actor: string) {

@@ -559,7 +559,7 @@ export const decisionLedger = pgTable("decision_ledger", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/* ─── 작품 크레딧 (07번 4절): 글, 그림, 원작, 저작권자, AI 제작 표시 등 ─── */
+/* ─── 작품 크레딧 (07번 4절): 글, 그림, 원작, 저작권자, AI 도구 활용 등 ─── */
 
 export const seriesCredits = pgTable(
   "series_credits",
@@ -576,7 +576,7 @@ export const seriesCredits = pgTable(
     name: text("name").notNull(),
     // company | human | ai | work
     kind: text("kind").notNull().default("company"),
-    // AI 제작 표시에 적는 도구 (예: 글 Claude, 그림 이미지 생성 AI)
+    // AI 도구 활용에 적는 도구 (예: 글 Claude, 그림 이미지 생성 AI)
     aiTool: text("ai_tool").notNull().default(""),
     // 원작 이용 근거: contract | public_domain | own (원작일 때 필수)
     basis: text("basis").notNull().default(""),

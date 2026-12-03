@@ -17,7 +17,7 @@ import {
 import { FORMAT_LABEL, type SeriesFormat } from "@/lib/pipeline";
 import { removeCredit, saveCredit } from "../../../../actions";
 
-/** 작품 크레딧: 글, 그림, 원작, 저작권자, AI 제작 표시 등 (docs/07 4절). 제작 중 언제든 더하고 고칠 수 있어요. */
+/** 작품 크레딧: 글, 그림, 원작, 저작권자, AI 도구 활용 등 (docs/07 4절). 제작 중 언제든 더하고 고칠 수 있어요. */
 export default async function CreditsPage({
   params,
   searchParams,
@@ -114,7 +114,7 @@ export default async function CreditsPage({
             <p className="font-medium text-ink">왜 남기나요</p>
             <p>사람 저작자(외주 작가, 감수자)는 이름 표시를 요구할 수 있고 이 권리는 넘길 수 없어요(저작권법 제12·14조). 계약에서 정한 이름으로 올려 주세요.</p>
             <p>남의 작품을 원작으로 쓰면 허락이 필요하고 원작을 밝혀야 해요. 저작권이 끝난 설화·고전도 출처를 적어 두면 표절 의심을 막아요.</p>
-            <p>AI는 작가로 올리지 않아요. AI 제작 표시로 알리고, 대표의 선택·수정·승인 기록(제작 이력)이 사람 기여의 증거가 돼요.</p>
+            <p>AI는 작가로 올리지 않아요. 작가는 NORIVA 스튜디오이고, AI는 &lsquo;AI 도구 활용&rsquo;으로 알려요. 대표의 선택·수정·승인 기록(제작 이력)이 작가 기여의 증거가 돼요.</p>
             <p className="text-ink-faint">일반 안내예요. 외주 계약이나 원작 각색은 변호사 확인을 받아요.</p>
           </div>
         </section>
@@ -173,7 +173,7 @@ function CreditForm({ seriesId, credit }: { seriesId: string; credit?: CreditRow
         </label>
       </div>
       <label className="block">
-        <Label hint="AI 제작 표시일 때 (예: 글 Claude, 그림 이미지 생성 AI)">사용한 AI 도구</Label>
+        <Label hint="AI 도구 활용일 때 (예: 글 Claude, 그림 이미지 생성 AI)">사용한 AI 도구</Label>
         <Input name="aiTool" defaultValue={c?.aiTool ?? ""} className="w-full" />
       </label>
       <div className="grid gap-2 sm:grid-cols-2">

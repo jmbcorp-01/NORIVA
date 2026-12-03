@@ -23,8 +23,8 @@ const copyrightKo: LegalDoc = {
     {
       h: "2. 작품을 만드는 방식",
       p: [
-        "NORIVA의 작품은 회사가 기획하고, AI 도구를 활용해 제작한 뒤 회사 구성원이 고르고 고치고 검수해서 완성해요.",
-        "회사는 작품마다 기획, 설정, 장면 선택, 수정, 편집, 연출에 들어간 사람의 창작 기여를 기록으로 남기고 있어요. 작품에 대한 권리는 이 창작 기여와 작품 전체의 편집·구성에 근거해요.",
+        "NORIVA의 작품은 작가가 기획하고 연출해요. 작가가 이야기, 인물, 장면을 정하고, AI 도구가 지시에 따라 만든 초안과 그림 가운데 고르고 고치고 배열해서 작품을 완성해요. AI 도구는 작가를 돕는 제작 도구예요.",
+        "회사는 작품마다 기획, 설정, 장면 선택, 수정, 편집, 연출에 들어간 작가의 창작 기여를 기록으로 남기고 있어요. 작품에 대한 권리는 이 창작 기여와 작품 전체의 편집·구성에 근거해요.",
         "작품 제작에 쓴 AI 도구는 제공사 약관에 따라 결과물을 상업적으로 쓸 수 있는 조건으로만 사용해요.",
       ],
     },
@@ -71,8 +71,8 @@ const copyrightEn: LegalDoc = {
     {
       h: "2. How we make our series",
       p: [
-        "NORIVA series are planned by the Company, produced with AI tools, then selected, revised and reviewed by Company staff.",
-        "We keep a record of the human creative contribution in each series (planning, settings, scene selection, revisions, editing and staging). Our rights rest on that contribution and on the editing and arrangement of the whole work.",
+        "NORIVA series are conceived and directed by our authors. The author decides the story, characters and scenes, then selects, revises and arranges the drafts and images that AI tools produce under their direction. AI tools assist the author; they are not the author.",
+        "We keep a record of the author's creative contribution in each series (planning, settings, scene selection, revisions, editing and staging). Our rights rest on that contribution and on the editing and arrangement of the whole work.",
         "We only use AI tools whose terms allow commercial use of their output.",
       ],
     },
