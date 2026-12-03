@@ -155,6 +155,13 @@
       "when": 1796126439534,
       "tag": "0021_paddle_pass",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796274402030,
+      "tag": "0022_promo_videos",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,8 @@ import { seriesCreditsOf } from "@/lib/credits-store";
 import { creditBlockers, headlineCredits } from "@/lib/credits";
 import { AGE_RATING, SERIES_STATUS, SOURCE_CATEGORY } from "@/lib/labels";
 import { voiceOf, voiceSummary } from "@/lib/voice";
+import { PROMO_STATUS_LABEL } from "@/lib/promo";
+import { latestPromo } from "@/lib/promo-store";
 import { createEpisode, fillSeriesMeta, pickCoverAI, saveSeriesPublic, startCoverAI, uploadCover } from "../../../actions";
 
 const DAYS = [
@@ -86,6 +88,7 @@ export default async function SeriesPage({
     .limit(1);
   const coverBusy = coverJob && (coverJob.status === "queued" || coverJob.status === "running");
   const coverAI = s.brief.coverAI;
+  const promo = await latestPromo(id);
   const voice = voiceOf(s.brief);
   const toL = (st: Stage) => (latest[st] ? { id: latest[st]!.id, stage: st, status: latest[st]!.status } : undefined);
   const readyForEpisodes = isApproved(toL("story")) && isApproved(toL("characters"));
@@ -124,6 +127,9 @@ export default async function SeriesPage({
         </Link>
         <Link href={`/studio/series/${id}/voice`} className="text-indigo underline-offset-4 hover:underline">
           문체·난이도{voice ? ` (${voiceSummary(voice)})` : " 정하기"}
+        </Link>
+        <Link href={`/studio/series/${id}/promo`} className="text-indigo underline-offset-4 hover:underline">
+          홍보 영상{promo ? ` (${PROMO_STATUS_LABEL[promo.status]})` : ""}
         </Link>
       </div>
       <div className="mb-8 flex flex-wrap items-center gap-2 text-[13px] text-ink-soft">
@@ -302,6 +308,12 @@ export default async function SeriesPage({
               </form>
             )}
           </div>
+          <p className="mt-3 text-[12px] text-ink-soft">
+            표지가 정해지면 홍보 영상 컷을 자동으로 그려요.{" "}
+            <Link href={`/studio/series/${id}/promo`} className="text-indigo underline-offset-4 hover:underline">
+              {promo ? `홍보 영상: ${PROMO_STATUS_LABEL[promo.status]}` : "홍보 영상 만들기"}
+            </Link>
+          </p>
           <form action={uploadCover} className="mt-3 space-y-2 rounded-[6px] border border-dashed border-line px-3 py-3">
             <input type="hidden" name="seriesId" value={id} />
             <p className="text-[12px] font-medium text-ink-soft">표지 올리기</p>

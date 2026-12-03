@@ -83,6 +83,7 @@ export function jobLabel(type: JobType): string {
 }
 
 export function jobHref(j: { seriesId: string | null; type: string; payload?: unknown }, episodeNumber: number | null) {
+  if (j.seriesId && (j.type === "promo_shots" || j.type === "promo_render")) return `/studio/series/${j.seriesId}/promo`;
   if (j.seriesId) return artifactHref({ seriesId: j.seriesId, episodeNumber });
   if (j.type === "scout") return "/studio/scout";
   const sid = (j.payload as { source_id?: string } | null)?.source_id;

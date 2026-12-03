@@ -328,6 +328,9 @@ export const stage = pgEnum("stage", [
   "episode_meta", // 승인한 스토리의 회차 요약으로 회차 제목(한·영)과 한 줄 요약 채우기
   "style_scout", // 승인한 기획·스토리·인물에 맞는 시장 웹툰을 찾아 화풍 특징 정리 (④ 화풍 참고)
   "cover", // 승인한 기획·스토리·인물로 표지 그림 후보 그리기 (웹툰·웹소설 공통)
+  // 홍보 영상 (09번): 콘티 → (웹소설) 인물 카드 → 홍보 컷 정지 그림, 그다음 대표가 고른 컷만 영상으로
+  "promo_shots",
+  "promo_render",
 ]);
 
 export const artifactStatus = pgEnum("artifact_status", [
@@ -388,6 +391,74 @@ export const jobs = pgTable(
     ...ts(),
   },
   (t) => [index("jobs_status_run_after").on(t.status, t.runAfter)],
+);
+
+/* ─── 홍보 영상 (docs/09-promo.md) ─── */
+
+export type PromoLang = "en" | "ko";
+export type PromoText = Record<PromoLang, string>;
+/** 홍보 콘티의 컷 하나. 작업기가 정지 그림(still) → 대표가 고르면(picked) → 움직이는 영상(clip) 순서로 채워요 */
+export type PromoShot = {
+  id: string;
+  kind: "cover" | "character" | "scene";
+  characters: string[];
+  prompt: string;
+  motion: string;
+  narration: PromoText;
+  highlight: Record<PromoLang, string[]>;
+  still?: string;
+  stillError?: string;
+  picked?: boolean;
+  clip?: string;
+  clipError?: string;
+};
+/** 영상에 나오는 인물. 웹툰은 잠근 인물 시트(sheet), 웹소설은 홍보용으로 새로 그린 인물 카드(card) */
+export type PromoCast = { name: string; look: string; source: "sheet" | "card"; image?: string; sheet?: string; error?: string };
+export type PromoMeta = { title: string; description: string; hashtags: string[] };
+export type PromoPlan = {
+  title: PromoText;
+  tagline: PromoText;
+  cta: PromoText;
+  ctaVoice?: PromoText;
+  music: string;
+  meta: Record<PromoLang, PromoMeta>;
+  shots: PromoShot[];
+  cast: { name: string; look: string }[];
+};
+export type PromoOutput = { video: string; small: string; poster: string; seconds: number };
+export type PromoState = {
+  plan?: PromoPlan;
+  cast?: PromoCast[];
+  shots?: PromoShot[];
+  /** 언어별·줄별(컷 id, "title", "cta") 목소리. hash가 같으면 다시 만들지 않아요 */
+  voice?: Partial<Record<PromoLang, Record<string, { text: string; hash: string; key: string; words: [string, number][] }>>>;
+  music?: string | null;
+  musicNote?: string;
+  outputs?: Partial<Record<PromoLang, PromoOutput>>;
+  /** 대표가 승인해 작품 상세 페이지에 보이는 영상. 다시 만드는 동안에도 예전 승인본이 그대로 보여요 */
+  published?: Partial<Record<PromoLang, PromoOutput>>;
+  /** 지금까지 이 영상에 쓴 돈 (달러). 한도(기본 $8)를 넘으면 작업기가 시작하지 않아요 */
+  spent?: number;
+};
+export const promoStatus = pgEnum("promo_status", ["drafting", "picking", "rendering", "review", "approved", "rejected", "failed"]);
+
+export const promoVideos = pgTable(
+  "promo_videos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seriesId: uuid("series_id")
+      .notNull()
+      .references(() => series.id, { onDelete: "cascade" }),
+    status: promoStatus("status").notNull().default("drafting"),
+    // 작업기가 단위(콘티, 인물 카드 한 장, 컷 한 장, 영상 한 컷, 목소리 한 줄)마다 바로 저장해요
+    state: jsonb("state").$type<PromoState>().notNull().default({}),
+    // 이 영상을 만들 때 쓴 표지. 표지가 바뀌면 화면에서 '다시 만들까요?'를 보여 줘요
+    coverKey: text("cover_key").notNull().default(""),
+    error: text("error"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    ...ts(),
+  },
+  (t) => [index("promo_videos_series").on(t.seriesId, t.createdAt)],
 );
 
 /* ─── 소재 발굴 (시장 분석 → 소재 후보) ─── */

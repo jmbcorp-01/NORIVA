@@ -16,6 +16,7 @@ import { creditsForEpisode, headlineCredits, roleLabel } from "@/lib/credits";
 import { currentReader } from "@/lib/reader-auth";
 import { LevelBadge } from "@/components/reader/level-badge";
 import { withFormat } from "@/lib/reader-format";
+import { publishedPromo } from "@/lib/promo-store";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
     reader ? wallet(reader.id) : null,
     readerCredits(s.id),
   ]);
+  const trailer = await publishedPromo(s.id, locale);
   const novel = s.format === "novel";
   const headline = headlineCredits(credits, locale);
   const fullCredits = creditsForEpisode(credits, null);
@@ -148,6 +150,21 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             <p className="text-[11px] tracking-[0.14em] text-ink-faint">{t.rootNote}</p>
             <p className="mt-1.5 text-[14px] leading-relaxed text-ink-soft">{s.rootNote}</p>
           </div>
+        </section>
+      ) : null}
+
+      {trailer ? (
+        <section className="px-4 pt-6 md:pt-8" aria-label={t.trailer}>
+          <p className="mb-2 text-[11px] tracking-[0.14em] text-ink-faint">{t.trailer}</p>
+          {/* 세로 예고편. 누르기 전에는 받지 않아요 (데이터 절약) */}
+          <video
+            src={mediaUrl(trailer.small)}
+            poster={mediaUrl(trailer.poster)}
+            controls
+            playsInline
+            preload="none"
+            className="aspect-[9/16] w-full max-w-[320px] rounded-[8px] bg-black"
+          />
         </section>
       ) : null}
 

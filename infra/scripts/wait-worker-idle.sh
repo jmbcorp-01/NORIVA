@@ -20,11 +20,17 @@ fi
 cluster="$(out ClusterName)"
 queue="$(out QueueUrl)"
 service="noriva-${stage}-worker"
+# 홍보 영상 전용 작업기 (없으면 0으로 봐요: 처음 배포 전)
+promo="noriva-${stage}-promo"
 deadline=$(( $(date +%s) + max_minutes * 60 ))
 
 while :; do
-  read -r desired running pending < <(aws ecs describe-services --region "$region" --cluster "$cluster" --services "$service" \
+  read -r d1 r1 p1 < <(aws ecs describe-services --region "$region" --cluster "$cluster" --services "$service" \
     --query "services[0].[desiredCount,runningCount,pendingCount]" --output text)
+  read -r d2 r2 p2 < <(aws ecs describe-services --region "$region" --cluster "$cluster" --services "$promo" \
+    --query "services[?status=='ACTIVE'] | [0].[desiredCount,runningCount,pendingCount]" --output text)
+  [[ "$d2" == "None" || -z "$d2" ]] && d2=0 r2=0 p2=0
+  desired=$(( d1 + d2 )) running=$(( r1 + r2 )) pending=$(( p1 + p2 ))
   read -r waiting working < <(aws sqs get-queue-attributes --region "$region" --queue-url "$queue" \
     --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible \
     --query "Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]" --output text)

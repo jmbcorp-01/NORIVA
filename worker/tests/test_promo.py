@@ -1,0 +1,414 @@
+"""홍보 영상: 콘티 → 인물 카드 → 컷 → 영상·목소리. 이어 하기, 실패 시 멈춤, 한도, 실제 DB 흐름 (CLAUDE.md 1-7).
+가짜 모델만 써서 키나 비용이 들지 않아요."""
+
+import io
+import os
+import threading
+import uuid
+
+import psycopg
+import pytest
+from PIL import Image
+from psycopg.types.json import Jsonb
+
+from noriva_worker import ledger, promo
+from noriva_worker.config import Config
+from noriva_worker.handlers import Tools
+from noriva_worker.images import ImageResult, NoImageError
+from noriva_worker.llm import JSONResult, LLMResult
+from noriva_worker.promo import (
+    BudgetError,
+    Saver,
+    _plan_from,
+    estimate_render,
+    run_motion,
+    run_promo_render,
+    run_promo_shots,
+    run_voice,
+    voice_lines,
+)
+from noriva_worker.promo_media import MediaResult, PermanentMediaError
+from noriva_worker.store import Store
+
+DB = os.environ.get("TEST_DATABASE_URL", "postgres://postgres@localhost:5432/noriva")
+
+
+def png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (30, 40), (40, 50, 60)).save(out, "PNG")
+    return out.getvalue()
+
+
+PLAN = {
+    "title_en": "Salt Road", "title_ko": "소금 길", "tagline_en": "A Korean occult web novel", "tagline_ko": "한국 오컬트 웹소설",
+    "cta_en": "Episode 1 FREE", "cta_ko": "1화 무료", "cta_voice_en": "Read it free.", "cta_voice_ko": "1화 무료로 읽어요.",
+    "music": "low drums, gayageum, slow",
+    "meta_en": {"title": "Salt Road", "description": "d", "hashtags": ["#webnovel", "korea"]},
+    "meta_ko": {"title": "소금 길", "description": "d", "hashtags": []},
+    "cast": [{"name": "Yeon", "look": "young woman, hanbok"}, {"name": "Dal", "look": "old ferryman"}],
+    "shots": [
+        {"kind": "scene", "characters": [], "prompt": "salt field at dawn", "motion": "slow push", "narration_en": "The tide brings the dead.",
+         "narration_ko": "물때가 죽은 이를 데려와요.", "highlight_en": ["dead."], "highlight_ko": ["죽은"]},
+        {"kind": "character", "characters": ["Yeon"], "prompt": "Yeon looks back", "motion": "hair moves", "narration_en": "She can hear them.",
+         "narration_ko": "그녀는 들어요.", "highlight_en": [], "highlight_ko": []},
+        {"kind": "character", "characters": ["Dal", "Yeon"], "prompt": "Dal rows", "motion": "oar", "narration_en": "He will not stop.",
+         "narration_ko": "그는 멈추지 않아요.", "highlight_en": [], "highlight_ko": []},
+        {"kind": "cover", "characters": [], "prompt": "camera rises", "motion": "rise", "narration_en": "Ride the salt road.",
+         "narration_ko": "소금 길을 따라가요.", "highlight_en": [], "highlight_ko": []},
+    ],
+}
+
+
+def R(cost=0.05):
+    return LLMResult(text="", model="claude-opus-5-5", usage={"input_tokens": 100, "output_tokens": 50}, cost_usd=cost)
+
+
+class Writer:
+    def __init__(self, data=None):
+        self.calls = 0
+        self.data = data or PLAN
+
+    def json(self, system, task, schema, images=None, effort=None, max_tokens=32000):
+        self.calls += 1
+        return JSONResult(data=self.data, result=R())
+
+
+class Painter:
+    def __init__(self, fail_at=(), stop_at=None):
+        self.calls = []
+        self.fail_at = set(fail_at)
+        self.stop_at = stop_at
+
+    def generate(self, prompt, seed=None, references=None, aspect_ratio="3:4", model=None):
+        n = len(self.calls)
+        if self.stop_at is not None and n == self.stop_at:
+            raise RuntimeError("작업기가 꺼짐")
+        self.calls.append({"prompt": prompt, "refs": len(references or [])})
+        if n in self.fail_at:
+            raise NoImageError("안 나옴")
+        return ImageResult(data=png(), model="fal-ai/nano-banana-pro", cost_usd=0.15)
+
+
+class Video:
+    def __init__(self, fail=None, permanent_on=None):
+        self.calls = []
+        self.fail = fail or {}
+        self.permanent_on = permanent_on
+        self.lock = threading.Lock()
+
+    def animate(self, image, prompt, negative=""):
+        with self.lock:
+            n = len(self.calls)
+            self.calls.append(prompt)
+        if self.permanent_on is not None and n >= self.permanent_on:
+            raise PermanentMediaError("fal 크레딧 부족")
+        if n in self.fail:
+            raise self.fail[n]
+        return MediaResult(b"mp4", "fal", "kling", {"seconds": 5}, 0.56)
+
+
+class Voice:
+    def __init__(self, music_error=False):
+        self.lines = []
+        self.music_calls = 0
+        self.music_error = music_error
+
+    def speak(self, text, lang):
+        self.lines.append((lang, text))
+        return MediaResult(b"mp3", "elevenlabs", "tts", {"characters": len(text)}, len(text) / 1000 * 0.22,
+                           {"words": [(w, i * 0.3) for i, w in enumerate(text.split())]})
+
+    def music(self, prompt, seconds):
+        self.music_calls += 1
+        if self.music_error:
+            raise PermanentMediaError("music_generation 권한 없음")
+        return MediaResult(b"mp3", "elevenlabs", "music_v1", {"seconds": seconds}, 0.4)
+
+
+class Media:
+    def __init__(self):
+        self.files = {}
+
+    def put(self, key, data, content_type="image/png"):
+        self.files[key] = data
+        return key
+
+    def get(self, key):
+        return self.files.get(key)
+
+
+def ctx(media, **kw):
+    cover = png()
+    media.put("series/s1/cover/c.png", cover)
+    base = {
+        "series": {"id": "s1", "title": "소금 길", "genre": "오컬트", "format": "novel", "brief": {}},
+        "sources": [], "inputs": [("기획안", "# 기획")], "sheets": [], "sheet_names": [],
+        "cover": cover, "cover_key": "series/s1/cover/c.png", "promo_id": "p1", "job_id": "job11111-aaaa", "seed": 7, "payload": {},
+    }
+    return {**base, **kw}
+
+
+def saver(state=None):
+    saves = []
+    sv = Saver(state if state is not None else {}, lambda st: saves.append(1))
+    return sv, saves
+
+
+# ── 콘티 ──
+
+
+def test_plan_forces_one_cover_shot_and_caps_shots():
+    data = {**PLAN, "shots": [{**PLAN["shots"][0]} for _ in range(9)]}
+    p = _plan_from(data)
+    assert len(p["shots"]) == promo.MAX_SHOTS
+    assert [s["id"] for s in p["shots"]][:2] == ["s1", "s2"]
+    assert sum(s["kind"] == "cover" for s in p["shots"]) == 1
+    assert p["meta"]["en"]["hashtags"] == ["webnovel", "korea"]
+    assert p["ctaVoice"]["ko"] == "1화 무료로 읽어요."
+
+
+# ── 1. 컷 그리기 ──
+
+
+def test_shots_novel_draws_cast_cards_then_stills_and_saves_each_unit():
+    media = Media()
+    sv, saves = saver()
+    painter = Painter()
+    c = ctx(media)
+    costs = run_promo_shots(c, Writer(), lambda: painter, media, sv)
+    st = sv.state
+    # 인물 카드 2장 + 컷 3장 (표지 컷은 표지를 그대로 써서 그리지 않아요)
+    assert len(painter.calls) == 5
+    assert [x["source"] for x in st["cast"]] == ["card", "card"]
+    cover_shot = next(s for s in st["shots"] if s["kind"] == "cover")
+    assert cover_shot["still"] == "series/s1/cover/c.png"
+    assert all(s.get("still") and s.get("picked") for s in st["shots"])
+    # Dal과 Yeon이 나오는 컷은 표지 + 인물 카드 2장을 참고 그림으로
+    assert painter.calls[-1]["refs"] == 3 and painter.calls[2]["refs"] == 1
+    assert len(saves) >= 1 + 2 + 3  # 콘티, 카드마다, 컷마다 바로 저장
+    assert st["spent"] == pytest.approx(0.05 + 5 * 0.15)
+    assert len(costs) == 6
+
+
+def test_shots_webtoon_uses_locked_sheet_without_drawing_cards():
+    media = Media()
+    media.put("series/s1/sheets/yeon.png", png())
+    sv, _ = saver()
+    painter = Painter()
+    c = ctx(media, sheets=[{"name": "Yeon", "sheet": "series/s1/sheets/yeon.png", "face": None}])
+    run_promo_shots(c, Writer(), lambda: painter, media, sv)
+    yeon = next(x for x in sv.state["cast"] if x["name"] == "Yeon")
+    assert yeon["source"] == "sheet" and yeon["image"] == "series/s1/sheets/yeon.png"
+    assert len(painter.calls) == 1 + 3  # Dal 카드 1장 + 컷 3장
+
+
+def test_shots_resume_after_crash_does_not_redraw_or_replan():
+    media = Media()
+    sv, _ = saver()
+    writer = Writer()
+    crashing = Painter(stop_at=3)
+    with pytest.raises(RuntimeError):
+        run_promo_shots(ctx(media), writer, lambda: crashing, media, sv)
+    done_stills = [s["id"] for s in sv.state["shots"] if s.get("still")]
+    # 다시 시작: 저장된 콘티·카드·컷은 그대로, 남은 컷만
+    painter = Painter()
+    run_promo_shots(ctx(media), writer, lambda: painter, media, Saver(sv.state, lambda st: None))
+    assert writer.calls == 1
+    assert len(painter.calls) == 5 - 3
+    assert all(s.get("still") for s in sv.state["shots"])
+    assert done_stills  # 끝난 컷이 있었어요
+
+
+def test_one_still_failing_marks_only_that_shot():
+    media = Media()
+    sv, _ = saver()
+    run_promo_shots(ctx(media), Writer(), lambda: Painter(fail_at={2}), media, sv)
+    failed = [s for s in sv.state["shots"] if s.get("stillError")]
+    assert len(failed) == 1 and not failed[0].get("still")
+    assert sum(1 for s in sv.state["shots"] if s.get("still")) == 3  # 표지 컷 + 그린 컷 2장
+
+
+def test_redo_shot_once_per_job_even_if_job_retries():
+    media = Media()
+    sv, _ = saver()
+    run_promo_shots(ctx(media), Writer(), lambda: Painter(), media, sv)
+    sv.state["shots"][0]["clip"] = "old.mp4"
+    c = ctx(media, job_id="job22222-bbbb", payload={"redoShots": ["s1"]})
+    p = Painter()
+    run_promo_shots(c, Writer(), lambda: p, media, sv)
+    assert len(p.calls) == 1
+    assert "clip" not in sv.state["shots"][0]  # 컷을 다시 그리면 예전 영상은 버려요
+    p2 = Painter()
+    run_promo_shots(c, Writer(), lambda: p2, media, sv)  # 같은 작업이 재시도돼도
+    assert p2.calls == []
+
+
+def test_replan_only_once_per_job():
+    media = Media()
+    sv, _ = saver()
+    w = Writer()
+    run_promo_shots(ctx(media), w, lambda: Painter(), media, sv)
+    c = ctx(media, job_id="job33333-cccc", payload={"replan": True})
+    run_promo_shots(c, w, lambda: Painter(), media, sv)
+    assert w.calls == 2
+    run_promo_shots(c, w, lambda: Painter(), media, sv)
+    assert w.calls == 2
+
+
+# ── 2. 영상 만들기 ──
+
+
+def drawn_state(media):
+    sv, _ = saver()
+    run_promo_shots(ctx(media), Writer(), lambda: Painter(), media, sv)
+    return sv.state
+
+
+def test_voice_lines_include_title_and_cta_for_picked_shots():
+    media = Media()
+    st = drawn_state(media)
+    st["shots"][1]["picked"] = False
+    ids = [i for i, _ in voice_lines(st, "en")]
+    assert "s2" not in ids and ids[-2:] == ["title", "cta"]
+
+
+def test_motion_only_for_picked_and_resumes_without_remaking():
+    media = Media()
+    st = drawn_state(media)
+    st["shots"][0]["picked"] = False
+    sv = Saver(st, lambda s: None)
+    v = Video()
+    run_motion(ctx(media), lambda: v, media, sv, parallel=1)
+    assert len(v.calls) == 3
+    v2 = Video()
+    run_motion(ctx(media), lambda: v2, media, sv, parallel=1)
+    assert v2.calls == []
+
+
+def test_one_clip_failing_marks_only_that_clip():
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)
+    run_motion(ctx(media), lambda: Video(fail={1: ValueError("안전 필터")}), media, sv, parallel=1)
+    shots = sv.state["shots"]
+    assert sum(1 for s in shots if s.get("clip")) == 3
+    assert sum(1 for s in shots if s.get("clipError")) == 1
+
+
+def test_permanent_error_stops_remaining_clips():
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)
+    v = Video(permanent_on=1)
+    with pytest.raises(PermanentMediaError):
+        run_motion(ctx(media), lambda: v, media, sv, parallel=1)
+    assert len(v.calls) == 2  # 실패한 다음부터는 시작하지 않아요
+    assert sum(1 for s in sv.state["shots"] if s.get("clip")) == 1
+
+
+def test_voice_regenerates_only_changed_lines():
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)
+    v = Voice()
+    run_voice(ctx(media), lambda: v, media, sv)
+    first = len(v.lines)
+    assert first == 2 * (4 + 2)
+    sv.state["shots"][0]["narration"]["en"] = "The tide is hungry."
+    v2 = Voice()
+    run_voice(ctx(media), lambda: v2, media, sv)
+    assert v2.lines == [("en", "The tide is hungry.")]
+
+
+def test_budget_blocks_before_spending():
+    media = Media()
+    st = drawn_state(media)
+    st["spent"] = 7.5
+    v = Video()
+    with pytest.raises(BudgetError):
+        run_promo_render(ctx(media), lambda: v, lambda: Voice(), media, Saver(st, lambda s: None), budget=8)
+    assert v.calls == []
+    assert estimate_render(st) == pytest.approx(4 * 0.56 + 0.02, abs=0.02)
+
+
+def test_render_without_music_permission_falls_back(monkeypatch):
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)
+    monkeypatch.setattr(promo, "run_compose", lambda c, m, s: s.update(lambda st: st.setdefault("outputs", {}).update({"en": {}})))
+    voice = Voice(music_error=True)
+    run_promo_render(ctx(media), lambda: Video(), lambda: voice, media, sv)
+    assert sv.state["music"] is None and "권한" in sv.state["musicNote"]
+    run_promo_render(ctx(media), lambda: Video(), lambda: voice, media, sv)
+    assert voice.music_calls == 1  # 한 번만 시도해요
+
+
+# ── 실제 DB 흐름 ──
+
+
+@pytest.fixture
+def store():
+    try:
+        s = Store(DB, only_types=("promo_shots", "promo_render"))
+    except psycopg.OperationalError:
+        pytest.skip("로컬 Postgres가 없어요")
+    yield s
+
+
+def make_promo(store, job_type="promo_shots", state=None):
+    c = store.conn
+    sid = c.execute(
+        "insert into series (slug, title, genre, format, cover_url, brief) values (%s, '소금 길', '오컬트', 'novel', 'series/x/cover/c.png', '{}'::jsonb) returning id",
+        (f"t-{uuid.uuid4().hex[:8]}",),
+    ).fetchone()["id"]
+    c.execute("insert into artifacts (series_id, stage, status, body) values (%s, 'concept', 'approved', %s)", (sid, Jsonb({"markdown": "# 기획"})))
+    pid = c.execute("insert into promo_videos (series_id, state, cover_key) values (%s, %s, 'series/x/cover/c.png') returning id",
+                    (sid, Jsonb(state or {}))).fetchone()["id"]
+    c.execute("update jobs set status = 'canceled' where status = 'queued' and type in ('promo_shots','promo_render')")
+    jid = c.execute("insert into jobs (type, series_id, payload) values (%s, %s, %s) returning id",
+                    (job_type, sid, Jsonb({"promoId": str(pid)}))).fetchone()["id"]
+    return sid, pid, jid
+
+
+def test_store_filters_job_types(store):
+    sid, pid, jid = make_promo(store)
+    other = Store(DB, skip_types=("promo_shots", "promo_render"))
+    job = other.claim_next("main")
+    assert job is None or job["type"] not in ("promo_shots", "promo_render")
+    if job:
+        other.conn.execute("update jobs set status = 'queued', attempts = attempts - 1 where id = %s", (job["id"],))
+    assert store.claim_next("promo")["id"] == jid
+
+
+def test_promo_shots_flow_moves_to_picking_and_records_cost(store, monkeypatch):
+    sid, pid, jid = make_promo(store)
+    media = Media()
+    media.put("series/x/cover/c.png", png())
+    job = store.claim_next("promo")
+    assert job["id"] == jid
+    tools = Tools(writer=Writer(), media=media, image_factory=lambda: Painter())
+    from noriva_worker.main import process
+
+    process(store, job, tools, Config.from_env())
+    row = store.conn.execute("select status, state, error from promo_videos where id = %s", (pid,)).fetchone()
+    assert row["status"] == "picking", row["error"]
+    assert len(row["state"]["shots"]) == 4 and row["state"]["spent"] > 0
+    assert store.conn.execute("select status from jobs where id = %s", (jid,)).fetchone()["status"] == "done"
+    n = store.conn.execute("select count(*) as n from cost_ledger where job_id = %s", (jid,)).fetchone()["n"]
+    assert n == 6  # 콘티 1 + 카드 2 + 컷 3, 호출마다 한 줄
+
+
+def test_promo_render_permanent_error_returns_to_picking(store, monkeypatch):
+    media = Media()
+    media.put("series/x/cover/c.png", png())
+    st = drawn_state(media)
+    sid, pid, jid = make_promo(store, "promo_render", st)
+    from noriva_worker import main
+
+    monkeypatch.setattr(main, "FalVideo", lambda: Video(permanent_on=0))
+    job = store.claim_next("promo")
+    main.process(store, job, Tools(writer=Writer(), media=media), Config.from_env())
+    row = store.conn.execute("select status, error from promo_videos where id = %s", (pid,)).fetchone()
+    assert row["status"] == "picking" and "크레딧" in row["error"]
+    j = store.conn.execute("select status, attempts from jobs where id = %s", (jid,)).fetchone()
+    assert j["status"] == "failed" and j["attempts"] == 1  # 다시 해도 안 되는 오류는 재시도하지 않아요
+
+
+def teardown_module(_):
+    ledger.set_sink(None)
