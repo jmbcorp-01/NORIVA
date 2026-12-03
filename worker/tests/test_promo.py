@@ -45,6 +45,7 @@ PLAN = {
     "music": "low drums, gayageum, slow",
     "meta_en": {"title": "Salt Road", "description": "d", "hashtags": ["#webnovel", "korea"]},
     "meta_ko": {"title": "소금 길", "description": "d", "hashtags": []},
+    "mood": "dark",
     "cast": [{"name": "Yeon", "look": "young woman, hanbok"}, {"name": "Dal", "look": "old ferryman"}],
     "shots": [
         {"kind": "scene", "characters": [], "prompt": "salt field at dawn", "motion": "slow push", "narration_en": "The tide brings the dead.",
@@ -113,16 +114,39 @@ class Voice:
         self.music_calls = 0
         self.music_error = music_error
 
-    def speak(self, text, lang):
+    def speak(self, text, lang, voice=None):
         self.lines.append((lang, text))
-        return MediaResult(b"mp3", "elevenlabs", "tts", {"characters": len(text)}, len(text) / 1000 * 0.22,
-                           {"words": [(w, i * 0.3) for i, w in enumerate(text.split())]})
+        self.voices = getattr(self, "voices", []) + [voice]
+        toks = text.split()
+        spans = [(w, i * 0.3, i * 0.3 + 0.25) for i, w in enumerate(toks)]
+        return MediaResult(silent_mp3(len(toks) * 0.3 + 0.3), "elevenlabs", "tts", {"characters": len(text)}, len(text) / 1000 * 0.22,
+                           {"words": [(w, a) for w, a, _ in spans], "spans": spans})
 
     def music(self, prompt, seconds):
         self.music_calls += 1
         if self.music_error:
             raise PermanentMediaError("music_generation 권한 없음")
         return MediaResult(b"mp3", "elevenlabs", "music_v1", {"seconds": seconds}, 0.4)
+
+
+_SILENCE: dict[float, bytes] = {}
+
+
+def silent_mp3(seconds: float) -> bytes:
+    """진짜 mp3 (조용한 소리). 녹음을 줄마다 자르는 흐름을 그대로 시험해요."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg가 없어요")
+    seconds = round(seconds, 1)
+    if seconds not in _SILENCE:
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "s.mp3")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", str(seconds), out], check=True)
+            _SILENCE[seconds] = open(out, "rb").read()
+    return _SILENCE[seconds]
 
 
 class Media:
@@ -304,17 +328,48 @@ def test_permanent_error_stops_remaining_clips():
     assert sum(1 for s in sv.state["shots"] if s.get("clip")) == 1
 
 
-def test_voice_regenerates_only_changed_lines():
+def test_voice_one_take_per_language_split_into_lines():
     media = Media()
     sv = Saver(drawn_state(media), lambda s: None)
     v = Voice()
     run_voice(ctx(media), lambda: v, media, sv)
-    first = len(v.lines)
-    assert first == 2 * (4 + 2)
+    assert len(v.lines) == 2  # 언어마다 한 번에 이어 읽어요
+    en = sv.state["voice"]["en"]
+    assert set(en) == {"_take", "s1", "s2", "s3", "s4", "title", "cta"}
+    assert "[" in v.lines[0][1]  # 연기 지시가 들어가요
+    # 자막 낱말에는 [연기 지시]가 없고, 줄마다 0초 근처에서 시작해요
+    assert [w for w, _ in en["s1"]["words"]] == "The tide brings the dead.".split()
+    assert all(not w.startswith("[") for e in en.values() for w, _ in e["words"])
+    assert 0 <= en["s2"]["words"][0][1] < 1.0
+    assert media.get(en["s2"]["key"]) and media.get(en["_take"]["key"])
+    # 분위기가 정해져 있으면 그 분위기의 목소리로
+    assert v.voices[0] == promo.MOODS[sv.state["plan"]["mood"]]["en"]
+
+
+def test_voice_redoes_only_changed_language():
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)
+    run_voice(ctx(media), lambda: Voice(), media, sv)
+    v = Voice()
+    run_voice(ctx(media), lambda: v, media, sv)
+    assert v.lines == []
     sv.state["shots"][0]["narration"]["en"] = "The tide is hungry."
+    run_voice(ctx(media), lambda: v, media, sv)
+    assert [lang for lang, _ in v.lines] == ["en"]
+    # 대표가 분위기를 바꾸면 두 언어 모두 그 분위기 목소리로 다시
+    sv.state["voiceChoice"] = {"mood": "comedy"}
     v2 = Voice()
     run_voice(ctx(media), lambda: v2, media, sv)
-    assert v2.lines == [("en", "The tide is hungry.")]
+    assert v2.voices == [promo.MOODS["comedy"]["en"], promo.MOODS["comedy"]["ko"]]
+    assert "[playful]" in v2.lines[0][1]
+
+
+def test_split_take_returns_none_when_words_do_not_match():
+    from noriva_worker.promo import split_take
+
+    assert split_take([("a", 0, 0.2)], [("s1", "a b")], 1.0) is None
+    parts = split_take([("[tense]", 0, 0.1), ("a", 0.1, 0.3), ("b", 0.4, 0.6), ("c", 1.0, 1.2)], [("s1", "a b"), ("s2", "c")], 1.5)
+    assert parts[0][0] == 0 and parts[0][1] == pytest.approx(0.8) and parts[1][2] == [("c", pytest.approx(0.2))]
 
 
 def test_budget_blocks_before_spending():
@@ -325,7 +380,7 @@ def test_budget_blocks_before_spending():
     with pytest.raises(BudgetError):
         run_promo_render(ctx(media), lambda: v, lambda: Voice(), media, Saver(st, lambda s: None), budget=8)
     assert v.calls == []
-    assert estimate_render(st) == pytest.approx(4 * 0.56 + 0.02, abs=0.02)
+    assert estimate_render(st) == pytest.approx(4 * 0.56 + 0.07, abs=0.05)
 
 
 def test_render_without_music_permission_falls_back(monkeypatch):
@@ -336,7 +391,7 @@ def test_render_without_music_permission_falls_back(monkeypatch):
     run_promo_render(ctx(media), lambda: Video(), lambda: voice, media, sv)
     assert sv.state["music"] is None and "권한" in sv.state["musicNote"]
     run_promo_render(ctx(media), lambda: Video(), lambda: voice, media, sv)
-    assert voice.music_calls == 1  # 한 번만 시도해요
+    assert sv.state["music"] is None and voice.music_calls == 2  # 권한 오류는 돈이 안 들어서 키를 고친 뒤 다시 시도해요
 
 
 # ── 실제 DB 흐름 ──
@@ -412,3 +467,12 @@ def test_promo_render_permanent_error_returns_to_picking(store, monkeypatch):
 
 def teardown_module(_):
     ledger.set_sink(None)
+
+
+def test_key_id_instead_of_key_is_permanent_with_plain_message():
+    from noriva_worker.promo_media import _permanent, _why
+
+    body = '{"detail":{"type":"authentication_error","code":"invalid_api_key","status":"api_key_id_used_as_api_key"}}'
+    assert _permanent(400, body)
+    assert "sk_" in _why(body)
+    assert not _permanent(500, "server busy")

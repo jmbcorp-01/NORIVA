@@ -7,22 +7,30 @@
 | 단계 | 누가 | 비용 | 저장 |
 | --- | --- | --- | --- |
 | 표지가 처음 정해짐 → 자동 시작 (`maybeStartPromo`, `PROMO_AUTO=off`로 끔) | 웹 | - | `promo_videos` 행 |
-| ① 홍보 콘티 5~6컷 (Claude, 표지 그림을 같이 봄) | `promo_shots` | 약 $0.05 | `state.plan`, `state.shots` |
+| ① 홍보 콘티 5~6컷과 작품 분위기·줄마다 말투 (Claude, 표지 그림을 같이 봄) | `promo_shots` | 약 $0.05 | `state.plan`, `state.shots` |
 | ② 인물 준비: 웹툰은 잠근 인물 시트·얼굴 카드(무료), 웹소설은 표지 화풍으로 인물 카드 2~3장 | `promo_shots` | 장당 $0.15 | `state.cast` (한 장마다) |
 | ③ 컷마다 정지 그림 (표지 컷은 표지 그대로) | `promo_shots` | 장당 $0.15 | `shots[].still` (한 장마다) |
 | ④ 대표가 컷 고르기, 내레이션 고치기, 다시 그리기 | 스튜디오 `/studio/series/[id]/promo` | - | |
 | ⑤ 고른 컷만 5초 영상으로 (fal Kling 3.0 Pro, 대기열 API) | `promo_render` | 컷당 $0.56 | `shots[].clip` (한 컷마다) |
-| ⑥ 언어별 내레이션 (ElevenLabs, 글자별 시각으로 자막을 목소리에 맞춤) | `promo_render` | 1천 자당 약 $0.22 | `state.voice[lang][줄]` (한 줄마다) |
-| ⑦ 배경음악 (ElevenLabs Music, 한 번만 시도. 권한이 없으면 낮은 울림으로 대신하고 `musicNote`) | `promo_render` | 분당 약 $0.8 | `state.music` |
+| ⑥ 언어별 내레이션: 분위기 목소리로 한 번에 이어 읽고(ElevenLabs v4, 말투 지시 포함) 줄마다 잘라요. 글자별 시각으로 자막을 맞춤 | `promo_render` | 1천 자당 약 $0.22 | `state.voice[lang]._take`(전체), `state.voice[lang][줄]` |
+| ⑦ 배경음악 (ElevenLabs Music, 분위기에 맞춤. 권한이 없으면 낮은 울림으로 대신하고 `musicNote`, 다음 영상 때 다시 시도) | `promo_render` | 분당 약 $0.8 | `state.music` |
 | ⑧ 합치기 (ffmpeg + Pillow: 컷, 단어별 자막, 제목 카드, 주황 끝 화면) → 1080p, 720p, 포스터 | `promo_render` | - | `state.outputs[lang]` |
 | ⑨ 대표 승인 → `state.published` → 상세 페이지 | 스튜디오 | - | 제작 이력 `promo_approve` |
 
 작품 하나에 보통 $4~5, 한도 $8 (`NORIVA_PROMO_BUDGET_USD`). 한도를 넘을 것 같으면 영상 만들기를 시작하지 않아요.
 
+## 1-1. 목소리와 분위기
+
+- 콘티를 쓸 때 AI가 작품 분위기를 하나 골라요: 음산·공포(dark), 밝음(bright), 코미디(comedy), 로맨스(romance), 액션(action), 신비(mystic, 기본).
+  분위기마다 영어·한국어 목소리, 기본 말투, 배경음악이 정해져 있어요 (`worker/noriva_worker/promo.py`의 `MOODS` = `web/src/lib/promo.ts`의 `PROMO_MOODS`, 두 곳을 같이 고쳐요).
+- 줄마다 말투(`shots[].delivery`, 예: `whispering`)를 붙여 `[말투] 내레이션` 대본으로 한 번에 읽어요. 자막에는 말투 지시가 나오지 않아요.
+- 스튜디오에서 대표가 분위기를 바꾸거나(미리 듣기: `web/public/promo-voices/{분위기}-{언어}.mp3`) ElevenLabs 목소리 ID를 직접 넣을 수 있어요 (`state.voiceChoice`).
+- 한 줄이라도 글·분위기·목소리가 바뀌면 그 언어의 내레이션 전체를 다시 읽어요 (한 언어 약 $0.05). 목소리를 바꾸지 않은 언어는 그대로 써요.
+
 ## 2. 비용 누수 방지 (CLAUDE.md 1장)
 
 - 단위(콘티, 카드, 컷, 영상 한 컷, 목소리 한 줄)마다 바로 `promo_videos.state`에 저장하고 `spent`를 더해요. 다시 시작하면 저장된 것은 그대로 써요.
-- 목소리는 글의 해시가 같으면 다시 만들지 않아요. 내레이션 한 줄을 고치면 그 줄만 다시 만들어요.
+- 목소리는 (모델, 목소리, 대본) 해시가 같으면 다시 만들지 않아요. 전체 녹음을 먼저 저장한 뒤 줄마다 잘라요. 한 언어만 바뀌면 그 언어만 다시 만들어요.
 - 다시 그리기·콘티부터 새로는 작업 id로 한 번만 해요 (작업이 재시도돼도 또 그리지 않음).
 - 영상 한 컷이 실패(안전 필터, 15분 초과)하면 그 컷만 정지 그림을 천천히 움직여 대신해요. 크레딧 부족·키 없음은 남은 컷을 시작하지 않고 멈춰요.
 - 컷 그리기까지만 자동이에요. 비싼 영상은 대표가 예상 비용(버튼에 표시)을 보고 눌러야 만들어요.
@@ -38,7 +46,7 @@
 
 - `FAL_KEY`, `ANTHROPIC_API_KEY`: 기존 값.
 - `ELEVENLABS_API_KEY`: AppSecret에 **콘솔에서 '행 추가'로** 넣어요 (CDK의 칸 목록은 바꾸지 않아요). 작업기는 `APP_SECRETS` 묶음에서 읽어요. 키 권한에 Text to Speech, Music을 켜요.
-- 선택: `NORIVA_PROMO_VOICE_EN`, `NORIVA_PROMO_VOICE_KO` (ElevenLabs 목소리 id, 기본 Lily).
+- 선택: `NORIVA_PROMO_TTS_MODEL` (기본 `eleven_v4`), `NORIVA_PROMO_VOICE_EN`, `NORIVA_PROMO_VOICE_KO` (분위기가 없는 예전 영상에만 쓰여요).
 
 ## 5. 2단계 (아직 안 함)
 

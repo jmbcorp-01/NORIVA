@@ -406,6 +406,8 @@ export type PromoShot = {
   motion: string;
   narration: PromoText;
   highlight: Record<PromoLang, string[]>;
+  /** 이 줄을 읽는 말투 (ElevenLabs 지시, 영어. 예: "whispering", "ominous, low") */
+  delivery?: string;
   still?: string;
   stillError?: string;
   picked?: boolean;
@@ -421,6 +423,8 @@ export type PromoPlan = {
   cta: PromoText;
   ctaVoice?: PromoText;
   music: string;
+  /** AI가 고른 작품 분위기 (PROMO_MOODS의 키) */
+  mood?: string;
   meta: Record<PromoLang, PromoMeta>;
   shots: PromoShot[];
   cast: { name: string; look: string }[];
@@ -431,7 +435,12 @@ export type PromoState = {
   cast?: PromoCast[];
   shots?: PromoShot[];
   /** 언어별·줄별(컷 id, "title", "cta") 목소리. hash가 같으면 다시 만들지 않아요 */
-  voice?: Partial<Record<PromoLang, Record<string, { text: string; hash: string; key: string; words: [string, number][] }>>>;
+  /** "_take"는 한 번에 이어 읽은 전체 녹음 (목소리 id, 분위기와 함께). 나머지는 그걸 줄마다 자른 것 */
+  voice?: Partial<Record<PromoLang, Record<string, { text: string; hash: string; key: string; words: [string, number][]; voice?: string; mood?: string }>>>;
+  /** 대표가 바꾼 분위기나 목소리 (ElevenLabs 목소리 id). 비우면 AI가 고른 분위기를 따라요 */
+  voiceChoice?: { mood?: string; en?: string; ko?: string };
+  /** 지금 배경음악을 만든 지시. 분위기가 바뀌면 음악도 다시 만들어요 */
+  musicFor?: string;
   music?: string | null;
   musicNote?: string;
   outputs?: Partial<Record<PromoLang, PromoOutput>>;

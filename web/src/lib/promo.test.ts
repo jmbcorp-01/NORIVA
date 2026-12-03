@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PromoShot, PromoState } from "@/db/schema";
-import { estimateRender, estimateShots, isPromoJob, publishedVideo, voiceLines } from "./promo";
+import { PROMO_MOODS, estimateRender, estimateShots, isPromoJob, moodOf, publishedVideo, voiceLines, voiceOf, voiceScript, voiceStale } from "./promo";
 
 const shot = (id: string, extra: Partial<PromoShot> = {}): PromoShot => ({
   id,
@@ -33,11 +33,35 @@ describe("홍보 영상 예상 비용 (작업기와 같은 셈법)", () => {
     expect(voiceLines(st, "en").map(([id]) => id)).toEqual(["s1", "s2", "title", "cta"]);
   });
 
-  it("이미 만든 목소리 줄은 글이 같으면 다시 셈하지 않아요", () => {
-    const st: PromoState = { plan, shots: [shot("s1", { clip: "c.mp4" })] };
+  it("내레이션은 언어마다 한 번에: 글·분위기·목소리가 같으면 다시 셈하지 않아요", () => {
+    const st: PromoState = { plan: { ...plan, mood: "dark" }, shots: [shot("s1", { clip: "c.mp4", delivery: "whispering" })] };
+    expect(voiceScript(st, "en")).toBe("[whispering] The tide brings the dead. [pause] [slow, dramatic] Salt Road [pause] [slow, dramatic] Episode 1 FREE");
     const all = estimateRender(st).chars;
-    st.voice = { en: { s1: { text: "The tide brings the dead.", hash: "x", key: "k", words: [] } } };
-    expect(estimateRender(st).chars).toBe(all - "The tide brings the dead.".length);
+    expect(all).toBe(voiceScript(st, "en").length + voiceScript(st, "ko").length);
+    const take = (lang: "en" | "ko") => ({
+      _take: { text: voiceScript(st, lang), hash: "h", key: "k", words: [] as [string, number][], voice: voiceOf(st, lang)!, mood: "dark" },
+      ...Object.fromEntries(voiceLines(st, lang).map(([id, text]) => [id, { text, hash: "h", key: "k", words: [] as [string, number][] }])),
+    });
+    st.voice = { en: take("en"), ko: take("ko") };
+    expect(estimateRender(st).chars).toBe(0);
+    // 한국어 한 줄만 고치면 한국어만 다시
+    st.shots![0].narration = { ...st.shots![0].narration, ko: "바다가 부른다." };
+    expect(voiceStale(st, "en")).toBe(false);
+    expect(voiceStale(st, "ko")).toBe(true);
+  });
+
+  it("대표가 분위기를 바꾸면 그 분위기 목소리와 말투로 두 언어 모두 다시 읽어요", () => {
+    const st: PromoState = { plan: { ...plan, mood: "dark" }, shots: [shot("s1", { delivery: "whispering" })] };
+    expect(moodOf(st)).toBe("dark");
+    expect(voiceOf(st, "ko")).toBe(PROMO_MOODS.dark.ko);
+    st.voiceChoice = { mood: "comedy" };
+    expect(moodOf(st)).toBe("comedy");
+    expect(voiceOf(st, "en")).toBe(PROMO_MOODS.comedy.en);
+    expect(voiceScript(st, "en").startsWith("[playful] ")).toBe(true);
+    st.voiceChoice = { mood: "comedy", en: "abcdefghijklmnopqrst" };
+    expect(voiceOf(st, "en")).toBe("abcdefghijklmnopqrst");
+    // 분위기가 없는 예전 영상은 작업기 기본 목소리를 따라요
+    expect(voiceOf({ plan }, "en")).toBeNull();
   });
 
   it("컷 그리기 예상은 웹소설이 인물 카드만큼 더 들어요", () => {

@@ -32,6 +32,24 @@ SITE_URL = "k-noriva.com"
 DEFAULT_BUDGET_USD = float(os.environ.get("NORIVA_PROMO_BUDGET_USD", "8"))
 CLIP_PRICE = CLIP_SECONDS * VIDEO_PRICE_PER_SECOND
 
+# 작품 분위기별 내레이터와 기본 연기 지시 (web/src/lib/promo.ts의 PROMO_MOODS와 같게).
+# 목소리는 ElevenLabs 공개 목소리. 대표가 스튜디오에서 분위기나 목소리를 바꿀 수 있어요 (state.voiceChoice)
+MOODS: dict[str, dict[str, str]] = {
+    "dark": {"en": "BQOei2tk6QCBMHQWPhbj", "ko": "ZJCNdZEjYwkOElxugmW2", "tag": "ominous, low", "end": "slow, dramatic",
+             "music": "dark ambient horror, low drones, sparse percussion, slow"},
+    "bright": {"en": "FzV1qDk1i6MbsuwXpJ46", "ko": "xi3rF0t7dg7uN2M0WUhr", "tag": "warm, cheerful", "end": "bright, inviting",
+               "music": "light acoustic pop, warm and playful, medium tempo"},
+    "comedy": {"en": "R9EZoy8pXSL8Yh4yxiew", "ko": "1W00IGEmNmwmsDeYy7ag", "tag": "playful", "end": "excited",
+               "music": "quirky comedic orchestral, pizzicato, bouncy"},
+    "romance": {"en": "Xu3wSNsJpZX7XVk3w9yS", "ko": "uyVNoMrnUku1dZyVEXwD", "tag": "soft, tender", "end": "gentle, warm",
+                "music": "soft romantic piano and strings, slow, emotional"},
+    "action": {"en": "JJCR1UICgHnHljtvu5uF", "ko": "jB1Cifc2UQbq1gR3wnb0", "tag": "intense", "end": "dramatic, powerful",
+               "music": "epic cinematic drums and brass, driving, tense"},
+    "mystic": {"en": "jv41DhCf464zw0TI7I1w", "ko": "1BZBO072RKJTzZcDjRox", "tag": "calm, mysterious", "end": "slow, dramatic",
+               "music": "mystical Korean traditional instruments, gayageum and daegeum, ethereal pads"},
+}
+DEFAULT_MOOD = "mystic"
+
 STYLE_LOCK = (
     "Keep the exact art style, line work, colors and character faces of the reference image. "
     "Subtle cinematic motion only, slow camera move, no cuts, no new people, no text, no letters."
@@ -55,19 +73,24 @@ PLAN_SYSTEM = ROOT_RULES + """
 - narration_en: 영어 내레이션 한 줄 (12단어 이내). 번역투가 아니라 영어 예고편 말투로 처음부터 써요.
   무당, 도깨비, 굿 같은 한국 말은 살리고 처음 한 번만 짧게 풀어요 (예: "a mudang, a Korean shaman").
 - narration_ko: 한국어 내레이션 한 줄 (25자 이내). 영어를 옮기지 말고 한국어 예고편 말투로.
+- delivery: 그 줄을 읽는 연기 지시 (영어 1~3단어, 예: "whispering", "tense", "ominous, low", "warm, cheerful", "excited", "soft, tender").
+  작품 분위기와 그 순간의 감정에 맞춰요. 내레이션 글에는 넣지 않아요.
 - highlight_en / highlight_ko: 자막에서 주황색으로 강조할 낱말 1~2개. 내레이션에 나오는 낱말 그대로 (문장부호 포함 가능).
 - 모든 컷의 영어 내레이션을 이어 읽으면 18~22초 분량이 되게 해요.
 
 그 밖에:
 - title_en / title_ko: 화면에 크게 띄울 작품 제목. tagline_en / tagline_ko: 제목 아래 한 줄 (예: "A Korean occult webtoon").
 - cta_en / cta_ko: 끝 화면 큰 글씨 (예: "Episode 1 FREE", "1화 무료"). cta_voice_en / cta_voice_ko: 끝 화면에서 읽을 말.
+- mood: 작품 전체 분위기 하나. dark(음산·호러·스릴러), bright(밝음·일상), comedy(즐거움·코미디), romance(로맨스),
+  action(액션·전투·긴장), mystic(서정·신비·설화·판타지). 목소리와 음악을 이걸로 골라요.
 - music: 배경음악 지시 (영어, 악기·분위기·빠르기. 가수·곡 이름은 쓰지 않아요. 노래 없이).
 - cast: 영상에 나오는 주요 인물 최대 3명. name은 ③ 인물 문서의 이름 그대로, look은 그 인물의 생김새·나이·머리·옷을 영어로 (그림 지시에 써요).
 - meta_en / meta_ko: 유튜브·틱톡에 올릴 제목(60자 이내), 설명(2~3문장, 마지막에 "Read episode 1 free on NORIVA"처럼 안내), 해시태그 5~8개(# 없이).
 """
 
 _TEXTS = {"title_en": _STR, "title_ko": _STR, "tagline_en": _STR, "tagline_ko": _STR, "cta_en": _STR, "cta_ko": _STR,
-          "cta_voice_en": _STR, "cta_voice_ko": _STR, "music": _STR}
+          "cta_voice_en": _STR, "cta_voice_ko": _STR, "music": _STR,
+          "mood": {"type": "string", "enum": list(MOODS)}}
 _META = _obj({"title": _STR, "description": _STR, "hashtags": _arr(_STR)})
 PLAN_SCHEMA = _obj(
     {
@@ -83,6 +106,7 @@ PLAN_SCHEMA = _obj(
                     "prompt": _STR,
                     "motion": _STR,
                     "narration_en": _STR,
+                    "delivery": _STR,
                     "narration_ko": _STR,
                     "highlight_en": _arr(_STR),
                     "highlight_ko": _arr(_STR),
@@ -114,6 +138,12 @@ def plan_task(ctx: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+def _tag(v: Any) -> str:
+    """연기 지시는 짧은 영어 낱말만 (대괄호·이상한 글자는 빼요)."""
+    t = "".join(ch for ch in str(v or "") if ch.isascii() and (ch.isalpha() or ch in " ,-")).strip(" ,-")
+    return t[:40]
+
+
 def _plan_from(data: dict[str, Any]) -> dict[str, Any]:
     shots = []
     for i, sh in enumerate((data.get("shots") or [])[:MAX_SHOTS]):
@@ -125,6 +155,7 @@ def _plan_from(data: dict[str, Any]) -> dict[str, Any]:
                 "prompt": str(sh.get("prompt") or ""),
                 "motion": str(sh.get("motion") or ""),
                 "narration": {"en": str(sh.get("narration_en") or ""), "ko": str(sh.get("narration_ko") or "")},
+                "delivery": _tag(sh.get("delivery")),
                 "highlight": {"en": [str(x) for x in sh.get("highlight_en") or []][:2], "ko": [str(x) for x in sh.get("highlight_ko") or []][:2]},
             }
         )
@@ -139,6 +170,7 @@ def _plan_from(data: dict[str, Any]) -> dict[str, Any]:
         "cta": pair("cta"),
         "ctaVoice": pair("cta_voice"),
         "music": str(data.get("music") or ""),
+        "mood": data.get("mood") if data.get("mood") in MOODS else DEFAULT_MOOD,
         "meta": {"en": meta(data.get("meta_en") or {}), "ko": meta(data.get("meta_ko") or {})},
         "cast": [{"name": str(c.get("name") or ""), "look": str(c.get("look") or "")} for c in (data.get("cast") or [])[:MAX_CAST] if c.get("name")],
         "shots": shots,
@@ -351,16 +383,53 @@ def _line_hash(text: str) -> str:
     return hashlib.sha1(text.encode()).hexdigest()[:10]
 
 
+def mood_of(state: dict[str, Any]) -> str:
+    m = (state.get("voiceChoice") or {}).get("mood") or (state.get("plan") or {}).get("mood")
+    return m if m in MOODS else DEFAULT_MOOD
+
+
+def voice_of(state: dict[str, Any], lang: str) -> str:
+    """대표가 고른 목소리 > 분위기 기본 목소리 > 환경 변수 > 기본."""
+    choice = (state.get("voiceChoice") or {}).get(lang)
+    if choice:
+        return str(choice)
+    if (state.get("voiceChoice") or {}).get("mood") or (state.get("plan") or {}).get("mood"):
+        return MOODS[mood_of(state)][lang]
+    return os.environ.get(f"NORIVA_PROMO_VOICE_{lang.upper()}") or MOODS[DEFAULT_MOOD][lang]
+
+
+def voice_script(state: dict[str, Any], lang: str) -> tuple[str, list[tuple[str, str]]]:
+    """한 번에 이어 읽을 대본: 줄마다 [연기 지시]를 붙여요. 대표가 분위기를 바꿨으면 그 분위기의 기본 지시로 읽어요."""
+    mood = MOODS[mood_of(state)]
+    override = bool((state.get("voiceChoice") or {}).get("mood"))
+    delivery = {s["id"]: s.get("delivery") for s in state.get("shots") or []}
+    parts = []
+    lines = voice_lines(state, lang)
+    for lid, text in lines:
+        if lid in ("title", "cta"):
+            parts.append(f"[pause] [{mood['end']}] {text}")
+        else:
+            parts.append(f"[{(None if override else delivery.get(lid)) or mood['tag']}] {text}")
+    return " ".join(parts), lines
+
+
+def _take_hash(state: dict[str, Any], lang: str) -> str:
+    from .promo_media import TTS_MODEL
+
+    script, _ = voice_script(state, lang)
+    return _line_hash(f"{TTS_MODEL}|{voice_of(state, lang)}|{script}")
+
+
+def _voice_ok(state: dict[str, Any], lang: str) -> bool:
+    have = (state.get("voice") or {}).get(lang) or {}
+    take = have.get("_take") or {}
+    return take.get("hash") == _take_hash(state, lang) and all(lid in have for lid, _ in voice_lines(state, lang))
+
+
 def estimate_render(state: dict[str, Any]) -> float:
-    """아직 없는 영상 컷과 목소리 줄만 셈해요 (이미 만든 것은 다시 만들지 않아요)."""
+    """아직 없는 영상 컷과, 바뀐 언어의 내레이션만 셈해요 (이미 만든 것은 다시 만들지 않아요)."""
     clips = sum(1 for s in picked_shots(state) if not s.get("clip"))
-    chars = 0
-    for lang in LANGS:
-        have = (state.get("voice") or {}).get(lang) or {}
-        for lid, text in voice_lines(state, lang):
-            v = have.get(lid)
-            if not v or v.get("hash") != _line_hash(text):
-                chars += len(text)
+    chars = sum(len(voice_script(state, lang)[0]) for lang in LANGS if not _voice_ok(state, lang))
     return round(clips * CLIP_PRICE + chars / 1000 * TTS_PRICE_PER_1K_CHARS, 2)
 
 
@@ -401,41 +470,121 @@ def run_motion(ctx: dict[str, Any], video_factory: Callable[[], Any], media: Any
     return costs
 
 
+def _is_tag(w: str) -> bool:
+    return w.startswith("[") and w.endswith("]")
+
+
+def _drop_tags(items: list[Any]) -> list[Any]:
+    """[ominous, low]처럼 띄어쓰기가 있는 연기 지시도 통째로 빼요. items는 (낱말, ...) 묶음."""
+    out, inside = [], False
+    for it in items:
+        w = it[0]
+        if not inside and w.startswith("["):
+            inside = not w.endswith("]")
+            continue
+        if inside:
+            inside = not w.endswith("]")
+            continue
+        out.append(it)
+    return out
+
+
+def split_take(spans: list[tuple[str, float, float]], lines: list[tuple[str, str]], total: float) -> list[tuple[float, float, list[tuple[str, float]]]] | None:
+    """한 번에 읽은 녹음을 줄마다 나눠요: (자를 시작, 끝, 그 안의 낱말과 상대 시각). 낱말 수가 안 맞으면 None."""
+    spoken = _drop_tags(spans)
+    counts = [len(text.split()) for _, text in lines]
+    if len(spoken) != sum(counts) or not all(counts):
+        return None
+    groups, i = [], 0
+    for n in counts:
+        groups.append(spoken[i:i + n])
+        i += n
+    cuts = [0.0]
+    for prev, nxt in zip(groups, groups[1:]):
+        cuts.append(round((prev[-1][2] + nxt[0][1]) / 2, 3))
+    cuts.append(total)
+    return [(cuts[k], cuts[k + 1], [(w, round(st - cuts[k], 3)) for w, st, _ in g]) for k, g in enumerate(groups)]
+
+
+def _cut(src: str, start: float, end: float, out: str) -> None:
+    import subprocess
+
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
+                    "-c:a", "libmp3lame", "-b:a", "128k", out], check=True)
+
+
 def run_voice(ctx: dict[str, Any], voice_factory: Callable[[], Any], media: Any, sv: Saver) -> list[dict[str, Any]]:
+    """언어마다 처음부터 끝까지 한 번에 이어 읽고(억양이 이어져요), 줄마다 잘라 컷에 붙여요.
+    대본·목소리·모델이 같으면 다시 만들지 않아요. 바뀐 언어만 다시 읽어요."""
+    from . import promo_render as R
+
     costs: list[dict[str, Any]] = []
     voice = None
     pid, sid = ctx["promo_id"], ctx["series"]["id"]
     for lang in LANGS:
-        lines = voice_lines(sv.state, lang)
-        for n, (lid, text) in enumerate(lines, 1):
-            have = ((sv.state.get("voice") or {}).get(lang) or {}).get(lid)
-            h = _line_hash(text)
-            if have and have.get("hash") == h:
-                continue
-            _report(ctx, f"내레이션 만드는 중 ({'영어' if lang == 'en' else '한국어'})", n - 1, len(lines))
-            voice = voice or voice_factory()
-            res = voice.speak(text, lang)
-            key = f"series/{sid}/promo/{pid}/voice/{lang}-{lid}-{h}.mp3"
-            media.put(key, res.data, "audio/mpeg")
-            costs.append(res.cost_entry())
-            entry = {"text": text, "hash": h, "key": key, "words": [[w, t] for w, t in res.extra.get("words") or []]}
-            sv.update(lambda st, lg=lang, i=lid, e=entry: st.setdefault("voice", {}).setdefault(lg, {}).__setitem__(i, e), res.cost_usd)
+        if _voice_ok(sv.state, lang):
+            continue
+        script, lines = voice_script(sv.state, lang)
+        if not lines:
+            continue
+        h = _take_hash(sv.state, lang)
+        _report(ctx, f"내레이션 만드는 중 ({'영어' if lang == 'en' else '한국어'})")
+        voice = voice or voice_factory()
+        vid = voice_of(sv.state, lang)
+        res = voice.speak(script, lang, vid)
+        costs.append(res.cost_entry())
+        base = f"series/{sid}/promo/{pid}/voice/{lang}-{h}"
+        media.put(base + ".mp3", res.data, "audio/mpeg")  # 돈을 쓴 녹음은 자르기 전에 먼저 저장 (CLAUDE.md 1-1)
+        entries: dict[str, Any] = {"_take": {"text": script, "hash": h, "key": base + ".mp3", "words": [], "voice": vid, "mood": mood_of(sv.state)}}
+        with tempfile.TemporaryDirectory() as tmp:
+            full = os.path.join(tmp, "take.mp3")
+            with open(full, "wb") as f:
+                f.write(res.data)
+            parts = split_take(res.extra.get("spans") or [], lines, R.audio_seconds(full))
+            if parts is None:
+                # 낱말 수가 안 맞으면 (드묾) 줄마다 따로 읽어요
+                for lid, text in lines:
+                    r1 = voice.speak(text, lang, vid)
+                    costs.append(r1.cost_entry())
+                    key = f"{base}-{lid}.mp3"
+                    media.put(key, r1.data, "audio/mpeg")
+                    words = [[w, t] for w, t in _drop_tags(r1.extra.get("words") or [])]
+                    entries[lid] = {"text": text, "hash": h, "key": key, "words": words}
+                    sv.update(lambda st, c=r1.cost_usd: None, r1.cost_usd)
+            else:
+                for (lid, text), (a, b, words) in zip(lines, parts):
+                    out = os.path.join(tmp, f"{lid}.mp3")
+                    _cut(full, a, b, out)
+                    key = f"{base}-{lid}.mp3"
+                    with open(out, "rb") as f:
+                        media.put(key, f.read(), "audio/mpeg")
+                    entries[lid] = {"text": text, "hash": h, "key": key, "words": [[w, t] for w, t in words]}
+        sv.update(lambda st, lg=lang, e=entries: st.setdefault("voice", {}).__setitem__(lg, e), res.cost_usd)
     return costs
 
 
+def music_prompt(state: dict[str, Any]) -> str:
+    plan = state.get("plan") or {}
+    if (state.get("voiceChoice") or {}).get("mood") or not plan.get("music"):
+        return MOODS[mood_of(state)]["music"] + ", instrumental, no vocals"
+    return str(plan["music"])
+
+
 def run_music(ctx: dict[str, Any], voice_factory: Callable[[], Any], media: Any, sv: Saver) -> list[dict[str, Any]]:
-    """배경음악은 한 번만 시도해요. 키에 음악 권한이 없으면 낮은 울림으로 대신하고 그 사실을 남겨요."""
-    if "music" in sv.state or not (sv.state.get("plan") or {}).get("music"):
+    """배경음악. 같은 지시로 만든 음악이 있으면 다시 만들지 않아요.
+    키에 음악 권한이 없으면 낮은 울림으로 대신하고 그 사실을 남겨요 (권한 오류는 돈이 들지 않아서 다음에 다시 시도해요)."""
+    prompt = music_prompt(sv.state)
+    if sv.state.get("music") and sv.state.get("musicFor") == prompt:
         return []
     _report(ctx, "배경음악 만드는 중")
     try:
-        res = voice_factory().music(sv.state["plan"]["music"], 32)
+        res = voice_factory().music(prompt, 32)
     except PermanentMediaError as e:
         sv.update(lambda st, msg=str(e)[:300]: st.update({"music": None, "musicNote": msg}))
         return []
-    key = f"series/{ctx['series']['id']}/promo/{ctx['promo_id']}/music-{ctx['job_id'][:8]}.mp3"
+    key = f"series/{ctx['series']['id']}/promo/{ctx['promo_id']}/music-{_line_hash(prompt)}.mp3"
     media.put(key, res.data, "audio/mpeg")
-    sv.update(lambda st, k=key: st.update({"music": k, "musicNote": ""}), res.cost_usd)
+    sv.update(lambda st, k=key: st.update({"music": k, "musicNote": "", "musicFor": prompt}), res.cost_usd)
     return [res.cost_entry()]
 
 

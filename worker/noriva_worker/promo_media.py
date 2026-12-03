@@ -22,9 +22,10 @@ CLIP_SECONDS = 5
 # ElevenLabs는 구독 크레딧이라 호출마다 청구되지 않아요. Creator 요금제($22 / 10만 크레딧) 기준 어림값으로 적어요.
 TTS_PRICE_PER_1K_CHARS = 0.22
 MUSIC_PRICE_PER_MINUTE = 0.8
-TTS_MODEL = "eleven_multilingual_v2"
-# 기본 내레이터 (ElevenLabs 기본 목소리). NORIVA_PROMO_VOICE_EN / _KO로 바꿀 수 있어요
-DEFAULT_VOICES = {"en": "pFZP5JQG7iQjIQuC4Bku", "ko": "pFZP5JQG7iQjIQuC4Bku"}
+# 감정 표현이 좋고 [whispering] 같은 연기 지시(오디오 태그)를 알아듣는 모델 (2026-12 기준 최신)
+TTS_MODEL = os.environ.get("NORIVA_PROMO_TTS_MODEL", "eleven_v4")
+# 작품 분위기를 모를 때 쓰는 기본 내레이터 (서정·신비). 분위기별 목소리는 promo.MOODS
+DEFAULT_VOICES = {"en": "jv41DhCf464zw0TI7I1w", "ko": "1BZBO072RKJTzZcDjRox"}
 
 
 def _key(name: str) -> str:
@@ -71,7 +72,7 @@ class VideoGen(Protocol):
 
 
 class Voice(Protocol):
-    def speak(self, text: str, lang: str) -> MediaResult: ...
+    def speak(self, text: str, lang: str, voice: str | None = None) -> MediaResult: ...
 
     def music(self, prompt: str, seconds: float) -> MediaResult: ...
 
@@ -88,7 +89,24 @@ def _data_uri(image: bytes, max_side: int = 1280) -> str:
 
 def _permanent(status: int, text: str) -> bool:
     t = text.lower()
-    return status in (401, 402, 403) or "balance" in t or "credit" in t or "quota" in t or "missing the permission" in t
+    return (
+        status in (401, 402, 403)
+        or any(w in t for w in ("balance", "credit", "quota", "missing the permission", "invalid_api_key", "authentication_error"))
+    )
+
+
+def _why(text: str) -> str:
+    """대표가 할 일을 쉬운 말로 (원문은 뒤에 짧게)."""
+    t = text.lower()
+    if "api_key_id_used_as_api_key" in t:
+        return "키 ID가 들어 있어요. sk_로 시작하는 실제 키 값을 넣어 주세요 (키를 만들 때 한 번만 보여요)."
+    if "invalid_api_key" in t or "authentication" in t or "unauthorized" in t:
+        return "키가 맞지 않아요. AWS 비밀 값의 키를 확인해 주세요."
+    if "missing the permission" in t:
+        return "키에 이 기능 권한이 꺼져 있어요. 키 설정에서 권한을 켜 주세요."
+    if any(w in t for w in ("balance", "credit", "quota")):
+        return "크레딧이 부족해요. 충전한 뒤 다시 눌러 주세요."
+    return "키와 크레딧을 확인해 주세요."
 
 
 class FalVideo:
@@ -112,7 +130,7 @@ class FalVideo:
         r = self.http.post(f"https://queue.fal.run/{self.model}", json=body, headers=self.headers)
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
-                raise PermanentMediaError(f"영상 모델 오류 {r.status_code}: fal 크레딧이나 키를 확인해 주세요. {r.text[:300]}")
+                raise PermanentMediaError(f"영상 모델(fal) 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         job = r.json()
         start = time.monotonic()
@@ -143,30 +161,29 @@ class ElevenLabs:
         self.http = httpx.Client(timeout=180)
         self.headers = {"xi-api-key": key}
 
-    def speak(self, text: str, lang: str) -> MediaResult:
-        voice = self.voices.get(lang) or self.voices["en"]
-        r = self.http.post(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps",
-            headers=self.headers,
-            json={"text": text, "model_id": TTS_MODEL,
-                  "voice_settings": {"stability": 0.45, "similarity_boost": 0.8, "style": 0.35}},
-        )
+    def speak(self, text: str, lang: str, voice: str | None = None) -> MediaResult:
+        """한 번에 이어서 읽어요. extra["spans"]는 낱말별 (낱말, 시작, 끝) 초. [태그]도 낱말로 들어 있어요."""
+        voice = voice or self.voices.get(lang) or self.voices["en"]
+        body: dict[str, Any] = {"text": text, "model_id": TTS_MODEL}
+        if TTS_MODEL == "eleven_multilingual_v2":
+            body["voice_settings"] = {"stability": 0.45, "similarity_boost": 0.8, "style": 0.35}
+        r = self.http.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps", headers=self.headers, json=body)
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
-                raise PermanentMediaError(f"ElevenLabs 오류 {r.status_code}: 키 권한이나 크레딧을 확인해 주세요. {r.text[:300]}")
+                raise PermanentMediaError(f"ElevenLabs 내레이션 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         j = r.json()
-        words = words_from_alignment(j.get("alignment") or {})
+        al = j.get("alignment") or {}
         chars = len(text)
         return MediaResult(base64.b64decode(j["audio_base64"]), "elevenlabs", TTS_MODEL, {"characters": chars},
-                           chars / 1000 * TTS_PRICE_PER_1K_CHARS, {"words": words})
+                           chars / 1000 * TTS_PRICE_PER_1K_CHARS, {"words": words_from_alignment(al), "spans": spans_from_alignment(al), "voice": voice})
 
     def music(self, prompt: str, seconds: float) -> MediaResult:
         ms = int(max(10, min(120, seconds)) * 1000)
         r = self.http.post("https://api.elevenlabs.io/v1/music", headers=self.headers, json={"prompt": prompt, "music_length_ms": ms})
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
-                raise PermanentMediaError(f"ElevenLabs 음악 오류 {r.status_code}: {r.text[:300]}")
+                raise PermanentMediaError(f"ElevenLabs 음악 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         return MediaResult(r.content, "elevenlabs", "music_v1", {"seconds": ms / 1000}, ms / 60000 * MUSIC_PRICE_PER_MINUTE)
 
@@ -186,4 +203,24 @@ def words_from_alignment(a: dict[str, Any]) -> list[tuple[str, float]]:
         cur += ch
     if cur:
         out.append((cur, float(st or 0)))
+    return out
+
+
+def spans_from_alignment(a: dict[str, Any]) -> list[tuple[str, float, float]]:
+    """낱말별 (낱말, 시작, 끝) 초. 한 번에 읽은 녹음을 줄마다 자를 때 써요."""
+    out: list[tuple[str, float, float]] = []
+    cur, st, en = "", None, 0.0
+    ends = a.get("character_end_times_seconds") or a.get("character_start_times_seconds") or []
+    for ch, t, e in zip(a.get("characters") or [], a.get("character_start_times_seconds") or [], ends):
+        if ch.isspace():
+            if cur:
+                out.append((cur, float(st or 0), float(en)))
+            cur, st = "", None
+            continue
+        if st is None:
+            st = t
+        cur += ch
+        en = e
+    if cur:
+        out.append((cur, float(st or 0), float(en)))
     return out
