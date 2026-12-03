@@ -4,6 +4,8 @@ import type { SeriesFormat } from "./pipeline";
 export const COMPANY_KO = "주식회사 제이엠비코퍼레이션";
 export const COMPANY_EN = "Jmbcorp Co., Ltd.";
 export const STUDIO_NAME = "NORIVA 스튜디오";
+/** AI 크레딧의 이름 칸 기본값. 독자 화면에는 쓴 도구(aiTool)가 있으면 그것을 보여 줘요. */
+export const AI_CREDIT_NAME = "AI 도구";
 
 export type CreditKind = "company" | "human" | "ai" | "work";
 export type CreditBasis = "" | "contract" | "public_domain" | "own";
@@ -35,7 +37,7 @@ export const CREDIT_ROLES: Record<string, RoleInfo> = {
   story: { ko: "글", en: "Story", need: "always", kind: "company", hint: "스토리와 본문을 쓴 사람이나 회사" },
   art: { ko: "그림", en: "Art", need: "webtoon", kind: "company", hint: "작화" },
   rights: { ko: "저작권자", en: "Copyright", need: "always", kind: "company", hint: "작품의 권리를 가진 회사" },
-  ai: { ko: "AI 제작 표시", en: "Made with AI", need: "always", kind: "ai", hint: "AI 협업 제작 사실과 쓴 도구" },
+  ai: { ko: "AI 도구 활용", en: "AI-assisted", need: "always", kind: "ai", hint: "작가를 도운 AI 도구 (AI는 작가로 올리지 않아요)" },
   original: { ko: "원작", en: "Original work", need: "optional", kind: "work", hint: "각색한 원작이 있을 때. 이용 근거가 꼭 있어야 해요" },
   person: { ko: "참여", en: "Contributor", need: "optional", kind: "human", hint: "외주 작가, 감수자 등 사람 참여자 (실명이나 필명)" },
   style: { ko: "화풍", en: "Art style", need: "optional", kind: "company", hint: "작품 고유 화풍 이름" },
@@ -83,7 +85,7 @@ export function defaultCredits(format: SeriesFormat): Credit[] {
   const rows = [base("story", STUDIO_NAME, 10)];
   if (format === "webtoon") rows.push(base("art", STUDIO_NAME, 20));
   rows.push(
-    base("ai", "AI 협업 제작", 80, {
+    base("ai", AI_CREDIT_NAME, 80, {
       aiTool: format === "webtoon" ? "글: Claude, 그림: 이미지 생성 AI" : "글: Claude",
     }),
     base("rights", COMPANY_KO, 90),
@@ -111,7 +113,7 @@ export function creditBlockers(credits: Credit[], format: SeriesFormat): string[
     }
     if (c.role === "person" && !c.name.trim()) out.push("이름이 빈 사람 참여자가 있어요");
     if (c.role === "custom" && !c.label.trim()) out.push("직접 입력한 크레딧에 역할 이름이 없어요");
-    if (c.kind === "human" && c.role === "ai") out.push("AI 제작 표시는 사람으로 적을 수 없어요");
+    if (c.kind === "human" && c.role === "ai") out.push("AI 도구 활용 항목은 사람으로 적을 수 없어요");
   }
   return out;
 }

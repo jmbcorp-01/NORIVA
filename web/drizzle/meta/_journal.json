@@ -162,6 +162,13 @@
       "when": 1796274402030,
       "tag": "0022_promo_videos",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796288220254,
+      "tag": "0023_credits_ai_label",
+      "breakpoints": true
     }
   ]
 }

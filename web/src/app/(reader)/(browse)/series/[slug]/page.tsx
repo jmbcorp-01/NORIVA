@@ -247,8 +247,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
               <div key={c.id ?? i} className="contents">
                 <dt className="text-ink-faint">{roleLabel(c, locale)}</dt>
                 <dd className="text-ink-soft">
-                  {c.name}
-                  {c.aiTool ? ` (${c.aiTool})` : ""}
+                  {c.role === "ai" && c.aiTool ? c.aiTool : c.name}
+                  {c.role !== "ai" && c.aiTool ? ` (${c.aiTool})` : ""}
                   {c.fromEpisode ? ` · ${t.episodes(c.fromEpisode)}~` : ""}
                 </dd>
               </div>
