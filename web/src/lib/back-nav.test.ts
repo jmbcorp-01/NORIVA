@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 import { DICT } from "./i18n";
-import { backAction, pageTitle, showBack, subTitleKey } from "./back-nav";
+import { backAction, lastBrowsePath, noteBrowsePath, pageTitle, showBack, subTitleKey, viewerBackAction } from "./back-nav";
 
 describe("뒤로 가기", () => {
   it("탭 첫 화면은 큰 머리막대, 그 밖은 안쪽 화면", () => {
@@ -31,5 +31,24 @@ describe("뒤로 가기", () => {
     expect(backAction(true, "/series/abc")).toBe("back");
     expect(backAction(false, "/series/abc")).toBe("home");
     expect(backAction(false, "/")).toBe("exit");
+  });
+});
+
+describe("회차 화면에서 작품 상세로 돌아가기", () => {
+  it("바로 앞이 그 작품 상세면 기록을 되돌려요 (상세 → 회차 → 상세 반복을 막아요)", () => {
+    expect(viewerBackAction("/series/abc", "/series/abc")).toBe("back");
+    expect(viewerBackAction("/series/abc", "/series/abc/")).toBe("back");
+  });
+  it("다른 곳에서 왔거나 모르면 회차 자리를 상세로 바꿔요", () => {
+    expect(viewerBackAction(null, "/series/abc")).toBe("replace");
+    expect(viewerBackAction("/", "/series/abc")).toBe("replace");
+    expect(viewerBackAction("/library", "/series/abc")).toBe("replace");
+    expect(viewerBackAction("/series/other", "/series/abc")).toBe("replace");
+  });
+  it("머리막대 화면을 지날 때마다 마지막 화면을 기억해요", () => {
+    noteBrowsePath("/");
+    noteBrowsePath("/series/abc/");
+    expect(lastBrowsePath()).toBe("/series/abc");
+    expect(viewerBackAction(lastBrowsePath(), "/series/abc")).toBe("back");
   });
 });

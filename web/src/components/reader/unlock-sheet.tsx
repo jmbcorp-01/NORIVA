@@ -31,7 +31,7 @@ export function UnlockSheet(p: {
   const opt = "flex items-center gap-3 rounded-[8px] border p-3.5";
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
-      <Link href={p.closeHref} scroll={false} aria-label={t.close} className="absolute inset-0 bg-[rgba(20,18,16,.52)]" />
+      <Link href={p.closeHref} replace scroll={false} aria-label={t.close} className="absolute inset-0 bg-[rgba(20,18,16,.52)]" />
       <div className="relative w-full max-w-[480px] rounded-t-[18px] bg-paper-raised px-5 pb-[calc(24px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2.5 md:rounded-[14px] md:pb-6">
         <div className="mx-auto mb-4 h-[5px] w-[38px] rounded-full bg-line-strong md:hidden" />
         <p className="text-[12px] text-ink-faint">{p.seriesTitle}</p>
