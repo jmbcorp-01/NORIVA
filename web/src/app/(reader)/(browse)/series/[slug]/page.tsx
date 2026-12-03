@@ -17,6 +17,7 @@ import { currentReader } from "@/lib/reader-auth";
 import { LevelBadge } from "@/components/reader/level-badge";
 import { withFormat } from "@/lib/reader-format";
 import { publishedPromo } from "@/lib/promo-store";
+import { TrailerHero } from "@/components/reader/trailer-hero";
 
 export const dynamic = "force-dynamic";
 
@@ -65,22 +66,39 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   const waitCard = s.sale.paid && s.sale.waitFree && !s.sale.isDummy;
   const ready = !rights?.waitFreeReadyAt || rights.waitFreeReadyAt <= new Date();
   const heroSrc = mediaUrl(s.cover);
+  const trailerProps = trailer
+    ? {
+        video: mediaUrl(trailer.small),
+        poster: mediaUrl(trailer.poster),
+        cover: heroSrc || mediaUrl(trailer.poster),
+        labels: { watch: t.trailerWatch, soundOn: t.soundOn, soundOff: t.soundOff, close: t.trailerClose },
+      }
+    : null;
 
   return (
     <>
       <div className="relative md:px-4 md:pt-6">
         {/* 휴대폰: 표지를 위에 크게. 태블릿·PC: 표지 왼쪽, 설명 오른쪽 */}
-        <div className="relative h-[300px] overflow-hidden md:hidden">
-          {heroSrc ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={heroSrc} alt="" className="h-full w-full object-cover object-[50%_30%]" />
-          ) : (
-            <div className="h-full w-full bg-[#2f3a40]" />
-          )}
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_45%,var(--paper)_98%)]" />
-        </div>
+        {/* 예고편이 있으면 넷플릭스처럼 위쪽에서 소리 없이 재생돼요 */}
+        {trailerProps ? (
+          <TrailerHero {...trailerProps} variant="band" className="h-[min(125vw,520px)] md:hidden" />
+        ) : (
+          <div className="relative h-[300px] overflow-hidden md:hidden">
+            {heroSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={heroSrc} alt="" className="h-full w-full object-cover object-[50%_30%]" />
+            ) : (
+              <div className="h-full w-full bg-[#2f3a40]" />
+            )}
+            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_45%,var(--paper)_98%)]" />
+          </div>
+        )}
         <div className="relative -mt-16 px-4 md:mt-0 md:grid md:grid-cols-[260px_1fr] md:gap-8 md:px-0 lg:grid-cols-[300px_1fr]">
-          <Cover src={s.cover} title={s.title} eager titled className="hidden md:block" />
+          {trailerProps ? (
+            <TrailerHero {...trailerProps} variant="card" className="hidden aspect-[3/4] rounded-[5px] md:block" />
+          ) : (
+            <Cover src={s.cover} title={s.title} eager titled className="hidden md:block" />
+          )}
           <div>
             <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft">
               {s.sale.isDummy ? <Badge kind="sample" t={t} /> : null}
@@ -150,21 +168,6 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             <p className="text-[11px] tracking-[0.14em] text-ink-faint">{t.rootNote}</p>
             <p className="mt-1.5 text-[14px] leading-relaxed text-ink-soft">{s.rootNote}</p>
           </div>
-        </section>
-      ) : null}
-
-      {trailer ? (
-        <section className="px-4 pt-6 md:pt-8" aria-label={t.trailer}>
-          <p className="mb-2 text-[11px] tracking-[0.14em] text-ink-faint">{t.trailer}</p>
-          {/* 세로 예고편. 누르기 전에는 받지 않아요 (데이터 절약) */}
-          <video
-            src={mediaUrl(trailer.small)}
-            poster={mediaUrl(trailer.poster)}
-            controls
-            playsInline
-            preload="none"
-            className="aspect-[9/16] w-full max-w-[320px] rounded-[8px] bg-black"
-          />
         </section>
       ) : null}
 
