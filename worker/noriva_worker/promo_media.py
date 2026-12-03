@@ -22,9 +22,10 @@ CLIP_SECONDS = 5
 # ElevenLabs는 구독 크레딧이라 호출마다 청구되지 않아요. Creator 요금제($22 / 10만 크레딧) 기준 어림값으로 적어요.
 TTS_PRICE_PER_1K_CHARS = 0.22
 MUSIC_PRICE_PER_MINUTE = 0.8
-TTS_MODEL = "eleven_multilingual_v2"
-# 기본 내레이터 (ElevenLabs 기본 목소리). NORIVA_PROMO_VOICE_EN / _KO로 바꿀 수 있어요
-DEFAULT_VOICES = {"en": "pFZP5JQG7iQjIQuC4Bku", "ko": "pFZP5JQG7iQjIQuC4Bku"}
+# 감정 표현이 좋고 [whispering] 같은 연기 지시(오디오 태그)를 알아듣는 모델 (2026-12 기준 최신)
+TTS_MODEL = os.environ.get("NORIVA_PROMO_TTS_MODEL", "eleven_v4")
+# 작품 분위기를 모를 때 쓰는 기본 내레이터 (서정·신비). 분위기별 목소리는 promo.MOODS
+DEFAULT_VOICES = {"en": "jv41DhCf464zw0TI7I1w", "ko": "1BZBO072RKJTzZcDjRox"}
 
 
 def _key(name: str) -> str:
@@ -71,7 +72,7 @@ class VideoGen(Protocol):
 
 
 class Voice(Protocol):
-    def speak(self, text: str, lang: str) -> MediaResult: ...
+    def speak(self, text: str, lang: str, voice: str | None = None) -> MediaResult: ...
 
     def music(self, prompt: str, seconds: float) -> MediaResult: ...
 
@@ -160,23 +161,22 @@ class ElevenLabs:
         self.http = httpx.Client(timeout=180)
         self.headers = {"xi-api-key": key}
 
-    def speak(self, text: str, lang: str) -> MediaResult:
-        voice = self.voices.get(lang) or self.voices["en"]
-        r = self.http.post(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps",
-            headers=self.headers,
-            json={"text": text, "model_id": TTS_MODEL,
-                  "voice_settings": {"stability": 0.45, "similarity_boost": 0.8, "style": 0.35}},
-        )
+    def speak(self, text: str, lang: str, voice: str | None = None) -> MediaResult:
+        """한 번에 이어서 읽어요. extra["spans"]는 낱말별 (낱말, 시작, 끝) 초. [태그]도 낱말로 들어 있어요."""
+        voice = voice or self.voices.get(lang) or self.voices["en"]
+        body: dict[str, Any] = {"text": text, "model_id": TTS_MODEL}
+        if TTS_MODEL == "eleven_multilingual_v2":
+            body["voice_settings"] = {"stability": 0.45, "similarity_boost": 0.8, "style": 0.35}
+        r = self.http.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps", headers=self.headers, json=body)
         if r.status_code >= 400:
             if _permanent(r.status_code, r.text):
                 raise PermanentMediaError(f"ElevenLabs 내레이션 오류: {_why(r.text)} ({r.status_code} {r.text[:200]})")
             r.raise_for_status()
         j = r.json()
-        words = words_from_alignment(j.get("alignment") or {})
+        al = j.get("alignment") or {}
         chars = len(text)
         return MediaResult(base64.b64decode(j["audio_base64"]), "elevenlabs", TTS_MODEL, {"characters": chars},
-                           chars / 1000 * TTS_PRICE_PER_1K_CHARS, {"words": words})
+                           chars / 1000 * TTS_PRICE_PER_1K_CHARS, {"words": words_from_alignment(al), "spans": spans_from_alignment(al), "voice": voice})
 
     def music(self, prompt: str, seconds: float) -> MediaResult:
         ms = int(max(10, min(120, seconds)) * 1000)
@@ -203,4 +203,24 @@ def words_from_alignment(a: dict[str, Any]) -> list[tuple[str, float]]:
         cur += ch
     if cur:
         out.append((cur, float(st or 0)))
+    return out
+
+
+def spans_from_alignment(a: dict[str, Any]) -> list[tuple[str, float, float]]:
+    """낱말별 (낱말, 시작, 끝) 초. 한 번에 읽은 녹음을 줄마다 자를 때 써요."""
+    out: list[tuple[str, float, float]] = []
+    cur, st, en = "", None, 0.0
+    ends = a.get("character_end_times_seconds") or a.get("character_start_times_seconds") or []
+    for ch, t, e in zip(a.get("characters") or [], a.get("character_start_times_seconds") or [], ends):
+        if ch.isspace():
+            if cur:
+                out.append((cur, float(st or 0), float(en)))
+            cur, st = "", None
+            continue
+        if st is None:
+            st = t
+        cur += ch
+        en = e
+    if cur:
+        out.append((cur, float(st or 0), float(en)))
     return out

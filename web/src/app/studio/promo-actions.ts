@@ -8,7 +8,7 @@ import type { PromoState } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
 import { StudioError } from "@/lib/studio";
 import { enqueueJob } from "@/lib/queue";
-import { PROMO_BUDGET_USD, PROMO_LANGS, estimateRender, pickedShots } from "@/lib/promo";
+import { PROMO_BUDGET_USD, PROMO_LANGS, estimateRender, isMood, pickedShots } from "@/lib/promo";
 import { activePromoJob, latestPromo } from "@/lib/promo-store";
 
 const pathOf = (seriesId: string) => `/studio/series/${seriesId}/promo`;
@@ -92,7 +92,18 @@ function applyEdits(state: PromoState, formData: FormData): PromoState {
     }
     return { ...s, picked: !!s.still && picks.has(s.id), narration };
   });
-  return { ...state, shots };
+  if (!formData.has("mood")) return { ...state, shots };
+  // 분위기·목소리: 비우면 AI가 고른 분위기를 따라요. 목소리 id는 ElevenLabs 목소리 id (영문·숫자 20자 안팎)
+  const mood = String(formData.get("mood") ?? "");
+  const voiceChoice: NonNullable<PromoState["voiceChoice"]> = {};
+  if (isMood(mood)) voiceChoice.mood = mood;
+  for (const lang of PROMO_LANGS) {
+    const v = String(formData.get(`voice_${lang}`) ?? "").trim();
+    if (!v) continue;
+    if (!/^[A-Za-z0-9]{16,32}$/.test(v)) throw new StudioError("목소리 id가 맞지 않아요. ElevenLabs 목소리 페이지의 ID(영문·숫자)를 넣어 주세요");
+    voiceChoice[lang] = v;
+  }
+  return { ...state, shots, voiceChoice };
 }
 
 /** 컷 고르기와 내레이션 고치기를 저장해요 (돈 안 듦). 바뀐 줄만 영상 만들기 때 목소리를 다시 만들어요 */
