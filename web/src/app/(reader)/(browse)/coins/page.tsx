@@ -6,7 +6,7 @@ import { LanternIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
 import { isAppRequest } from "@/lib/app-shell";
-import { paddleConfigured } from "@/lib/paddle";
+import { creemConfigured } from "@/lib/creem";
 import { tossConfigured } from "@/lib/toss";
 import { activeProducts, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
@@ -23,9 +23,9 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const sp = await searchParams;
   const [w, products] = await Promise.all([wallet(reader.id), activeProducts()]);
   // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제 안내는 하지 않아요)
-  // 웹: 토스 결제 → 시험 결제(개발·시험 서버만) → Paddle이 켜졌으면 등불은 앱에서만 (Paddle은 등불 같은 충전식 화폐를 팔 수 없어요)
+  // 웹: 토스 결제 → 시험 결제(개발·시험 서버만) → 웹 패스(Creem)가 켜졌으면 등불은 앱에서만 (판매 대행사는 등불 같은 충전식 화폐를 팔지 않아요)
   const app = await isAppRequest();
-  const webPass = !app && paddleConfigured();
+  const webPass = !app && creemConfigured();
   const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : webPass ? "appOnly" : "off";
   const test = mode === "test";
   const next = sp.next && sp.next.startsWith("/series/") ? sp.next : "/coins";
@@ -82,7 +82,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
       <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "appOnly" ? t.coinPayAppOnly : mode === "off" ? t.coinPayOff : null}</p>
 
-      {/* 패스: 웹은 Paddle 키가 있을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
+      {/* 패스: 웹은 Creem 키가 있을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
       {webPass || testPaymentsEnabled() ? (
       <Link href="/pass" className="mt-4 flex items-center gap-3 rounded-[8px] border border-[#d8c5bf] bg-seal-soft p-3.5">
         <div className="flex-1">

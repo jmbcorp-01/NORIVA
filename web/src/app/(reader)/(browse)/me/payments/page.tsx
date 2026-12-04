@@ -9,7 +9,7 @@ import { paymentHistory } from "@/lib/web-pay";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Payment history" };
 
-/** 원화가 아닌 결제(Paddle 달러 등)는 그 통화로 보여요. 금액은 최소 단위(센트)로 적혀 있어요. */
+/** 원화가 아닌 결제(Creem 달러 등)는 그 통화로 보여요. 금액은 최소 단위(센트)로 적혀 있어요. */
 function amountLabel(r: { amountKrw: number; currency: string; amountMinor: number }, locale: "ko" | "en") {
   if (r.currency === "KRW") return DICT[locale].won(r.amountKrw);
   try {
