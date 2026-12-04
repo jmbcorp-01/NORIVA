@@ -39,7 +39,7 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
         </p>
       ) : null}
       <div className="mt-4 rounded-[10px] bg-[#1f2830] p-6 text-[#efe9dd]">
-        <p className="text-[13px] opacity-70">{t.passPrice}</p>
+        <p className="text-[13px] opacity-70">{mode === "web" ? t.passPriceWeb : t.passPrice}</p>
         <p className="mt-1 font-serif text-[24px] font-semibold">{t.passPitch}</p>
         <ul className="mt-4 space-y-2 text-[14px]">
           {t.passPerks.map((x) => (
