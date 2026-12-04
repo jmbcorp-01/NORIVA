@@ -594,7 +594,7 @@ const en: typeof ko = {
   errorSub: "Please try again in a moment.",
   retry: "Try again",
   goHome: "Go home",
-  copyrightLine: "All series are copyright Jmbcorp Co., Ltd. Unauthorized copying or distribution is prohibited.",
+  copyrightLine: "All series are copyright JMB Corporation Unauthorized copying or distribution is prohibited.",
   tabWebtoon: "Webtoons",
   tabNovel: "Novels",
   formatNovel: "Novel",
