@@ -3,7 +3,7 @@
  * 바뀌면 운영 설정(BUSINESS_*)으로 덮어쓸 수 있어요. 비어 있으면 '등록 예정'으로 보여줘요.
  */
 export const COMPANY_KO = "주식회사 제이엠비코퍼레이션";
-export const COMPANY_EN = "Jmbcorp Co., Ltd.";
+export const COMPANY_EN = "JMB Corporation";
 
 type Info = { company: string; ceo: string; regNo: string; salesNo: string; address: string; phone: string; email: string; privacyOfficer: string; hosting: string };
 

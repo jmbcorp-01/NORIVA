@@ -2,7 +2,7 @@
 import type { SeriesFormat } from "./pipeline";
 
 export const COMPANY_KO = "주식회사 제이엠비코퍼레이션";
-export const COMPANY_EN = "Jmbcorp Co., Ltd.";
+export const COMPANY_EN = "JMB Corporation";
 export const STUDIO_NAME = "NORIVA 스튜디오";
 /** AI 크레딧의 이름 칸 기본값. 독자 화면에는 쓴 도구(aiTool)가 있으면 그것을 보여 줘요. */
 export const AI_CREDIT_NAME = "AI 도구";
