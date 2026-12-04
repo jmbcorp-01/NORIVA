@@ -44,6 +44,14 @@ export class NorivaMailStack extends Stack {
       new ses.EmailIdentity(this, "Identity", { identity: ses.Identity.publicHostedZone(zone) });
     }
 
+    // SES가 처음(샌드박스)이면 확인된 주소로만 보낼 수 있어요. 대표 메일을 확인 대상으로 넣어 두면
+    // AWS가 확인 메일을 보내고, 링크를 한 번 누르면 넘기기가 바로 돼요 (정식 승인 전에도)
+    props.forwardTo
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .forEach((addr, i) => new ses.EmailIdentity(this, `ForwardTo${i}`, { identity: ses.Identity.email(addr) }));
+
     // 2) 받은 메일 보관함. 180일 뒤 자동으로 지워요
     const bucket = new s3.Bucket(this, "Inbox", {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
