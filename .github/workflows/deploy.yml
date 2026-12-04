@@ -33,6 +33,10 @@ jobs:
       AWS_REGION: ap-northeast-2
       # 장애 알림 받을 이메일 (저장소 변수 ALERT_EMAIL, docs/monitoring.md)
       ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+      # 고객센터 메일 support@ → 대표 메일로 넘기기 (docs/support-mail.md). SUPPORT_FORWARD_TO가 비어 있으면 만들지 않아요
+      SUPPORT_FORWARD_TO: ${{ vars.SUPPORT_FORWARD_TO }}
+      SUPPORT_MAIL_IDENTITY: ${{ vars.SUPPORT_MAIL_IDENTITY }}
+      SUPPORT_MAIL_RULESET: ${{ vars.SUPPORT_MAIL_RULESET }}
     steps:
       - uses: actions/checkout@v4
 

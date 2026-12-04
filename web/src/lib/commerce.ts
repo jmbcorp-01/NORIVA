@@ -8,6 +8,9 @@ const { coinWallets, coinTransactions, coinProducts, episodeUnlocks, episodes, s
 /** 독자에게 보이는 회차 조건 (reader.ts와 같아요) */
 const visible = sql`${episodes.status} in ('published','scheduled') and ${episodes.publishAt} <= now()`;
 
+/** 웹 패스를 파는 판매 대행사 (구독·결제 기록의 store 값) */
+export const WEB_STORE = "creem";
+
 export class CommerceError extends Error {
   constructor(public code: "not_found" | "no_coins" | "wait" | "excluded" | "sample" | "not_paid" | "disabled" | "store_managed") {
     super(code);
@@ -259,16 +262,16 @@ export async function startTestPass(readerId: string) {
 }
 
 /**
- * 패스 해지. Paddle 구독은 다음 결제일에 해지되도록 Paddle에 요청하고, 그때까지는 그대로 볼 수 있어요.
+ * 패스 해지. 웹(Creem) 구독은 이번 기간 끝에 해지되도록 Creem에 요청하고, 그때까지는 그대로 볼 수 있어요.
  * 시험 패스는 바로 끝나요. 앱 스토어 구독은 각 스토어에서 해지해요.
  */
 export async function cancelPass(readerId: string) {
   const [s] = await db.select().from(subscriptions).where(eq(subscriptions.readerId, readerId));
   if (!s) return;
-  if (s.store === "paddle" && s.externalId) {
-    const { cancelAtPeriodEnd } = await import("./paddle");
+  if (s.store === "creem" && s.externalId) {
+    const { cancelAtPeriodEnd } = await import("./creem");
     await cancelAtPeriodEnd(s.externalId);
-    // updatedAt은 건드리지 않아요: Paddle이 보내는 해지 예약 알림(변경 시각 기준)이 그대로 반영되게
+    // updatedAt은 건드리지 않아요: Creem이 보내는 해지 예약 알림(변경 시각 기준)이 그대로 반영되게
     await db.update(subscriptions).set({ renews: false }).where(eq(subscriptions.readerId, readerId));
     return;
   }
@@ -312,31 +315,40 @@ export async function waitFreeStatus(readerId: string) {
     .where(eq(waitFreeTimers.readerId, readerId));
 }
 
-/** Paddle 구독 알림 반영. 같은 알림이 여러 번 와도 결과가 같아요(마지막 상태로 덮어써요). */
+/** 웹 결제(Creem) 구독 알림 반영. 같은 알림이 여러 번 와도 결과가 같아요(마지막 상태로 덮어써요). */
 export async function applyPassChange(c: { readerId: string; externalId: string; customerId: string | null; status: "active" | "canceled"; expiresAt: Date; renews: boolean; at: Date }) {
   // 탈퇴한 회원이면 건너뛰어요 (구독 행이 회원을 가리켜야 해서)
   const [r] = await db.select({ id: schema.readers.id }).from(schema.readers).where(eq(schema.readers.id, c.readerId));
   if (!r) return false;
-  // updatedAt에 Paddle 쪽 변경 시각을 적고, 그보다 오래된 알림은 덮어쓰지 않아요 (알림은 순서 없이 올 수 있어요)
-  const v = { store: "paddle", status: c.status, expiresAt: c.expiresAt, renews: c.renews, externalId: c.externalId, customerId: c.customerId, updatedAt: c.at };
+  // updatedAt에 Creem 쪽 변경 시각을 적고, 그보다 오래된 알림은 덮어쓰지 않아요 (알림은 순서 없이 올 수 있어요)
+  const v = { store: WEB_STORE, status: c.status, expiresAt: c.expiresAt, renews: c.renews, externalId: c.externalId, customerId: c.customerId, updatedAt: c.at };
   const rows = await db
     .insert(subscriptions)
     .values({ readerId: c.readerId, ...v })
-    .onConflictDoUpdate({ target: subscriptions.readerId, set: v, setWhere: or(ne(subscriptions.store, "paddle"), lte(subscriptions.updatedAt, c.at)) })
+    .onConflictDoUpdate({ target: subscriptions.readerId, set: v, setWhere: or(ne(subscriptions.store, WEB_STORE), lte(subscriptions.updatedAt, c.at)) })
     .returning({ readerId: subscriptions.readerId });
   return rows.length > 0;
 }
 
-/** Paddle 환불·지불 거절 반영. 결제 기록만 바꿔요 (패스는 구독 해지 알림으로 꺼져요). */
-export async function markPaddleRefund(r: { transactionId: string; status: "refunded" | "partial_refunded" }) {
+/** 웹 구독 번호로 회원 찾기 (알림에 회원 표시가 빠졌을 때) */
+export async function readerByWebSubscription(externalId: string): Promise<string | null> {
+  const [s] = await db
+    .select({ readerId: subscriptions.readerId })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.store, WEB_STORE), eq(subscriptions.externalId, externalId)));
+  return s?.readerId ?? null;
+}
+
+/** 웹 결제 환불·지불 거절 반영. 결제 기록만 바꿔요 (패스는 구독 해지 알림으로 꺼져요). */
+export async function markWebRefund(r: { transactionId: string; status: "refunded" | "partial_refunded" }) {
   await db
     .update(payments)
     .set({ status: r.status, updatedAt: new Date() })
-    .where(and(eq(payments.store, "paddle"), eq(payments.storeTransactionId, r.transactionId)));
+    .where(and(eq(payments.store, WEB_STORE), eq(payments.storeTransactionId, r.transactionId)));
 }
 
-/** Paddle 결제 완료 기록 (결제 내역 화면·법정 보관용). 같은 거래는 한 번만 적어요. */
-export async function recordPaddlePayment(p: { readerId: string; transactionId: string; currency: string; amountMinor: number; amountKrw: number; raw: Record<string, unknown> }) {
+/** 웹 결제 완료 기록 (결제 내역 화면·법정 보관용). 같은 거래는 한 번만 적어요. */
+export async function recordWebPayment(p: { readerId: string; transactionId: string; currency: string; amountMinor: number; amountKrw: number; raw: Record<string, unknown> }) {
   const [r] = await db.select({ id: schema.readers.id }).from(schema.readers).where(eq(schema.readers.id, p.readerId));
   await db
     .insert(payments)
@@ -347,7 +359,7 @@ export async function recordPaddlePayment(p: { readerId: string; transactionId: 
       amountKrw: p.amountKrw,
       currency: p.currency,
       amountMinor: p.amountMinor,
-      store: "paddle",
+      store: WEB_STORE,
       storeTransactionId: p.transactionId,
       status: "paid",
       raw: p.raw,

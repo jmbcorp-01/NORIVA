@@ -6,7 +6,9 @@ import { revalidatePath } from "next/cache";
 import { cancelPass, CommerceError, creditPurchase, startTestPass, testPaymentsEnabled } from "@/lib/commerce";
 import { rateLimit } from "@/lib/rate-limit";
 import { isAppRequest } from "@/lib/app-shell";
+import { createCheckout, creemConfigured } from "@/lib/creem";
 import { currentReader } from "@/lib/reader-auth";
+import { siteUrl } from "@/lib/site-url";
 import { tossConfigured } from "@/lib/toss";
 import { startWebOrder } from "@/lib/web-pay";
 
@@ -67,6 +69,21 @@ export async function startPassAction() {
   }
   revalidatePath("/", "layout");
   redirect("/pass");
+}
+
+/** 웹 패스 결제 시작: Creem 결제 창을 만들고 그 주소로 보내요. 결과는 Creem 알림으로만 패스를 켜요 */
+export async function startWebPassAction() {
+  const r = await currentReader();
+  if (!r) redirect(`/login?next=${encodeURIComponent("/pass")}`);
+  if ((await isAppRequest()) || !creemConfigured()) redirect("/pass");
+  if (!(await rateLimit(`pass-checkout:${r.id}`, 10, 60))) redirect("/pass?error=too_many");
+  let url: string | null = null;
+  try {
+    url = await createCheckout({ readerId: r.id, email: r.email, successUrl: `${siteUrl()}/pass?paid=1` });
+  } catch (e) {
+    console.error("pass checkout failed", e instanceof Error ? e.message : e);
+  }
+  redirect(url ?? "/pass?error=checkout_failed");
 }
 
 export async function cancelPassAction() {
