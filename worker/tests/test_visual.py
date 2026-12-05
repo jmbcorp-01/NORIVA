@@ -198,7 +198,11 @@ class FakeModel:
             if getattr(self, "regions", False):
                 data["regions"] = [{"kind": "text", "character_id": "", "x": 10, "y": 10, "w": 30, "h": 30},
                                    {"kind": "face", "character_id": "hana", "x": 40, "y": 20, "w": 20, "h": 20}]
+        elif "verdict" in props:  # 영어판 다듬기 검사 (미국 원어민 편집자)
+            self.polish_tasks = getattr(self, "polish_tasks", []) + [task]
+            data = {"fixes": getattr(self, "polish_fixes", []), "verdict": "자연스러워요"}
         elif "glossary" in props:
+            self.translate_tasks = getattr(self, "translate_tasks", []) + [task]
             data = {"lines": [{"id": "1-0", "en": "That night, the salt would not melt.", "note": ""}, {"id": "2-0", "en": "Why won't this melt?", "note": ""}], "sfx": [{"panel": 2, "en": "skritch"}], "glossary": []}
         elif "bubbles" in props:
             data = {"bubbles": [{"line": 0, "shape": "speech", "x": 10, "y": 5, "w": 40, "h": 12, "has_tail": True, "tail_x": 50, "tail_y": 40}], "sfx": {"present": True, "x": 70, "y": 20, "size": 12, "angle": -10}}
@@ -316,6 +320,8 @@ def test_art_lettering_review_flow(store, tmp_path):
     assert b["tail"] == {"x": 50.0, "y": 40.0}
     assert let["panels"][0]["bubbles"][0]["shape"] == "narration"
     assert let["panels"][1]["sfx"]["text"] == {"ko": "사각", "en": "skritch"}
+    assert let["polish"]["verdict"] == "자연스러워요"
+    assert "L2." in model.translate_tasks[-1]  # 호칭 현지화 규칙
 
     c.execute("update artifacts set status='approved' where id=%s", (let_id,))
     c.execute("insert into banned_terms (kind, term) values ('dialogue_en', 'won''t this')")
@@ -1443,3 +1449,38 @@ def test_camera_text_drops_frame_tilts_the_model_cannot_draw():
     assert camera_text("over-the-shoulder from behind Hana") == "over-the-shoulder from behind Hana"
     p = _panel_prompt("ink", {"shot": "close-up", "camera": "low angle, frame tilted 20 degrees", "description": "Hana"}, [], [], "")
     assert "tilted" not in p and "Camera: low angle." in p and "panel edges are perfectly straight" in p
+
+
+def test_lettering_polish_glossary_banned_and_resume(store, tmp_path):
+    """웹툰 말풍선: 지난 회 용어집을 이어 쓰고, 다듬기를 적용하고, 금지 표현을 세고, 다시 시작하면 번역을 다시 하지 않아요."""
+    from noriva_worker.visual import run_lettering
+
+    media = LocalMedia(str(tmp_path))
+    model = FakeModel()
+    model.polish_fixes = [{"id": "2-0", "find": "", "replace": "Why isn't it melting?", "reason": "더 자연스러운 구어"},
+                          {"id": "9-9", "find": "", "replace": "x", "reason": "없는 대사"}]
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 60), "white").save(buf, "PNG")
+    media.put("p.png", buf.getvalue(), content_type="image/png")
+    art = {"kind": "art", "panels": [
+        {"index": 1, "image": "p.png", "dialogue": [{"speaker": "narration", "text": "그날 밤"}], "sfx": ""},
+        {"index": 2, "image": "p.png", "dialogue": [{"speaker": "hana", "text": "이게 왜 안 녹아?"}], "sfx": "사각"},
+    ]}
+    c = {"guidelines": [], "inputs": [], "input_bodies": {"art": art}, "series": {"id": "s1"}, "episode": {"number": 2}, "artifact_id": "a1",
+         "prev_glossary": [{"ko": "하나", "en": "Hana", "note": "주인공"}, {"term": "옛 모양", "note": "건너뜀"}],
+         "banned_terms": [{"kind": "dialogue_en", "term": "that night"}]}
+    body, costs = run_lettering(c, model, media, ArtSettings(parallel=1))
+    assert "하나 → Hana" in model.translate_tasks[0] and "that night" in model.translate_tasks[0]
+    assert body["panels"][1]["bubbles"][0]["text"]["en"] == "Why isn't it melting?"
+    assert len(body["polish"]["applied"]) == 1
+    assert body["glossary"] == [{"ko": "하나", "en": "Hana", "note": "주인공"}]
+    assert any("that night" in n["note"] for n in body["translation_notes"])
+    n_translate, n_polish = len(model.translate_tasks), len(model.polish_tasks)
+
+    # 같은 결과물을 다시 시작: 저장된 영어 대사를 쓰고 번역·다듬기를 다시 부르지 않아요
+    body2, costs2 = run_lettering(c, model, media, ArtSettings(parallel=1))
+    assert len(model.translate_tasks) == n_translate and len(model.polish_tasks) == n_polish
+    assert body2["panels"][1]["bubbles"][0]["text"]["en"] == "Why isn't it melting?"
+    assert len(costs2) == len(costs)

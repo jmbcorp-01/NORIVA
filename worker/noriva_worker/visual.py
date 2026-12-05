@@ -20,6 +20,7 @@ from .images import (
     IMAGE_MODELS, ImageGen, NoImageError, comic_page_bands, contact_sheet, continue_canvas, crop_region, hw_ratio, match_colors,
     seam_check, thumbnail, to_png, trim_border,
 )
+from .english import LOCALIZE_RULES, POLISH_SCHEMA, apply_line_fixes, banned_hits, banned_terms_en, glossary_text, merge_glossary, polish_task
 from .llm import JSONResult
 from .media import Media
 from .prompts import render_guidelines
@@ -1513,7 +1514,7 @@ TRANSLATE_SCHEMA = _obj(
     {
         "lines": _arr(_obj({"id": _STR, "en": _STR, "note": _STR})),
         "sfx": _arr(_obj({"panel": _INT, "en": _STR})),
-        "glossary": _arr(_obj({"term": _STR, "note": _STR})),
+        "glossary": _arr(_obj({"ko": _STR, "en": _STR, "note": _STR})),
     }
 )
 
@@ -1522,8 +1523,10 @@ TRANSLATE_TASK = """# 과제: ⑧ 말풍선 준비 — 영어 대사
 아래 한국어 대사를 미국 독자가 읽는 자연스러운 영어 구어체로 다시 써라. 직역하지 말고 인물 말투를 지켜라.
 - lines: 모든 id에 하나씩. en은 25단어 이내. note에는 의미가 빠지거나 더해진 곳, 없으면 빈 문자열.
 - sfx: 효과음이 있는 컷마다 영어 의성어.
-- glossary: 처음 나오는 한국 문화 용어와 짧은 풀이.
-
+- glossary: 이번 회에 나온 인물 이름(로마자 표기), 호칭(어떻게 옮겼는지. 예: 선배 → 이름으로 부름), 한국 고유 용어의 한국어 → 영어와 짧은 풀이. 지난 회 용어집 항목도 이어 쓴다.
+{banned}
+{rules}
+{glossary}
 ## 대사 (id [화자] 한국어)
 {lines}
 
@@ -1586,24 +1589,79 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
     en: dict[str, str] = {}
     notes: list[dict[str, str]] = []
     sfx_en: dict[int, str] = {}
-    glossary: list[dict[str, str]] = []
+    prev_glossary = ctx.get("prev_glossary") or []
+    glossary: list[dict[str, str]] = merge_glossary(prev_glossary, [])
+    banned = banned_terms_en(ctx)
+    polish: dict[str, Any] = {}
+    # 영어 대사(번역 + 다듬기)는 끝나면 바로 저장해요. 말풍선 배치 중에 끊겨 다시 시작하면 저장된 대사를 그대로 써요 (CLAUDE.md 1-1)
+    _ep = ctx["episode"]["number"] if ctx.get("episode") else 0
+    ck_base = f"series/{ctx['series']['id']}/ep{_ep:03d}/lettering/{ctx['artifact_id']}/_progress"
     if lines or sfx_in:
-        task = TRANSLATE_TASK.format(
-            lines="\n".join(f"{i} [{sp}] {t}" for i, sp, t in lines) or "(없음)",
-            sfx="\n".join(f"{i}: {t}" for i, t in sfx_in) or "(없음)",
-        )
-        plot = ctx["input_bodies"].get("plot") or {}
-        if isinstance(plot.get("markdown"), str):
-            task += "\n\n## 참고: 승인된 대본 (맥락용)\n" + plot["markdown"][:20000]
-        if ctx.get("instruction"):
-            task += f"\n\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}"
-        _report(ctx, "영어 대사 쓰는 중")
-        r = llm.json(system, task, TRANSLATE_SCHEMA)
-        costs.add(r.result.cost_entry())
-        en = {x["id"]: x["en"] for x in r.data["lines"]}
-        notes = [{"id": x["id"], "note": x["note"]} for x in r.data["lines"] if x.get("note")]
-        sfx_en = {x["panel"]: x["en"] for x in r.data["sfx"]}
-        glossary = r.data["glossary"]
+        saved = _load_json(media, f"{ck_base}/english.json")
+        draft = _load_json(media, f"{ck_base}/draft.json")
+        if saved:
+            costs.extend(saved.get("costs") or [])
+            en, sfx_en = saved["en"], {int(k): v for k, v in saved["sfx_en"].items()}
+            notes, glossary, polish = saved["notes"], saved["glossary"], saved.get("polish") or {}
+        else:
+            if draft:
+                costs.extend(draft.get("costs") or [])
+                data = draft["data"]
+            else:
+                task = TRANSLATE_TASK.format(
+                    banned=("- 영어 금지 표현 (쓰지 않는다): " + "; ".join(banned)) if banned else "",
+                    rules=LOCALIZE_RULES,
+                    glossary=glossary_text(prev_glossary),
+                    lines="\n".join(f"{i} [{sp}] {t}" for i, sp, t in lines) or "(없음)",
+                    sfx="\n".join(f"{i}: {t}" for i, t in sfx_in) or "(없음)",
+                )
+                plot = ctx["input_bodies"].get("plot") or {}
+                if isinstance(plot.get("markdown"), str):
+                    task += "\n\n## 참고: 승인된 대본 (맥락용)\n" + plot["markdown"][:20000]
+                if ctx.get("instruction"):
+                    task += f"\n\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}"
+                _report(ctx, "영어 대사 쓰는 중")
+                r = llm.json(system, task, TRANSLATE_SCHEMA)
+                costs.add(r.result.cost_entry())
+                data = r.data
+                _save_json(media, f"{ck_base}/draft.json", {"data": data, "costs": [r.result.cost_entry()]})
+            en = {x["id"]: x["en"] for x in data["lines"]}
+            notes = [{"id": x["id"], "note": x["note"]} for x in data["lines"] if x.get("note")]
+            sfx_en = {x["panel"]: x["en"] for x in data["sfx"]}
+            glossary = merge_glossary(prev_glossary, data.get("glossary") or [])
+
+            # 다듬기 검사: 미국 원어민 편집자 눈으로 어색한 대사만 고쳐요. 실패해도 번역은 그대로 써요
+            if lines:
+                try:
+                    _report(ctx, "미국 독자 눈으로 다듬는 중")
+                    pr = llm.json(
+                        system,
+                        polish_task(
+                            source="\n".join(f"{i} [{sp}] {t}" for i, sp, t in lines),
+                            english="\n".join(f"{i} {en.get(i, '')}" for i, _, _ in lines),
+                            fix_shape="id는 고칠 대사의 id, replace는 그 말풍선의 고친 영어 대사 전체(25단어 이내), find는 빈 문자열.",
+                            banned=banned,
+                            glossary=glossary,
+                            max_fixes=max(5, len(lines) // 3),
+                        ),
+                        POLISH_SCHEMA,
+                        effort=s.check_effort,
+                        max_tokens=16000,
+                    )
+                    costs.add(pr.result.cost_entry())
+                    en, applied = apply_line_fixes(en, pr.data.get("fixes") or [])
+                    polish = {"verdict": pr.data.get("verdict") or "", "applied": applied}
+                except Exception as e:  # noqa: BLE001 - 다듬기는 덤이에요. 실패해도 번역 결과를 지키고 알려요
+                    polish = {"verdict": "", "applied": [], "error": f"다듬기 검사를 못 했어요: {str(e)[:200]}"}
+            _save_json(
+                media,
+                f"{ck_base}/english.json",
+                {"en": en, "sfx_en": {str(k): v for k, v in sfx_en.items()}, "notes": notes, "glossary": glossary, "polish": polish, "costs": list(costs)},
+            )
+        # 금지 표현이 남았는지 코드로 세요 (돈이 들지 않는 검사)
+        for lid, text in en.items():
+            for term in banned_hits(text, banned):
+                notes.append({"id": lid, "note": f"영어 금지 표현 '{term}'이 들어 있어요. 고친 뒤 승인해 주세요."})
 
     covered_below = {q["join"]["prev"]: q["join"].get("prev_overlap", 0) for q in panels if q.get("join")}
 
@@ -1674,6 +1732,7 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
         "panels": [p for p, _ in results],
         "glossary": glossary,
         "translation_notes": notes,
+        **({"polish": polish} if polish else {}),
     }
     # 작품 문체 프로필의 말풍선 글자 수 상한을 넘은 말풍선 (돈이 들지 않는 글자 세기)
     vc = bubble_checks(body["panels"], voice_of(ctx.get("series")))

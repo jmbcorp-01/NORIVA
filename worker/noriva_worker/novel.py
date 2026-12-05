@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from .llm import TruncatedError
+from .english import LOCALIZE_RULES, POLISH_SCHEMA, apply_text_fixes, banned_hits, banned_terms_en, glossary_text, load_json, merge_glossary, polish_task, save_json
 from .textcheck import write_checked
 from .visual import StageInputError, _arr, _obj, _report
 from .voice import LEVELS, analyze, clamp_level, render_voice, voice_of
@@ -255,9 +256,11 @@ TRANSLATE_TASK = """# 과제: ⑧ 영어판
 5. 한국 문화 용어(굿, 구미호, 도깨비 등)는 처음 나올 때 문장 안에서 짧게 풀어 준다. 각주는 쓰지 않는다
 6. 모바일에서 읽기 좋게 한 문단 1~4문장
 {banned}
+{rules}
+
 출력
 - english: 영어 본문 전체 (마크다운, 첫 줄 제목, 문단 사이 빈 줄)
-- glossary: 이번 회에 나온 인물 이름, 호칭, 고유 용어의 한국어 → 영어 (지난 회 용어집 항목도 포함해서 이어 쓴다)
+- glossary: 이번 회에 나온 인물 이름, 호칭(어떻게 옮겼는지. 예: 선배 → 이름으로 부름), 고유 용어의 한국어 → 영어 (지난 회 용어집 항목도 포함해서 이어 쓴다)
 - notes: 대표가 확인할 것만. meaning(옮기며 뜻이 조금 바뀐 곳), culture(풀이한 문화 용어), name(새로 정한 이름 표기), banned(금지 표현이 원문에 있어 옮기기 곤란한 곳). quote는 한국어 원문 한 문장 이내
 - summary: 대표에게 보여줄 한두 문장 (한국어)
 {glossary}
@@ -276,53 +279,86 @@ def _paragraphs(text: str) -> list[str]:
     return out
 
 
-def run_translate(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def run_translate(ctx: dict[str, Any], writer: Any, system: str, media: Any = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     src = (ctx.get("input_bodies") or {}).get("copyedit") or {}
     source = src.get("markdown") if isinstance(src, dict) else None
     # 돈을 쓰기 전에 막아요 (CLAUDE.md 1-5): 승인된 퇴고본이 없으면 부르지 않아요
     if not isinstance(source, str) or not source.strip():
         raise StageInputError("승인된 ⑦ 퇴고본이 없어요. ⑦ 퇴고·교정을 먼저 승인해 주세요.")
     ko_paras = _paragraphs(source)
-    banned = [t["term"] for t in ctx.get("banned_terms") or [] if t.get("kind") == "dialogue_en"]
+    banned = banned_terms_en(ctx)
     prev_glossary = ctx.get("prev_glossary") or []
-    glossary = (
-        "\n## 지난 회 용어집 (그대로 쓴다)\n" + "\n".join(f"- {g.get('ko', '')} → {g.get('en', '')}" for g in prev_glossary if g.get("ko")) + "\n"
-        if prev_glossary
-        else ""
-    )
-    inputs = "".join(f"\n## 참고: {label}\n{text}\n" for label, text in ctx.get("inputs") or [] if label != "퇴고본")
-    task = TRANSLATE_TASK.format(
-        ko_paragraphs=len(ko_paras),
-        banned=("7. 영어 금지 표현 (쓰지 않는다): " + "; ".join(banned) + "\n") if banned else "",
-        glossary=glossary,
-        source=source,
-        inputs=inputs,
-        instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
-    )
-    _report(ctx, "영어로 옮기는 중")
-    r = writer.json(system, task, TRANSLATE_SCHEMA, max_tokens=32000)
-    data = r.data
+    # 번역과 다듬기는 따로 돈이 들어요. 번역이 끝나면 바로 저장하고, 다시 시작하면 저장된 번역을 써요 (CLAUDE.md 1-1)
+    ep = (ctx.get("episode") or {}).get("number") or 0
+    ck = f"series/{(ctx.get('series') or {}).get('id', 'x')}/ep{ep:03d}/translate/{ctx.get('artifact_id', 'x')}/_progress"
+    saved = load_json(media, f"{ck}/draft.json")
+    costs: list[dict[str, Any]] = []
+    if saved and saved.get("data", {}).get("english"):
+        data, costs = saved["data"], list(saved.get("costs") or [])
+    else:
+        inputs = "".join(f"\n## 참고: {label}\n{text}\n" for label, text in ctx.get("inputs") or [] if label != "퇴고본")
+        task = TRANSLATE_TASK.format(
+            ko_paragraphs=len(ko_paras),
+            banned=("7. 영어 금지 표현 (쓰지 않는다): " + "; ".join(banned) + "\n") if banned else "",
+            rules=LOCALIZE_RULES,
+            glossary=glossary_text(prev_glossary),
+            source=source,
+            inputs=inputs,
+            instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
+        )
+        _report(ctx, "영어로 옮기는 중")
+        r = writer.json(system, task, TRANSLATE_SCHEMA, max_tokens=32000)
+        data = r.data
+        costs = [r.result.cost_entry()]
+        if not (data.get("english") or "").strip():
+            raise RuntimeError("영어판 본문이 비어 있어요. 다시 생성해 주세요.")
+        save_json(media, f"{ck}/draft.json", {"data": data, "costs": costs})
     english = (data.get("english") or "").strip()
-    if not english:
-        raise RuntimeError("영어판 본문이 비어 있어요. 다시 생성해 주세요.")
+    glossary = merge_glossary(prev_glossary, data.get("glossary") or [])
+
+    # 다듬기 검사: 미국 원어민 편집자 눈으로 어색한 곳만 고쳐요. 실패해도 번역은 그대로 써요
+    polish: dict[str, Any] = {}
+    try:
+        _report(ctx, "미국 독자 눈으로 다듬는 중")
+        pr = writer.json(
+            system,
+            polish_task(
+                source=source,
+                english=english,
+                fix_shape="find는 영어판에 있는 그대로 옮긴 짧은 구절(한 문장 이내, 본문에 한 번만 나오는 것), replace는 바꿀 말, id는 빈 문자열.",
+                banned=banned,
+                glossary=glossary,
+                max_fixes=40,
+            ),
+            POLISH_SCHEMA,
+            effort="medium",
+            max_tokens=16000,
+        )
+        costs.append(pr.result.cost_entry())
+        english, applied, skipped = apply_text_fixes(english, pr.data.get("fixes") or [])
+        polish = {"verdict": pr.data.get("verdict") or "", "applied": applied, "skipped": skipped}
+    except Exception as e:  # noqa: BLE001 - 다듬기는 덤이에요. 크레딧 부족 같은 오류는 번역 결과를 지키고 알려요
+        polish = {"verdict": "", "applied": [], "skipped": [], "error": f"다듬기 검사를 못 했어요: {str(e)[:200]}"}
+
     en_paras = _paragraphs(english)
     words = len(re.findall(r"[A-Za-z0-9'’-]+", english))
     notes = list(data.get("notes") or [])
-    lower = english.lower()
-    for term in banned:
-        if term and term.lower() in lower:
-            notes.append({"kind": "banned", "quote": term, "note": f"영어 금지 표현 '{term}'이 들어 있어요. 고친 뒤 승인해 주세요."})
+    for term in banned_hits(english, banned):
+        notes.append({"kind": "banned", "quote": term, "note": f"영어 금지 표현 '{term}'이 들어 있어요. 고친 뒤 승인해 주세요."})
     if abs(len(en_paras) - len(ko_paras)) > max(3, len(ko_paras) * 0.2):
         notes.append(
             {"kind": "length", "quote": "", "note": f"문단 수가 한국어판({len(ko_paras)}개)과 많이 달라요({len(en_paras)}개). 빠진 곳이 없는지 확인해 주세요."}
         )
+    if polish.get("error"):
+        notes.append({"kind": "meaning", "quote": "", "note": polish["error"]})
     body = {
         "stage": "translate",
         "kind": "translate",
         "markdown": english,
-        "glossary": data.get("glossary") or prev_glossary,
+        "glossary": glossary,
         "notes": notes,
         "summary": data.get("summary") or "",
+        "polish": polish,
         "stats": {"words": words, "paragraphs": len(en_paras), "ko_paragraphs": len(ko_paras)},
     }
-    return body, [r.result.cost_entry()]
+    return body, costs

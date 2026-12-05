@@ -51,7 +51,7 @@ def run_stage(stage: str, ctx: dict[str, Any], tools: Tools) -> tuple[dict[str, 
     if stage == "copyedit":
         return run_copyedit(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
     if stage == "translate":
-        return run_translate(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
+        return run_translate(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), tools.media)
     if stage in TEXT_STAGES:
         return write_checked(stage, ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx))
     if stage == "art":

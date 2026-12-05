@@ -144,8 +144,44 @@ export type TranslateBody = {
   glossary?: Term[];
   notes?: Note[];
   summary?: string;
+  polish?: Polish;
   stats?: { words: number; paragraphs: number; ko_paragraphs: number };
 };
+
+type PolishFix = { find?: string; replace?: string; id?: string; before?: string; after?: string; reason: string };
+export type Polish = { verdict?: string; applied?: PolishFix[]; skipped?: PolishFix[]; error?: string };
+
+export function isPolish(p: unknown): p is Polish {
+  return !!p && typeof p === "object" && ("verdict" in p || "applied" in p || "error" in p);
+}
+
+/** ⑧ 영어판 다듬기 검사: 미국 원어민 편집자 눈으로 고친 곳 (웹소설 영어판, 웹툰 말풍선 공통) */
+export function EnglishPolish({ p }: { p: Polish }) {
+  const applied = p.applied ?? [];
+  const skipped = p.skipped ?? [];
+  if (p.error) return <p className="text-[12px] text-plum">{p.error}</p>;
+  return (
+    <details className="rounded-[5px] border border-line px-4 py-3 text-[13px]">
+      <summary className="cursor-pointer font-medium">
+        미국 독자 눈으로 다듬기: 고친 곳 {applied.length}개{skipped.length ? ` (못 고친 제안 ${skipped.length}개)` : ""}
+      </summary>
+      {p.verdict ? <p className="mt-2 text-ink-soft">{p.verdict}</p> : null}
+      <ul className="mt-2 space-y-1.5 text-[12.5px]">
+        {applied.map((f, i) => (
+          <li key={i} className="border-t border-line pt-1.5">
+            <span className="text-ink-faint line-through">{f.before ?? f.find}</span> → <span className="font-medium">{f.after ?? f.replace}</span>
+            <span className="block text-ink-soft">{f.reason}</span>
+          </li>
+        ))}
+        {skipped.map((f, i) => (
+          <li key={`s${i}`} className="border-t border-line pt-1.5 text-ink-soft">
+            제안만: <q>{f.find}</q> → <q>{f.replace}</q> ({f.reason})
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 const NOTE_KIND: Record<string, string> = { meaning: "뜻 차이", culture: "문화 용어", banned: "금지 표현", name: "이름·호칭", length: "분량" };
 
@@ -180,6 +216,7 @@ export function TranslateView({ body }: { body: TranslateBody }) {
           </ul>
         </div>
       ) : null}
+      {body.polish ? <EnglishPolish p={body.polish} /> : null}
       {glossary.length ? (
         <details className="rounded-[5px] border border-line px-4 py-3 text-[13px]">
           <summary className="cursor-pointer font-medium">용어집 {glossary.length}개 (다음 회차도 이대로 옮겨요)</summary>
