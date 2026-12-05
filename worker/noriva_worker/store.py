@@ -551,14 +551,14 @@ class Store:
                 text = body_text(prev["body"])
                 inputs.append((f"{prev['number']}화 본문 끝부분 (지난 회)", text[-3000:]))
 
-        # 웹소설 ⑧ 영어판: 지난 회 영어판의 용어집을 줘서 이름·호칭·용어를 회차마다 같게 옮겨요
+        # ⑧ 영어판(웹소설)·말풍선(웹툰): 지난 회 영어판의 용어집을 줘서 이름·호칭·용어를 회차마다 같게 옮겨요
         prev_glossary: list[dict[str, Any]] = []
-        if episode and job["type"] == "translate":
+        if episode and job["type"] in ("translate", "lettering"):
             prev = c.execute(
                 """select a.body from artifacts a join episodes e on e.id = a.episode_id
-                   where a.series_id = %s and a.stage = 'translate' and a.status in ('approved','edited')
+                   where a.series_id = %s and a.stage = %s and a.status in ('approved','edited')
                      and e.number < %s order by e.number desc, a.created_at desc limit 1""",
-                (job["series_id"], episode["number"]),
+                (job["series_id"], job["type"], episode["number"]),
             ).fetchone()
             if prev and isinstance(prev["body"], dict):
                 prev_glossary = [g for g in prev["body"].get("glossary") or [] if isinstance(g, dict)][:200]

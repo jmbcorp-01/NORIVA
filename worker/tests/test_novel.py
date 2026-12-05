@@ -167,11 +167,21 @@ def test_novel_episode_flow_on_db(store):
 
 
 class TranslateWriter:
-    def __init__(self, data):
+    """번역은 준비한 결과를, 다듬기 검사는 준비한 고칠 곳(fixes)을 돌려줘요. polish_error면 다듬기에서 실패해요."""
+
+    def __init__(self, data, fixes=None, polish_error=None):
         self.data = data
+        self.fixes = fixes or []
+        self.polish_error = polish_error
         self.jsons = []
+        self.polish = []
 
     def json(self, system, task, schema, effort=None, max_tokens=32000):
+        if "verdict" in schema["properties"]:
+            self.polish.append(task)
+            if self.polish_error:
+                raise self.polish_error
+            return JSONResult(data={"fixes": self.fixes, "verdict": "자연스러워요"}, result=res(""))
         self.jsons.append((system, task))
         return JSONResult(data=self.data, result=res(""))
 
@@ -194,7 +204,10 @@ def test_translate_uses_copyedit_and_previous_glossary():
     assert body["kind"] == "translate" and body["markdown"] == en
     assert body["stats"] == {"words": 35, "paragraphs": 10, "ko_paragraphs": 10}
     assert body["notes"] == []
-    assert len(costs) == 1
+    assert len(costs) == 2  # 번역 + 다듬기 검사
+    assert "L2." in task and "oppa" in task  # 호칭 현지화 규칙이 들어가요
+    assert body["glossary"][0] == {"ko": "연화", "en": "Yeonhwa", "note": "주인공"}  # 지난 회 표기를 지켜요
+    assert "연화 → Yeonhwa" in w.polish[0]
 
 
 def test_translate_flags_missing_paragraphs_and_banned_words():
@@ -216,3 +229,37 @@ def test_translate_without_copyedit_stops_before_paying():
     with pytest.raises(StageInputError):
         run_translate(ctx(input_bodies={}), w, "sys")
     assert w.jsons == []
+
+
+def test_translate_polish_applies_exact_fixes_only():
+    from noriva_worker.novel import run_translate
+
+    ko = "# 1화\n\n가.\n\n나."
+    en = "# Episode 1\n\nSunbae, you came.\n\nIt was raining cats."
+    fixes = [
+        {"id": "", "find": "Sunbae, you came.", "replace": "Minho. You made it.", "reason": "로마자 호칭"},
+        {"id": "", "find": "not in text", "replace": "x", "reason": "없는 구절"},
+    ]
+    w = TranslateWriter({"english": en, "glossary": [], "notes": [], "summary": ""}, fixes=fixes)
+    body, _ = run_translate(ctx(input_bodies={"copyedit": {"markdown": ko}}), w, "sys")
+    assert "Minho. You made it." in body["markdown"] and "Sunbae" not in body["markdown"]
+    assert len(body["polish"]["applied"]) == 1 and len(body["polish"]["skipped"]) == 1
+
+
+def test_translate_keeps_translation_when_polish_fails_and_resumes_without_retranslating(tmp_path):
+    from noriva_worker.media import LocalMedia
+    from noriva_worker.novel import run_translate
+
+    media = LocalMedia(str(tmp_path))
+    ko = "# 1화\n\n가."
+    en = "# Episode 1\n\nHello."
+    c = ctx(input_bodies={"copyedit": {"markdown": ko}}, series={"id": "s1"}, episode={"number": 1}, artifact_id="a1")
+    w = TranslateWriter({"english": en, "glossary": [], "notes": [], "summary": ""}, polish_error=RuntimeError("크레딧 부족"))
+    body, costs = run_translate(c, w, "sys", media)
+    assert body["markdown"] == en and "다듬기 검사를 못 했어요" in body["polish"]["error"]
+    assert any("다듬기" in n["note"] for n in body["notes"]) and len(costs) == 1
+    # 다시 시작하면 저장된 번역을 쓰고 번역 값은 다시 내지 않아요 (CLAUDE.md 1-1)
+    w2 = TranslateWriter({"english": "# should not be used", "glossary": [], "notes": [], "summary": ""})
+    body2, costs2 = run_translate(c, w2, "sys", media)
+    assert w2.jsons == [] and len(w2.polish) == 1
+    assert body2["markdown"] == en and len(costs2) == 2

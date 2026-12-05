@@ -14,7 +14,7 @@ import { ArtView, isArtBody, isLetteredBody, LetteredView } from "./panel-views"
 import { ImageModelPicker, isStyleBody, StyleRefs, StyleScout, StyleView } from "./style-view";
 import { HistoryRefs, isSheetsBody, SheetsView } from "./sheets-view";
 import { isResearchBody, ResearchView } from "./research-view";
-import { CopyeditView, isCopyeditBody, isManuscriptBody, isTranslateBody, StatsLine, TranslateView } from "./novel-view";
+import { CopyeditView, EnglishPolish, isCopyeditBody, isManuscriptBody, isPolish, isTranslateBody, StatsLine, TranslateView } from "./novel-view";
 import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, VoiceGauge } from "./voice-views";
 import { NovelEditor } from "./novel-editor";
 import { voiceOf, type Analysis } from "@/lib/voice";
@@ -174,6 +174,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
                     ) : isLetteredBody(a.body) ? (
                       <>
                         <LetteredView body={a.body} />
+                        {isPolish(field(a.body, "polish")) ? <EnglishPolish p={field(a.body, "polish") as Parameters<typeof EnglishPolish>[0]["p"]} /> : null}
                         {isBubbleCheck(field(a.body, "voice_checks")) ? <BubbleChecks c={field(a.body, "voice_checks") as Parameters<typeof BubbleChecks>[0]["c"]} /> : null}
                       </>
                     ) : (
