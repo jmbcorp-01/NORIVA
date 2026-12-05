@@ -369,7 +369,32 @@ def test_split_take_returns_none_when_words_do_not_match():
 
     assert split_take([("a", 0, 0.2)], [("s1", "a b")], 1.0) is None
     parts = split_take([("[tense]", 0, 0.1), ("a", 0.1, 0.3), ("b", 0.4, 0.6), ("c", 1.0, 1.2)], [("s1", "a b"), ("s2", "c")], 1.5)
-    assert parts[0][0] == 0 and parts[0][1] == pytest.approx(0.8) and parts[1][2] == [("c", pytest.approx(0.2))]
+    assert parts[0][0] == 0 and parts[0][1] == pytest.approx(0.8) and parts[1][2] == [("c", pytest.approx(0.15))]
+
+
+def test_split_take_does_not_carry_long_pauses_into_title_and_end():
+    """[pause] 뒤 제목·끝 문구: 앞뒤 긴 쉼을 달고 가지 않아요. 마지막 줄은 끝까지 남겨요."""
+    from noriva_worker.promo import split_take
+
+    spans = [("a", 0.0, 0.5), ("b", 0.6, 1.0), ("[pause]", 1.0, 1.1), ("T", 3.0, 3.6), ("[pause]", 3.6, 3.7), ("C", 6.0, 6.8)]
+    parts = split_take(spans, [("s1", "a b"), ("title", "T"), ("cta", "C")], 7.0)
+    (a1, b1, _), (a2, b2, w2), (a3, b3, w3) = parts
+    assert b1 == pytest.approx(1.45)  # 쉼 2초를 통째로 달지 않아요
+    assert a2 == pytest.approx(2.85) and b2 == pytest.approx(4.05) and w2 == [("T", pytest.approx(0.15))]
+    assert a3 == pytest.approx(5.85) and b3 == pytest.approx(7.0)  # 마지막 낱말 뒤는 녹음 끝까지
+    assert all(a < b for a, b, _ in parts) and a2 >= b1 and a3 >= b2
+
+
+def test_title_and_end_scenes_wait_for_the_voice():
+    """제목·끝 문구가 길어도 화면이 먼저 넘어가거나 영상이 끝나 목소리가 잘리지 않아요."""
+    from noriva_worker import promo_render as PR
+
+    assert PR.title_duration(0) == pytest.approx(3.2)
+    assert PR.end_duration(0) == pytest.approx(3.4)
+    for secs in (1.0, 2.5, 4.0):
+        assert PR.title_duration(secs) - PR.XF >= 0.7 + secs + 0.5  # 끝 화면이 겹치기 전에 다 읽어요
+        assert PR.end_duration(secs) >= 0.55 + secs + 1.0  # 영상이 끝나기 1초 전에 다 읽어요
+        assert PR.story_duration(secs + 4) >= PR.NOFF + secs + 4  # 긴 줄도 다음 장면 전에 끝나요
 
 
 def test_budget_blocks_before_spending():
