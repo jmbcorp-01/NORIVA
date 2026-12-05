@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 import tempfile
 import threading
 from typing import Any, Callable
@@ -50,6 +51,58 @@ MOODS: dict[str, dict[str, str]] = {
 }
 DEFAULT_MOOD = "mystic"
 
+# 장르가 예고편의 분위기를 정해요 (web/src/lib/labels.ts GENRES). 뿌리 소재가 무속·요괴여도 장르가 로맨스면 로맨스예요.
+# 값은 그 장르에 어울리는 분위기 후보, 맨 앞이 기본. AI가 후보 밖을 고르면 맨 앞으로 바꿔요.
+GENRE_MOODS: dict[str, list[str]] = {
+    "오컬트·호러": ["dark", "mystic"],
+    "사극 로맨스": ["romance"],
+    "회귀·빙의 사극": ["mystic", "action", "romance", "bright"],
+    "무협·액션": ["action", "mystic"],
+    "현대 판타지": ["mystic", "action", "bright", "comedy", "romance"],
+    "미스터리·스릴러": ["dark", "mystic", "action"],
+    "코믹": ["comedy", "bright"],
+}
+# 목록에 없는 장르 이름(직접 쓴 장르)은 낱말로 찾아요. 앞에 있는 것이 먼저예요.
+_GENRE_WORDS: list[tuple[tuple[str, ...], list[str]]] = [
+    (("로맨스", "로맨틱", "연애", "romance", "romantic", "love"), ["romance"]),
+    (("코믹", "코미디", "개그", "comedy", "comic"), ["comedy", "bright"]),
+    (("일상", "힐링", "slice", "healing"), ["bright", "romance", "comedy"]),
+    (("무협", "액션", "전투", "action", "martial"), ["action", "mystic"]),
+    (("호러", "공포", "오컬트", "horror", "occult"), ["dark", "mystic"]),
+    (("스릴러", "미스터리", "추리", "thriller", "mystery"), ["dark", "mystic", "action"]),
+    (("판타지", "설화", "fantasy"), ["mystic", "action", "bright", "comedy", "romance"]),
+]
+# 음산한 분위기에서만 쓰는 말투·음악 낱말. 다른 분위기에서 나오면 그 분위기의 기본으로 바꿔요.
+_DARK_WORDS = re.compile(
+    r"\b(ominous|sinister|eerie|creepy|menacing|chilling|haunt\w*|dread\w*|foreboding|horror|whisper\w*|hushed|drones?|scary|spooky"
+    r"|grim|macabre|unsettling|dark\w*|fear\w*|terrif\w*|suspense\w*|heartbeat|tense)\b",
+    re.I,
+)
+
+
+def genre_moods(genre: str | None) -> list[str]:
+    """장르에 어울리는 분위기 후보 (맨 앞이 기본). 장르를 모르면 모든 분위기."""
+    g = (genre or "").strip()
+    if g in GENRE_MOODS:
+        return list(GENRE_MOODS[g])
+    low = g.lower()
+    for words, moods in _GENRE_WORDS:
+        if any(w in low for w in words):
+            return list(moods)
+    return list(MOODS)
+
+
+def mood_for_genre(genre: str | None, picked: str | None) -> str:
+    """AI가 고른 분위기가 장르에 맞으면 그대로, 아니면 장르의 기본 분위기."""
+    allowed = genre_moods(genre)
+    if picked in allowed:
+        return str(picked)
+    return allowed[0] if allowed[0] in MOODS else DEFAULT_MOOD
+
+
+def _is_dark(text: str | None) -> bool:
+    return bool(_DARK_WORDS.search(text or ""))
+
 STYLE_LOCK = (
     "Keep the exact art style, line work, colors and character faces of the reference image. "
     "Subtle cinematic motion only, slow camera move, no cuts, no new people, no text, no letters."
@@ -73,17 +126,26 @@ PLAN_SYSTEM = ROOT_RULES + """
 - narration_en: 영어 내레이션 한 줄 (12단어 이내). 번역투가 아니라 영어 예고편 말투로 처음부터 써요.
   무당, 도깨비, 굿 같은 한국 말은 살리고 처음 한 번만 짧게 풀어요 (예: "a mudang, a Korean shaman").
 - narration_ko: 한국어 내레이션 한 줄 (25자 이내). 영어를 옮기지 말고 한국어 예고편 말투로.
-- delivery: 그 줄을 읽는 연기 지시 (영어 1~3단어, 예: "whispering", "tense", "ominous, low", "warm, cheerful", "excited", "soft, tender").
-  작품 분위기와 그 순간의 감정에 맞춰요. 내레이션 글에는 넣지 않아요.
+- delivery: 그 줄을 읽는 연기 지시 (영어 1~3단어). 고른 mood에 맞춰요. 예: romance "soft, tender", "longing", "warm";
+  comedy "playful", "excited"; bright "warm, cheerful"; action "intense", "urgent"; mystic "calm, mysterious"; dark "ominous, low", "whispering".
+  "whispering", "ominous" 같은 음산한 말투는 mood가 dark일 때만 써요. 내레이션 글에는 넣지 않아요.
 - highlight_en / highlight_ko: 자막에서 주황색으로 강조할 낱말 1~2개. 내레이션에 나오는 낱말 그대로 (문장부호 포함 가능).
 - 모든 컷의 영어 내레이션을 이어 읽으면 18~22초 분량이 되게 해요.
 
 그 밖에:
-- title_en / title_ko: 화면에 크게 띄울 작품 제목. tagline_en / tagline_ko: 제목 아래 한 줄 (예: "A Korean occult webtoon").
+- title_en / title_ko: 화면에 크게 띄울 작품 제목. tagline_en / tagline_ko: 제목 아래 한 줄. 장르와 형식(웹툰/웹소설)을 그대로
+  (예: 사극 로맨스 웹소설이면 "A Korean historical romance web novel", 호러 웹툰이면 "A Korean occult webtoon").
 - cta_en / cta_ko: 끝 화면 큰 글씨 (예: "Episode 1 FREE", "1화 무료"). cta_voice_en / cta_voice_ko: 끝 화면에서 읽을 말.
 - mood: 작품 전체 분위기 하나. dark(음산·호러·스릴러), bright(밝음·일상), comedy(즐거움·코미디), romance(로맨스),
-  action(액션·전투·긴장), mystic(서정·신비·설화·판타지). 목소리와 음악을 이걸로 골라요.
-- music: 배경음악 지시 (영어, 악기·분위기·빠르기. 가수·곡 이름은 쓰지 않아요. 노래 없이).
+  action(액션·전투·긴장), mystic(서정·신비·설화·판타지). 목소리와 음악을 이걸로 골라요. 아래 '장르에 맞는 분위기' 중에서만 골라요.
+- music: 배경음악 지시 (영어, 악기·분위기·빠르기. 가수·곡 이름은 쓰지 않아요. 노래 없이). mood에 맞게 (로맨스면 설레고 따뜻하게).
+
+장르가 예고편의 톤을 정해요 (가장 중요):
+- 작가가 고른 장르가 이 작품의 얼굴이에요. 뿌리 소재가 무속·요괴·저승이어도 장르가 로맨스면 설렘·그리움·애틋함의 예고편,
+  코믹이면 유쾌한 예고편, 액션이면 박진감 있는 예고편이에요. 공포는 장르가 오컬트·호러나 미스터리·스릴러일 때만 써요.
+- 호러가 아닌 장르에서는 훅도 그 장르의 훅이에요 (로맨스: 두 사람의 첫 만남, 엇갈림, 비밀; 코믹: 엉뚱한 상황).
+  죽음·저주·피·비명·그림자 속 위협으로 시작하지 않아요. 컷 그림도 밝기와 색을 장르에 맞춰요 (로맨스: 따뜻한 빛, 부드러운 색).
+- 승인된 자료에 어두운 사건이 있어도 예고편은 장르의 감정을 앞세워요. 어두운 사건은 갈등을 암시하는 정도로만.
 - cast: 영상에 나오는 주요 인물 최대 3명. name은 ③ 인물 문서의 이름 그대로, look은 그 인물의 생김새·나이·머리·옷을 영어로 (그림 지시에 써요).
 - meta_en / meta_ko: 유튜브·틱톡에 올릴 제목(60자 이내), 설명(2~3문장, 마지막에 "Read episode 1 free on NORIVA"처럼 안내), 해시태그 5~8개(# 없이).
 """
@@ -132,6 +194,8 @@ def plan_task(ctx: dict[str, Any]) -> str:
         parts += ["", f"## 승인된 {label}", text[:10000]]
     if ctx.get("sheet_names"):
         parts += ["", "## 그림이 잠긴 인물 (cast의 name은 이 중에서 골라요)", *[f"- {n}" for n in ctx["sheet_names"]]]
+    moods = genre_moods(s.get("genre"))
+    parts += ["", f"## 장르에 맞는 분위기 (mood는 이 중에서): {', '.join(moods)}", f"장르 '{s['genre']}'의 감정과 톤으로 예고편 전체를 써요."]
     if ctx.get("direction"):
         parts += ["", "## 대표의 요청 (꼭 반영)", ctx["direction"][:1000]]
     parts += ["", "표지 그림을 함께 보내요. 화풍과 주인공 모습을 표지에 맞춰 주세요.", "위 자료로 홍보 예고편 콘티를 써 주세요."]
@@ -211,6 +275,7 @@ def run_plan(ctx: dict[str, Any], writer: Any, sv: Saver) -> list[dict[str, Any]
     images = [thumbnail(ctx["cover"], 1024)] if ctx.get("cover") else None
     r = writer.json(PLAN_SYSTEM, plan_task(ctx), PLAN_SCHEMA, images=images, effort="high", max_tokens=16000)
     plan = _plan_from(r.data)
+    plan["mood"] = mood_for_genre(ctx["series"].get("genre"), plan["mood"])
     if not plan["shots"]:
         raise ValueError("홍보 콘티에 컷이 없어요. 다시 시도해 주세요.")
 
@@ -409,7 +474,10 @@ def voice_script(state: dict[str, Any], lang: str) -> tuple[str, list[tuple[str,
         if lid in ("title", "cta"):
             parts.append(f"[pause] [{mood['end']}] {text}")
         else:
-            parts.append(f"[{(None if override else delivery.get(lid)) or mood['tag']}] {text}")
+            tag = None if override else delivery.get(lid)
+            if tag and mood_of(state) != "dark" and _is_dark(tag):
+                tag = None  # 로맨스·코미디 예고편을 음산하게 읽지 않게, 그 분위기의 기본 말투로
+            parts.append(f"[{tag or mood['tag']}] {text}")
     return " ".join(parts), lines
 
 
@@ -565,9 +633,21 @@ def run_voice(ctx: dict[str, Any], voice_factory: Callable[[], Any], media: Any,
 
 def music_prompt(state: dict[str, Any]) -> str:
     plan = state.get("plan") or {}
-    if (state.get("voiceChoice") or {}).get("mood") or not plan.get("music"):
-        return MOODS[mood_of(state)]["music"] + ", instrumental, no vocals"
+    mood = mood_of(state)
+    if (state.get("voiceChoice") or {}).get("mood") or not plan.get("music") or (mood != "dark" and _is_dark(plan["music"])):
+        return MOODS[mood]["music"] + ", instrumental, no vocals"
     return str(plan["music"])
+
+
+def align_mood(ctx: dict[str, Any], sv: Saver) -> None:
+    """예전에 장르와 다른 분위기로 정해진 콘티는 영상 만들 때 장르 분위기로 고쳐요 (목소리·음악만 다시, 컷은 그대로).
+    대표가 스튜디오에서 직접 고른 분위기(voiceChoice)는 그대로 둬요."""
+    plan = sv.state.get("plan")
+    if not plan or (sv.state.get("voiceChoice") or {}).get("mood"):
+        return
+    want = mood_for_genre(ctx["series"].get("genre"), plan.get("mood"))
+    if want != plan.get("mood"):
+        sv.update(lambda st, m=want: st["plan"].__setitem__("mood", m))
 
 
 def run_music(ctx: dict[str, Any], voice_factory: Callable[[], Any], media: Any, sv: Saver) -> list[dict[str, Any]]:
@@ -624,7 +704,7 @@ def run_compose(ctx: dict[str, Any], media: Any, sv: Saver) -> None:
             scenes.append(R.Scene("title", 3.2, audio=local((vo.get("title") or {}).get("key"), f"{lang}-title.mp3"), audio_at=0.7))
             scenes.append(R.Scene("end", 3.4, audio=local((vo.get("cta") or {}).get("key"), f"{lang}-cta.mp3"), audio_at=0.55))
             promo = R.Promo(lang, plan["title"][lang] or ctx["series"]["title"], plan["tagline"][lang], plan["cta"][lang] or ("Episode 1 FREE" if lang == "en" else "1화 무료"),
-                            SITE_URL, ctx["cover"], scenes, music)
+                            SITE_URL, ctx["cover"], scenes, music, mood=mood_of(st))
             out = os.path.join(tmp, f"{lang}.mp4")
             seconds = R.render(promo, out, tmp)
             small = os.path.join(tmp, f"{lang}-720.mp4")
@@ -645,6 +725,7 @@ def run_promo_render(ctx: dict[str, Any], video_factory: Callable[[], Any], voic
                      budget: float = DEFAULT_BUDGET_USD, parallel: int = 3) -> list[dict[str, Any]]:
     if not picked_shots(sv.state):
         raise StageInputError("영상으로 만들 컷이 없어요. 홍보 화면에서 컷을 골라 주세요.")
+    align_mood(ctx, sv)
     need = estimate_render(sv.state)
     if spent(sv.state) + need > budget:
         raise BudgetError(f"이 작품의 홍보 영상 비용이 한도(${budget:.0f})를 넘어요: 지금까지 ${spent(sv.state):.2f}, 이번에 약 ${need:.2f}. 컷 수를 줄이거나 대표가 한도를 올려 주세요.")

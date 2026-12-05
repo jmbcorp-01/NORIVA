@@ -476,3 +476,81 @@ def test_key_id_instead_of_key_is_permanent_with_plain_message():
     assert _permanent(400, body)
     assert "sk_" in _why(body)
     assert not _permanent(500, "server busy")
+
+
+# ── 장르가 분위기를 정해요 (로맨스 작품 예고편이 음산하게 나오던 문제) ──
+
+
+def test_genre_decides_mood_over_ai_pick():
+    assert promo.mood_for_genre("사극 로맨스", "dark") == "romance"
+    assert promo.mood_for_genre("오컬트·호러", "dark") == "dark"
+    assert promo.mood_for_genre("오컬트·호러", "comedy") == "dark"
+    assert promo.mood_for_genre("현대 판타지", "comedy") == "comedy"
+    assert promo.mood_for_genre("코믹", "dark") == "comedy"
+    assert promo.mood_for_genre("로맨스 판타지", "mystic") == "romance"  # 목록에 없는 장르는 낱말로
+    assert promo.mood_for_genre("알 수 없음", "action") == "action"
+
+
+def test_plan_for_romance_genre_is_romance_even_if_ai_says_dark():
+    media = Media()
+    sv, _ = saver()
+    c = ctx(media, series={"id": "s1", "title": "달빛 혼례", "genre": "사극 로맨스", "format": "novel", "brief": {}})
+    task = promo.plan_task(c)
+    assert "romance" in task and "사극 로맨스" in task
+    promo.run_plan(c, Writer(), sv)  # PLAN의 mood는 dark
+    assert sv.state["plan"]["mood"] == "romance"
+
+
+def test_romance_voice_drops_ominous_delivery_and_dark_music():
+    media = Media()
+    st = drawn_state(media)
+    st["plan"]["mood"] = "romance"
+    st["plan"]["music"] = "eerie low drones, horror strings"
+    st["shots"][0]["delivery"] = "whispering, ominous"
+    st["shots"][1]["delivery"] = "longing"
+    script, _ = promo.voice_script(st, "en")
+    assert "whisper" not in script and "ominous" not in script
+    assert "[soft, tender] The tide" in script and "[longing]" in script
+    assert promo.music_prompt(st).startswith(promo.MOODS["romance"]["music"])
+    # 호러 작품은 그대로 음산하게
+    st["plan"]["mood"] = "dark"
+    assert "[whispering, ominous]" in promo.voice_script(st, "en")[0]
+    assert promo.music_prompt(st) == "eerie low drones, horror strings"
+    # 'slow' 같은 낱말은 음산한 말이 아니에요
+    st["plan"]["mood"] = "romance"
+    st["plan"]["music"] = "slow piano, warm glow"
+    assert promo.music_prompt(st) == "slow piano, warm glow"
+
+
+def test_existing_dark_promo_of_romance_work_rerenders_with_romance_voice(monkeypatch):
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)  # 예전 콘티: mood dark
+    monkeypatch.setattr(promo, "run_compose", lambda c, m, s: None)
+    c = ctx(media, series={"id": "s1", "title": "달빛 혼례", "genre": "사극 로맨스", "format": "novel", "brief": {}})
+    v = Voice()
+    run_promo_render(c, lambda: Video(), lambda: v, media, sv)
+    assert sv.state["plan"]["mood"] == "romance"
+    assert v.voices == [promo.MOODS["romance"]["en"], promo.MOODS["romance"]["ko"]]
+    # 대표가 직접 고른 분위기는 장르보다 앞서요
+    sv.state["voiceChoice"] = {"mood": "dark"}
+    sv.state["plan"]["mood"] = "dark"
+    promo.align_mood(c, sv)
+    assert sv.state["plan"]["mood"] == "dark"
+
+
+@pytest.mark.parametrize("mood", ["romance", "dark"])
+def test_mix_without_music_uses_mood_bed(mood, tmp_path):
+    """음악 권한이 없을 때 깔 소리: 호러는 낮은 울림·심장 박동, 로맨스는 밝은 화음 (ffmpeg로 실제 합쳐 봐요)."""
+    import shutil
+    import subprocess
+
+    from noriva_worker import promo_render as PR
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg가 없어요")
+    video = str(tmp_path / "v.mp4")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=3", "-c:v", "libx264", video], check=True)
+    p = PR.Promo("en", "T", "t", "c", "u", png(), [PR.Scene("story", 1.5), PR.Scene("title", 1.5)], None, mood=mood)
+    out = str(tmp_path / "o.mp4")
+    PR._mix(p, [0.0, 1.5], 3.0, video, out)
+    assert os.path.getsize(out) > 0
