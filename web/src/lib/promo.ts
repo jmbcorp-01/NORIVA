@@ -29,6 +29,49 @@ export const DEFAULT_MOOD: PromoMood = "mystic";
 export const isMood = (m: unknown): m is PromoMood => typeof m === "string" && m in PROMO_MOODS;
 export const moodSample = (mood: PromoMood, lang: PromoLang) => `/promo-voices/${mood}-${lang}.mp3`;
 
+/** 장르가 예고편 분위기를 정해요 (작업기 GENRE_MOODS와 같게). 맨 앞이 기본, AI가 후보 밖을 고르면 맨 앞으로 */
+export const GENRE_MOODS: Record<string, PromoMood[]> = {
+  "오컬트·호러": ["dark", "mystic"],
+  "사극 로맨스": ["romance"],
+  "회귀·빙의 사극": ["mystic", "action", "romance", "bright"],
+  "무협·액션": ["action", "mystic"],
+  "현대 판타지": ["mystic", "action", "bright", "comedy", "romance"],
+  "미스터리·스릴러": ["dark", "mystic", "action"],
+  코믹: ["comedy", "bright"],
+};
+const GENRE_WORDS: [string[], PromoMood[]][] = [
+  [["로맨스", "로맨틱", "연애", "romance", "romantic", "love"], ["romance"]],
+  [["코믹", "코미디", "개그", "comedy", "comic"], ["comedy", "bright"]],
+  [["일상", "힐링", "slice", "healing"], ["bright", "romance", "comedy"]],
+  [["무협", "액션", "전투", "action", "martial"], ["action", "mystic"]],
+  [["호러", "공포", "오컬트", "horror", "occult"], ["dark", "mystic"]],
+  [["스릴러", "미스터리", "추리", "thriller", "mystery"], ["dark", "mystic", "action"]],
+  [["판타지", "설화", "fantasy"], ["mystic", "action", "bright", "comedy", "romance"]],
+];
+const DARK_WORDS =
+  /\b(ominous|sinister|eerie|creepy|menacing|chilling|haunt\w*|dread\w*|foreboding|horror|whisper\w*|hushed|drones?|scary|spooky|grim|macabre|unsettling|dark\w*|fear\w*|terrif\w*|suspense\w*|heartbeat|tense)\b/i;
+export const isDarkTag = (t: string | null | undefined) => DARK_WORDS.test(t ?? "");
+
+export function genreMoods(genre: string | null | undefined): PromoMood[] {
+  const g = (genre ?? "").trim();
+  if (GENRE_MOODS[g]) return [...GENRE_MOODS[g]];
+  const low = g.toLowerCase();
+  for (const [words, moods] of GENRE_WORDS) if (words.some((w) => low.includes(w))) return [...moods];
+  return Object.keys(PROMO_MOODS) as PromoMood[];
+}
+
+export function moodForGenre(genre: string | null | undefined, picked: unknown): PromoMood {
+  const allowed = genreMoods(genre);
+  return isMood(picked) && allowed.includes(picked) ? picked : allowed[0] ?? DEFAULT_MOOD;
+}
+
+/** 예전 콘티의 분위기가 장르와 다르면, 다음 영상 만들기 때 작업기가 장르 분위기로 고쳐요. 화면도 미리 같게 보여 줘요 */
+export function withGenreMood(state: PromoState, genre: string | null | undefined): PromoState {
+  if (!state.plan || state.voiceChoice?.mood) return state;
+  const mood = moodForGenre(genre, state.plan.mood);
+  return mood === state.plan.mood ? state : { ...state, plan: { ...state.plan, mood } };
+}
+
 /** 대표가 고른 분위기 > AI가 고른 분위기 > 기본 */
 export function moodOf(state: PromoState): PromoMood {
   const m = state.voiceChoice?.mood || state.plan?.mood;
@@ -77,7 +120,12 @@ export function voiceScript(state: PromoState, lang: PromoLang): string {
   const override = !!state.voiceChoice?.mood;
   const delivery = new Map((state.shots ?? []).map((s) => [s.id, s.delivery]));
   return voiceLines(state, lang)
-    .map(([id, text]) => (id === "title" || id === "cta" ? `[pause] [${mood.end}] ${text}` : `[${(!override && delivery.get(id)) || mood.tag}] ${text}`))
+    .map(([id, text]) => {
+      if (id === "title" || id === "cta") return `[pause] [${mood.end}] ${text}`;
+      let tag = override ? null : delivery.get(id);
+      if (tag && moodOf(state) !== "dark" && isDarkTag(tag)) tag = null; // 로맨스·코미디를 음산하게 읽지 않게
+      return `[${tag || mood.tag}] ${text}`;
+    })
     .join(" ");
 }
 

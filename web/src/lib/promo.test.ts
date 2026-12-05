@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PromoShot, PromoState } from "@/db/schema";
-import { PROMO_MOODS, estimateRender, estimateShots, isPromoJob, moodOf, publishedVideo, voiceLines, voiceOf, voiceScript, voiceStale } from "./promo";
+import { PROMO_MOODS, estimateRender, estimateShots, isPromoJob, moodForGenre, moodOf, publishedVideo, voiceLines, voiceOf, voiceScript, voiceStale, withGenreMood } from "./promo";
 
 const shot = (id: string, extra: Partial<PromoShot> = {}): PromoShot => ({
   id,
@@ -75,5 +75,24 @@ describe("홍보 영상 예상 비용 (작업기와 같은 셈법)", () => {
     expect(publishedVideo({ published: { en: o } }, "ko")).toBe(o);
     expect(isPromoJob("promo_render")).toBe(true);
     expect(isPromoJob("cover")).toBe(false);
+  });
+});
+
+describe("장르가 예고편 분위기를 정해요 (작업기 GENRE_MOODS와 같게)", () => {
+  it("로맨스 장르는 AI가 음산하다고 해도 로맨스", () => {
+    expect(moodForGenre("사극 로맨스", "dark")).toBe("romance");
+    expect(moodForGenre("오컬트·호러", "dark")).toBe("dark");
+    expect(moodForGenre("코믹", "dark")).toBe("comedy");
+    expect(moodForGenre("로맨스 판타지", "mystic")).toBe("romance");
+  });
+
+  it("예전 음산한 콘티는 화면과 예상 비용도 로맨스 목소리·말투로, 대표가 고른 분위기는 그대로", () => {
+    const st: PromoState = { plan: { ...plan, mood: "dark" }, shots: [shot("s1", { delivery: "whispering, ominous" })] };
+    const fixed = withGenreMood(st, "사극 로맨스");
+    expect(moodOf(fixed)).toBe("romance");
+    expect(voiceOf(fixed, "en")).toBe(PROMO_MOODS.romance.en);
+    expect(voiceScript(fixed, "en")).toContain("[soft, tender] The tide");
+    expect(voiceScript(withGenreMood(st, "오컬트·호러"), "en")).toContain("[whispering, ominous]");
+    expect(moodOf(withGenreMood({ ...st, voiceChoice: { mood: "dark" } }, "사극 로맨스"))).toBe("dark");
   });
 });

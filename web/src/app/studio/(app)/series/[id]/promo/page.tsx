@@ -20,6 +20,7 @@ import {
   estimateShots,
   isMood,
   moodSample,
+  withGenreMood,
   type PromoMood,
 } from "@/lib/promo";
 import type { PromoState } from "@/db/schema";
@@ -47,7 +48,7 @@ export default async function PromoPage({
   const format = (s.format ?? "webtoon") as SeriesFormat;
   const [promo, active, last] = await Promise.all([latestPromo(id), activePromoJob(id), lastPromoJob(id)]);
   const typical = active ? await typicalSeconds([active.type]) : {};
-  const st = promo?.state ?? {};
+  const st = withGenreMood(promo?.state ?? {}, s.genre);
   const plan = st.plan;
   const shots = st.shots ?? [];
   const busy = !!active;
@@ -255,7 +256,7 @@ function VoicePicker({ state, busy }: { state: PromoState; busy: boolean }) {
       <div>
         <h3 className="text-[13px] font-semibold">내레이션 분위기</h3>
         <p className="mt-0.5 text-[12px] text-ink-soft">
-          {ai ? `AI는 이 작품을 '${PROMO_MOODS[ai].label}'(으)로 봤어요. ` : ""}
+          {ai ? `작품 장르에 맞춰 '${PROMO_MOODS[ai].label}'(으)로 정했어요. ` : ""}
           분위기마다 어울리는 목소리와 말투로 읽고, 배경음악도 맞춰요. 바꾸면 다음 영상 만들기 때 내레이션을 다시 읽어요 (두 언어 합쳐 약 $0.1).
         </p>
       </div>

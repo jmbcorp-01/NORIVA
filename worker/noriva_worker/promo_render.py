@@ -76,6 +76,7 @@ class Promo:
     cover: bytes
     scenes: list[Scene]
     music: str | None = None
+    mood: str = "mystic"  # 음악이 없을 때 깔 소리와 제목 쿵 소리를 분위기에 맞춰요
 
 
 class ClipReader:
@@ -333,12 +334,16 @@ def _mix(promo: Promo, starts: list[float], total: float, video: str, out: str) 
         n = len(ins) // 2
         ins += ["-i", promo.music]
         f.append(f"[{n}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:{total},volume=0.55,afade=t=in:d=0.8,afade=t=out:st={max(0, total - 2.2)}:d=2.2[bed0]")
-    else:
-        # 음악이 없으면 낮은 울림과 심장 박동을 만들어 깔아요 (돈이 들지 않아요)
+    elif promo.mood in ("dark", "action"):
+        # 음악이 없으면 낮은 울림과 심장 박동을 만들어 깔아요 (돈이 들지 않아요). 음산·긴장 분위기에만 써요
         f.append(f"anoisesrc=color=brown:amplitude=0.3:d={total},lowpass=f=220,volume=0.55[nz]")
         f.append(f"aevalsrc='0.18*sin(2*PI*55*t)*(0.7+0.3*sin(2*PI*0.2*t))+0.1*sin(2*PI*82.4*t)':d={total}:s=44100[dr]")
         f.append(f"aevalsrc='0.9*sin(2*PI*46*t)*(exp(-16*mod(t,1.3))+0.55*exp(-16*mod(t+1.02,1.3)))':d={total}:s=44100,afade=t=in:d=3[hb]")
         f.append(f"[nz][dr][hb]amix=inputs=3:normalize=0,aformat=channel_layouts=stereo,afade=t=in:d=1.2,afade=t=out:st={max(0, total - 2.2)}:d=2.2[bed0]")
+    else:
+        # 음산하지 않은 작품은 밝은 화음(장3화음)을 부드럽게 깔아요. 심장 박동·낮은 울림은 넣지 않아요
+        f.append(f"aevalsrc='0.07*sin(2*PI*261.6*t)+0.06*sin(2*PI*329.6*t)+0.05*sin(2*PI*392*t)+0.04*sin(2*PI*523.3*t)*(0.6+0.4*sin(2*PI*0.25*t))':d={total}:s=44100,"
+                 f"aformat=channel_layouts=stereo,afade=t=in:d=1.5,afade=t=out:st={max(0, total - 2.2)}:d=2.2[bed0]")
     title_i = next((i for i, s in enumerate(promo.scenes) if s.kind == "title"), None)
     if voices:
         f.append("".join(voices) + f"amix=inputs={len(voices)}:normalize=0,asplit=2[voice][sc]")
@@ -346,7 +351,7 @@ def _mix(promo: Promo, starts: list[float], total: float, video: str, out: str) 
     else:
         f.append("[bed0]anull[bed]")
     mix = ["[bed]"] + (["[voice]"] if voices else [])
-    if title_i is not None:
+    if title_i is not None and promo.mood in ("dark", "action", "mystic"):
         ms = int(starts[title_i] * 1000)
         f.append(f"aevalsrc='1.0*sin(2*PI*(70-35*t)*t)*exp(-2.2*t)':d=3.5:s=44100,adelay={ms}|{ms},aformat=channel_layouts=stereo[boom]")
         mix.append("[boom]")
