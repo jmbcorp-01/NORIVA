@@ -1,5 +1,6 @@
 import type { PromoLang, PromoShot, PromoState, PromoText } from "@/db/schema";
 import { freeCta, type FreeSale } from "./free-episodes";
+import VOICE_LIST from "./promo-voices.json";
 
 /**
  * 홍보 영상 (docs/09-promo.md). 작업기(worker/noriva_worker/promo.py)와 같은 값으로 예상 비용을 셈해요.
@@ -15,20 +16,30 @@ export const PROMO_BUDGET_USD = 8;
 
 /**
  * 작품 분위기별 내레이터와 기본 말투 (worker/noriva_worker/promo.py의 MOODS와 같게).
- * sample은 미리 듣기 파일 (public/promo-voices/{분위기}-{언어}.mp3).
+ * 분위기마다 고를 수 있는 목소리 목록은 PROMO_VOICES (promo-voices.json, 맨 앞이 기본).
  */
 export const PROMO_MOODS = {
   dark: { label: "음산·공포", en: "BQOei2tk6QCBMHQWPhbj", ko: "ZJCNdZEjYwkOElxugmW2", tag: "ominous, low", end: "slow, dramatic" },
   bright: { label: "밝음·따뜻함", en: "FzV1qDk1i6MbsuwXpJ46", ko: "xi3rF0t7dg7uN2M0WUhr", tag: "warm, cheerful", end: "bright, inviting" },
   comedy: { label: "유쾌·코미디", en: "R9EZoy8pXSL8Yh4yxiew", ko: "1W00IGEmNmwmsDeYy7ag", tag: "playful", end: "excited" },
-  romance: { label: "로맨스·설렘", en: "Xu3wSNsJpZX7XVk3w9yS", ko: "uyVNoMrnUku1dZyVEXwD", tag: "soft, tender", end: "gentle, warm" },
+  romance: { label: "로맨스·설렘", en: "Xu3wSNsJpZX7XVk3w9yS", ko: "uyVNoMrnUku1dZyVEXwD", tag: "warm, smiling", end: "warm, inviting" },
   action: { label: "액션·긴장", en: "JJCR1UICgHnHljtvu5uF", ko: "jB1Cifc2UQbq1gR3wnb0", tag: "intense", end: "dramatic, powerful" },
   mystic: { label: "신비·몽환", en: "jv41DhCf464zw0TI7I1w", ko: "1BZBO072RKJTzZcDjRox", tag: "calm, mysterious", end: "slow, dramatic" },
 } as const;
 export type PromoMood = keyof typeof PROMO_MOODS;
 export const DEFAULT_MOOD: PromoMood = "mystic";
 export const isMood = (m: unknown): m is PromoMood => typeof m === "string" && m in PROMO_MOODS;
-export const moodSample = (mood: PromoMood, lang: PromoLang) => `/promo-voices/${mood}-${lang}.mp3`;
+/** 분위기마다 고를 수 있는 목소리 (맨 앞이 기본). 작업기 assets/promo_voices.json과 같은 파일이에요 */
+export type PromoVoice = { id: string; name: string };
+export const PROMO_VOICES = VOICE_LIST as Record<PromoMood, Record<PromoLang, PromoVoice[]>>;
+/** 목소리마다 미리 듣기 파일 (public/promo-voices/v/{목소리 id}.mp3) */
+export const voiceSample = (id: string) => `/promo-voices/v/${id}.mp3`;
+export const moodSample = (mood: PromoMood, lang: PromoLang) => voiceSample(PROMO_MOODS[mood][lang]);
+export function voiceName(id: string | null | undefined): string | null {
+  if (!id) return null;
+  for (const m of Object.values(PROMO_VOICES)) for (const l of Object.values(m)) for (const v of l) if (v.id === id) return v.name;
+  return null;
+}
 
 /** 장르가 예고편 분위기를 정해요 (작업기 GENRE_MOODS와 같게). 맨 앞이 기본, AI가 후보 밖을 고르면 맨 앞으로 */
 export const GENRE_MOODS: Record<string, PromoMood[]> = {
@@ -98,10 +109,15 @@ export function moodOf(state: PromoState): PromoMood {
 }
 
 /** 대표가 넣은 목소리 > 분위기 목소리. 분위기가 없는 예전 영상은 null (작업기 환경 값을 따라요) */
+/**
+ * 대표가 고른 목소리 > 작품마다 작업기가 고른 목소리(voicePick, 분위기가 같을 때). 아직 안 골랐으면 null
+ * (작업기가 영상 만들 때 그 분위기 목록에서 골라요. 이미 만든 목소리가 목록에 있으면 그대로 써요)
+ */
 export function voiceOf(state: PromoState, lang: PromoLang): string | null {
   const c = state.voiceChoice?.[lang];
   if (c) return c;
-  if (state.voiceChoice?.mood || state.plan?.mood) return PROMO_MOODS[moodOf(state)][lang];
+  const pick = state.voicePick;
+  if (pick && pick.mood === moodOf(state) && pick[lang]) return pick[lang]!;
   return null;
 }
 

@@ -343,7 +343,7 @@ def test_voice_one_take_per_language_split_into_lines():
     assert 0 <= en["s2"]["words"][0][1] < 1.0
     assert media.get(en["s2"]["key"]) and media.get(en["_take"]["key"])
     # 분위기가 정해져 있으면 그 분위기의 목소리로
-    assert v.voices[0] == promo.MOODS[sv.state["plan"]["mood"]]["en"]
+    assert v.voices[0] in {x["id"] for x in promo.VOICES[sv.state["plan"]["mood"]]["en"]}
 
 
 def test_voice_redoes_only_changed_language():
@@ -360,7 +360,7 @@ def test_voice_redoes_only_changed_language():
     sv.state["voiceChoice"] = {"mood": "comedy"}
     v2 = Voice()
     run_voice(ctx(media), lambda: v2, media, sv)
-    assert v2.voices == [promo.MOODS["comedy"]["en"], promo.MOODS["comedy"]["ko"]]
+    assert [v2.voices[0] in {x["id"] for x in promo.VOICES["comedy"]["en"]}, v2.voices[1] in {x["id"] for x in promo.VOICES["comedy"]["ko"]}] == [True, True]
     assert "[playful]" in v2.lines[0][1]
 
 
@@ -535,7 +535,7 @@ def test_romance_voice_drops_ominous_delivery_and_dark_music():
     st["shots"][1]["delivery"] = "longing"
     script, _ = promo.voice_script(st, "en")
     assert "whisper" not in script and "ominous" not in script
-    assert "[soft, tender] The tide" in script and "[longing]" in script
+    assert "[warm, smiling] The tide" in script and "[longing]" in script
     assert promo.music_prompt(st).startswith(promo.MOODS["romance"]["music"])
     # 호러 작품은 그대로 음산하게
     st["plan"]["mood"] = "dark"
@@ -555,7 +555,8 @@ def test_existing_dark_promo_of_romance_work_rerenders_with_romance_voice(monkey
     v = Voice()
     run_promo_render(c, lambda: Video(), lambda: v, media, sv)
     assert sv.state["plan"]["mood"] == "romance"
-    assert v.voices == [promo.MOODS["romance"]["en"], promo.MOODS["romance"]["ko"]]
+    assert v.voices == [promo.voice_of(sv.state, "en"), promo.voice_of(sv.state, "ko")]
+    assert v.voices[1] in {x["id"] for x in promo.VOICES["romance"]["ko"]}
     # 대표가 직접 고른 분위기는 장르보다 앞서요
     sv.state["voiceChoice"] = {"mood": "dark"}
     sv.state["plan"]["mood"] = "dark"
@@ -628,3 +629,44 @@ def test_changing_free_episodes_rerenders_only_end_narration(monkeypatch):
     v2 = Voice()
     run_promo_render(c2, lambda: Video(), lambda: v2, media, sv)
     assert v2.lines == []
+
+
+def test_voice_lists_match_web_and_moods():
+    """목소리 목록은 웹과 같은 파일이고, 분위기마다 맨 앞이 기본 목소리예요."""
+    import json
+    from pathlib import Path
+
+    from noriva_worker.promo import MOODS, VOICES
+
+    web = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "promo-voices.json"
+    if web.exists():
+        assert json.loads(web.read_text(encoding="utf-8")) == VOICES
+    assert set(VOICES) == set(MOODS)
+    for mood, by_lang in VOICES.items():
+        for lang in ("en", "ko"):
+            assert len(by_lang[lang]) >= 3
+            assert by_lang[lang][0]["id"] == MOODS[mood][lang]
+
+
+def test_each_work_gets_a_voice_from_its_mood_and_keeps_paid_voice():
+    """작품마다 분위기 목소리 중 하나를 골라요 (웹과 같은 해시). 이미 만든 목소리가 목록에 있으면 그대로 써요."""
+    from noriva_worker.promo import VOICES, _fnv, align_voice, pick_voice, voice_of
+
+    assert _fnv("a") == 0xE40C292C
+    assert pick_voice("p-123", "romance", "ko") == "CxErO97xpQgQXYmapDKX"
+    picks = {pick_voice(f"p-{i}", "romance", "en") for i in range(40)}
+    assert len(picks) > 1 and picks <= {v["id"] for v in VOICES["romance"]["en"]}
+
+    made_ko = VOICES["romance"]["ko"][2]["id"]
+    sv = Saver({"plan": {"mood": "romance"}, "voice": {"ko": {"_take": {"voice": made_ko}}}}, lambda s: None)
+    align_voice({"promo_id": "p-123"}, sv)
+    assert sv.state["voicePick"]["ko"] == made_ko
+    assert voice_of(sv.state, "en") == pick_voice("p-123", "romance", "en")
+    # 대표가 분위기를 바꾸면 그 분위기 목록에서 다시 골라요
+    sv.state["voiceChoice"] = {"mood": "comedy"}
+    align_voice({"promo_id": "p-123"}, sv)
+    assert sv.state["voicePick"]["mood"] == "comedy"
+    assert voice_of(sv.state, "ko") in {v["id"] for v in VOICES["comedy"]["ko"]}
+    # 대표가 직접 고른 목소리가 가장 먼저예요
+    sv.state["voiceChoice"]["ko"] = "abcdefghijklmnopqrst"
+    assert voice_of(sv.state, "ko") == "abcdefghijklmnopqrst"

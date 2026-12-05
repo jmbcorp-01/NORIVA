@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PromoShot, PromoState } from "@/db/schema";
-import { PROMO_MOODS, estimateRender, estimateShots, isPromoJob, moodForGenre, moodOf, publishedVideo, voiceLines, voiceOf, voiceScript, voiceStale, withGenreMood } from "./promo";
+import { PROMO_MOODS, PROMO_VOICES, estimateRender, estimateShots, isPromoJob, moodForGenre, moodOf, publishedVideo, voiceLines, voiceName, voiceOf, voiceScript, voiceStale, withGenreMood } from "./promo";
 
 const shot = (id: string, extra: Partial<PromoShot> = {}): PromoShot => ({
   id,
@@ -53,10 +53,12 @@ describe("홍보 영상 예상 비용 (작업기와 같은 셈법)", () => {
   it("대표가 분위기를 바꾸면 그 분위기 목소리와 말투로 두 언어 모두 다시 읽어요", () => {
     const st: PromoState = { plan: { ...plan, mood: "dark" }, shots: [shot("s1", { delivery: "whispering" })] };
     expect(moodOf(st)).toBe("dark");
-    expect(voiceOf(st, "ko")).toBe(PROMO_MOODS.dark.ko);
+    expect(voiceOf(st, "ko")).toBeNull(); // 작업기가 아직 안 골랐어요
+    st.voicePick = { mood: "dark", en: PROMO_VOICES.dark.en[1].id, ko: PROMO_VOICES.dark.ko[2].id };
+    expect(voiceOf(st, "ko")).toBe(PROMO_VOICES.dark.ko[2].id);
     st.voiceChoice = { mood: "comedy" };
     expect(moodOf(st)).toBe("comedy");
-    expect(voiceOf(st, "en")).toBe(PROMO_MOODS.comedy.en);
+    expect(voiceOf(st, "en")).toBeNull(); // 분위기가 바뀌면 고른 목소리는 쓰지 않아요 (작업기가 다시 골라요)
     expect(voiceScript(st, "en").startsWith("[playful] ")).toBe(true);
     st.voiceChoice = { mood: "comedy", en: "abcdefghijklmnopqrst" };
     expect(voiceOf(st, "en")).toBe("abcdefghijklmnopqrst");
@@ -90,9 +92,23 @@ describe("장르가 예고편 분위기를 정해요 (작업기 GENRE_MOODS와 �
     const st: PromoState = { plan: { ...plan, mood: "dark" }, shots: [shot("s1", { delivery: "whispering, ominous" })] };
     const fixed = withGenreMood(st, "사극 로맨스");
     expect(moodOf(fixed)).toBe("romance");
-    expect(voiceOf(fixed, "en")).toBe(PROMO_MOODS.romance.en);
-    expect(voiceScript(fixed, "en")).toContain("[soft, tender] The tide");
+    expect(voiceOf(fixed, "en")).toBeNull();
+    expect(voiceScript(fixed, "en")).toContain("[warm, smiling] The tide");
     expect(voiceScript(withGenreMood(st, "오컬트·호러"), "en")).toContain("[whispering, ominous]");
     expect(moodOf(withGenreMood({ ...st, voiceChoice: { mood: "dark" } }, "사극 로맨스"))).toBe("dark");
+  });
+});
+
+describe("분위기마다 여러 목소리 (작업기 promo_voices.json과 같게)", () => {
+  it("분위기마다 영어·한국어 3개 이상, 맨 앞이 기본, 이름을 찾아요", () => {
+    for (const [mood, m] of Object.entries(PROMO_MOODS)) {
+      for (const lang of ["en", "ko"] as const) {
+        const list = PROMO_VOICES[mood as keyof typeof PROMO_MOODS][lang];
+        expect(list.length).toBeGreaterThanOrEqual(3);
+        expect(list[0].id).toBe(m[lang]);
+        expect(voiceName(list[1].id)).toBe(list[1].name);
+      }
+    }
+    expect(voiceName("nope")).toBeNull();
   });
 });

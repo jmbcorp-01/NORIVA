@@ -26,4 +26,4 @@ include = ["noriva_worker*"]
 
 [tool.setuptools.package-data]
 # 문체·난이도 기준표와 어휘 사전 (web/src/lib/voice-data.json과 같은 파일)
-noriva_worker = ["*.json", "assets/*.png"]
+noriva_worker = ["*.json", "assets/*.png", "assets/*.json"]
