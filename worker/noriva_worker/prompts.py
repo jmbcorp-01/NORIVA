@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .genre import genre_block
 from .voice import render_voice, voice_of
 
 STAGE_LABEL = {
@@ -155,8 +156,12 @@ def render_task(stage: str, ctx: dict[str, Any]) -> str:
         f"- 대상 독자: {brief.get('audience', '')}",
         f"- 대표 메모: {brief.get('memo', '')}",
     ]
+    # 장르가 분위기를 정해요. 뿌리 소재가 귀신·무속이어도 로맨스·코믹이 호러로 흐르지 않게 해요
+    gb = genre_block(s)
+    if gb:
+        out.append(gb)
     # 작품 문체 프로필(문체·난이도·말투 카드)이 있으면 모든 글 단계가 같이 읽어요
-    voice_block = render_voice(voice_of(s), "novel" if is_novel(ctx) else "webtoon", stage, ctx.get("payload"))
+    voice_block = render_voice(voice_of(s), "novel" if is_novel(ctx) else "webtoon", stage, ctx.get("payload"), s.get("genre"))
     if voice_block:
         out.append(voice_block)
     out += [

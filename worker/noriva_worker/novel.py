@@ -124,7 +124,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         score=before["score"],
         cur_avg=before["avg_sentence"],
         hard=", ".join(f"{w['word']}→{w['easy']}" for w in before["hard_words"][:20]) or "없음",
-        voice=render_voice({**voice, "level": level} if voice else None, "novel", "manuscript"),
+        voice=render_voice({**voice, "level": level} if voice else None, "novel", "manuscript", genre=(ctx.get("series") or {}).get("genre")),
         draft=draft,
         instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
     )
@@ -196,7 +196,7 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
         banned=("7. 금지 표현: " + "; ".join(banned) + "\n") if banned else "",
         voice=(
             "8. 문체·난이도: 아래 '문체·난이도' 절에 맞지 않는 문장(너무 긴 문장, 목표보다 어려운 말, 말투 카드와 다른 대사)을 고친다. kind는 style\n"
-            + render_voice(voice, "novel", "copyedit")
+            + render_voice(voice, "novel", "copyedit", genre=(ctx.get("series") or {}).get("genre"))
             + "\n"
         )
         if voice

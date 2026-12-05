@@ -75,7 +75,11 @@ export default async function NewSeriesPage({
           </label>
           <label>
             <Label>장르</Label>
-            <Select name="genre" required defaultValue={preGenre}>
+            <Select name="genre" required defaultValue={preGenre ?? ""}>
+              {/* 기본값을 두지 않아요. 예전에는 첫 항목(오컬트·호러)이 그대로 골라져 로맨스 작품도 호러로 만들어졌어요 */}
+              <option value="" disabled>
+                장르를 고르세요
+              </option>
               {GENRES.map((g) => (
                 <option key={g}>{g}</option>
               ))}
@@ -83,7 +87,7 @@ export default async function NewSeriesPage({
           </label>
           <label>
             <Label>톤</Label>
-            <Input name="tone" placeholder="예: 정적인 공포에 건조한 유머, 밑바닥은 따뜻한 가족 이야기" />
+            <Input name="tone" placeholder="예: 설레고 애틋하게, 가끔 웃기게 (이야기 전체의 분위기)" />
           </label>
           <label>
             <Label>대상 독자</Label>

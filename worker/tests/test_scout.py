@@ -209,6 +209,8 @@ def test_source_fill_only_fills_empty_fields(store):
 
 class FakeMeta:
     def json(self, system, task, schema, images=None, effort=None, max_tokens=32000):
+        if "rootNoteEn" not in schema["properties"]:  # 한국어 다듬기
+            return JSONResult(data={"logline": "소개.", "rootNote": "뿌리.", "changes": ""}, result=R)
         assert "승인된 기획안" in task
         return JSONResult(data={"title": "소금과 향", "titleEn": "Salt & Incense", "logline": "소개", "loglineEn": "Intro",
                                 "rootNote": "뿌리", "rootNoteEn": "Roots"}, result=R)
