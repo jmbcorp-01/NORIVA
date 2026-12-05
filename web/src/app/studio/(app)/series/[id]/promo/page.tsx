@@ -13,27 +13,18 @@ import { typicalSeconds, type JobView } from "@/lib/progress";
 import {
   PROMO_BUDGET_USD,
   PROMO_LANGS,
-  PROMO_MOODS,
   PROMO_STATUS_LABEL,
   TTS_PRICE_PER_1K,
   ctaStale,
   estimateRender,
   estimateShots,
-  isMood,
-  moodOf,
-  moodSample,
-  PROMO_VOICES,
-  voiceName,
-  voiceOf,
-  voiceSample,
   withFreeCta,
   withGenreMood,
-  type PromoMood,
 } from "@/lib/promo";
-import type { PromoState } from "@/db/schema";
 import { activePromoJob, lastPromoJob, latestPromo } from "@/lib/promo-store";
 import { decidePromo, redoPromoShots, savePromo, startPromo } from "../../../../promo-actions";
 import { RenderButton } from "./render-button";
+import { VoicePicker } from "./voice-picker";
 
 const KIND_LABEL: Record<PromoShot["kind"], string> = { cover: "표지", character: "인물", scene: "장면" };
 const LANG_LABEL: Record<PromoLang, string> = { en: "영어판", ko: "한국어판" };
@@ -265,99 +256,6 @@ export default async function PromoPage({
         </div>
       ) : null}
     </>
-  );
-}
-
-/** 내레이션 분위기와 목소리. 미리 듣기로 들어 보고 고를 수 있어요. 바꾸면 다음 영상 만들기 때 내레이션 전체를 다시 읽어요 */
-function VoicePicker({ state, busy }: { state: PromoState; busy: boolean }) {
-  const ai = isMood(state.plan?.mood) ? state.plan.mood : null;
-  const chosen = state.voiceChoice?.mood ?? "";
-  const moods = Object.entries(PROMO_MOODS) as [PromoMood, (typeof PROMO_MOODS)[PromoMood]][];
-  const mood = moodOf(state);
-  return (
-    <Card className="space-y-3 px-4 py-3">
-      <div>
-        <h3 className="text-[13px] font-semibold">내레이션 분위기</h3>
-        <p className="mt-0.5 text-[12px] text-ink-soft">
-          {ai ? `작품 장르에 맞춰 '${PROMO_MOODS[ai].label}'(으)로 정했어요. ` : ""}
-          분위기마다 어울리는 목소리와 말투로 읽고, 배경음악도 맞춰요. 바꾸면 다음 영상 만들기 때 내레이션을 다시 읽어요 (두 언어 합쳐 약 $0.1).
-        </p>
-      </div>
-      <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        <label className="flex items-start gap-2 rounded-[4px] border border-line px-3 py-2 text-[12.5px]">
-          <input type="radio" name="mood" value="" defaultChecked={!chosen} className="mt-0.5" />
-          <span>
-            <span className="font-medium">AI 선택 따르기</span>
-            {ai ? <span className="block text-ink-faint">{PROMO_MOODS[ai].label}</span> : null}
-          </span>
-        </label>
-        {moods.map(([key, m]) => (
-          <label key={key} className="flex items-start gap-2 rounded-[4px] border border-line px-3 py-2 text-[12.5px]">
-            <input type="radio" name="mood" value={key} defaultChecked={chosen === key} className="mt-0.5" />
-            <span className="min-w-0 flex-1 space-y-1">
-              <span className="font-medium">
-                {m.label}
-                {ai === key ? <span className="ml-1 text-ink-faint">(AI 추천)</span> : null}
-              </span>
-              {PROMO_LANGS.map((lang) => (
-                <span key={lang} className="flex items-center gap-1.5 text-[11px] text-ink-faint">
-                  {lang === "en" ? "영어" : "한국어"}
-                  <audio src={moodSample(key, lang)} controls preload="none" className="h-7 w-full min-w-0" />
-                </span>
-              ))}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <div className="space-y-2 border-t border-line pt-3">
-        <h3 className="text-[13px] font-semibold">목소리</h3>
-        <p className="text-[12px] text-ink-soft">
-          &lsquo;{PROMO_MOODS[mood].label}&rsquo; 분위기 목소리예요. 자동으로 두면 작품마다 이 중 하나를 골라서 예고편마다 목소리가 달라요. 분위기를 바꾸면 저장한 뒤
-          목록이 바뀌어요.
-        </p>
-        <fieldset disabled={busy} className="grid gap-3 lg:grid-cols-2">
-          {PROMO_LANGS.map((lang) => {
-            const chosenVoice = state.voiceChoice?.[lang] ?? "";
-            const auto = voiceOf({ ...state, voiceChoice: { ...state.voiceChoice, [lang]: undefined } }, lang);
-            return (
-              <div key={lang} className="space-y-1.5">
-                <p className="text-[12px] font-medium">{lang === "en" ? "영어판" : "한국어판"}</p>
-                <label className="flex items-center gap-2 rounded-[4px] border border-line px-3 py-2 text-[12.5px]">
-                  <input type="radio" name={`voicePick_${lang}`} value="" defaultChecked={!chosenVoice || !voiceName(chosenVoice)} />
-                  <span>
-                    <span className="font-medium">자동 (작품마다 골라요)</span>
-                    {auto && voiceName(auto) ? <span className="ml-1 text-ink-faint">지금: {voiceName(auto)}</span> : null}
-                  </span>
-                </label>
-                {PROMO_VOICES[mood][lang].map((v) => (
-                  <label key={v.id} className="flex items-center gap-2 rounded-[4px] border border-line px-3 py-1.5 text-[12.5px]">
-                    <input type="radio" name={`voicePick_${lang}`} value={v.id} defaultChecked={chosenVoice === v.id} />
-                    <span className="w-40 flex-none truncate sm:w-52" title={v.name}>
-                      {v.name}
-                    </span>
-                    <audio src={voiceSample(v.id)} controls preload="none" className="h-7 w-full min-w-0" />
-                  </label>
-                ))}
-              </div>
-            );
-          })}
-        </fieldset>
-        <details className="text-[12px] text-ink-soft">
-          <summary className="cursor-pointer">목록에 없는 목소리 직접 넣기 (ElevenLabs 목소리 ID)</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {PROMO_LANGS.map((lang) => {
-              const c = state.voiceChoice?.[lang];
-              return (
-                <label key={lang} className="block">
-                  {lang === "en" ? "영어 목소리 ID" : "한국어 목소리 ID"}
-                  <Input name={`voice_${lang}`} defaultValue={c && !voiceName(c) ? c : ""} placeholder="비우면 위에서 고른 목소리" disabled={busy} className="mt-0.5 w-full" />
-                </label>
-              );
-            })}
-          </div>
-        </details>
-      </div>
-    </Card>
   );
 }
 
