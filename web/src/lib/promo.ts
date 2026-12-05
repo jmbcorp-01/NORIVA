@@ -1,4 +1,5 @@
-import type { PromoLang, PromoShot, PromoState } from "@/db/schema";
+import type { PromoLang, PromoShot, PromoState, PromoText } from "@/db/schema";
+import { freeCta, type FreeSale } from "./free-episodes";
 
 /**
  * 홍보 영상 (docs/09-promo.md). 작업기(worker/noriva_worker/promo.py)와 같은 값으로 예상 비용을 셈해요.
@@ -70,6 +71,24 @@ export function withGenreMood(state: PromoState, genre: string | null | undefine
   if (!state.plan || state.voiceChoice?.mood) return state;
   const mood = moodForGenre(genre, state.plan.mood);
   return mood === state.plan.mood ? state : { ...state, plan: { ...state.plan, mood } };
+}
+
+/**
+ * 예고편 끝 화면은 무료 회차 설정을 따라요. 설정이 바뀌면 다음 영상 만들기 때 작업기가 끝 화면과 내레이션만 다시 만들어요 (align_cta).
+ * 화면도 미리 같게 보여 주고, 예상 비용에 다시 읽을 내레이션이 들어가요.
+ */
+export function withFreeCta(state: PromoState, sale: FreeSale): PromoState {
+  if (!state.plan) return state;
+  const want = freeCta(sale);
+  const same = (a?: PromoText, b?: PromoText) => a?.en === b?.en && a?.ko === b?.ko;
+  if (same(state.plan.cta, want.cta) && same(state.plan.ctaVoice, want.ctaVoice)) return state;
+  return { ...state, plan: { ...state.plan, ...want } };
+}
+
+/** 이미 만든 영상의 끝 화면이 지금 무료 회차 설정과 다른가요? */
+export function ctaStale(state: PromoState, sale: FreeSale): boolean {
+  const want = freeCta(sale).cta;
+  return !!state.plan && !!state.outputs?.en && (state.plan.cta?.ko !== want.ko || state.plan.cta?.en !== want.en);
 }
 
 /** 대표가 고른 분위기 > AI가 고른 분위기 > 기본 */

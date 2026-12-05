@@ -16,10 +16,12 @@ import {
   PROMO_MOODS,
   PROMO_STATUS_LABEL,
   TTS_PRICE_PER_1K,
+  ctaStale,
   estimateRender,
   estimateShots,
   isMood,
   moodSample,
+  withFreeCta,
   withGenreMood,
   type PromoMood,
 } from "@/lib/promo";
@@ -48,7 +50,10 @@ export default async function PromoPage({
   const format = (s.format ?? "webtoon") as SeriesFormat;
   const [promo, active, last] = await Promise.all([latestPromo(id), activePromoJob(id), lastPromoJob(id)]);
   const typical = active ? await typicalSeconds([active.type]) : {};
-  const st = withGenreMood(promo?.state ?? {}, s.genre);
+  const sale = { paid: s.paid, freeEpisodes: s.freeEpisodes, isDummy: s.isDummy };
+  // 끝 화면은 '판매 관리'의 무료 회차 설정을 따라요 (작업기 align_cta와 같게)
+  const endStale = ctaStale(promo?.state ?? {}, sale);
+  const st = withFreeCta(withGenreMood(promo?.state ?? {}, s.genre), sale);
   const plan = st.plan;
   const shots = st.shots ?? [];
   const busy = !!active;
@@ -101,6 +106,15 @@ export default async function PromoPage({
           배경음악을 만들지 못해 낮은 울림 소리로 대신했어요. ElevenLabs 키에 Music 권한을 켜면 다음 영상부터 음악이 들어가요.
         </Notice>
       ) : null}
+      {endStale && plan ? (
+        <Notice tone="ochre">
+          무료 회차 설정이 바뀌어서, 만들어 둔 영상의 끝 화면({promo?.state.plan?.cta.ko})이 지금 설정({plan.cta.ko})과 달라요. 아래 &lsquo;고른 컷으로 영상
+          만들기&rsquo;를 다시 누르면 컷 영상은 그대로 두고 끝 화면과 내레이션만 새로 만들어요 (약 ${voiceUsd.toFixed(2)}). 승인하면 상세 페이지 예고편도 바뀌어요.{" "}
+          <Link href="/studio/store" className="text-indigo underline-offset-4 hover:underline">
+            판매 관리
+          </Link>
+        </Notice>
+      ) : null}
       {coverChanged ? (
         <Notice tone="ochre">표지가 바뀌었어요. 새 표지로 다시 만들려면 아래 &lsquo;콘티부터 새로&rsquo;를 눌러 주세요.</Notice>
       ) : null}
@@ -133,7 +147,10 @@ export default async function PromoPage({
           <section>
             <h2 className="mb-1 text-[14px] font-semibold">콘티</h2>
             <p className="mb-3 text-[13px] text-ink-soft">
-              {plan.title.en} / {plan.title.ko} · {plan.tagline.en} · 끝 화면: {plan.cta.en} / {plan.cta.ko}
+              {plan.title.en} / {plan.title.ko} · {plan.tagline.en} · 끝 화면: {plan.cta.en} / {plan.cta.ko}{" "}
+              <Link href="/studio/store" className="text-[12px] text-indigo underline-offset-4 hover:underline">
+                (무료 회차는 판매 관리에서 바꿔요)
+              </Link>
             </p>
             {(st.cast ?? []).length ? (
               <div className="mb-4">

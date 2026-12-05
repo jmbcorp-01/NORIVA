@@ -1,7 +1,9 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Badge, Button, Card, Input, Label, Notice, PageHeader } from "@/components/ui";
-import { createProduct, deleteProduct, updateProduct, updateSeriesSale } from "@/app/studio/store-actions";
+import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale } from "@/app/studio/store-actions";
+import { defaultFreeEpisodes } from "@/lib/sale-defaults";
+import { freeCta } from "@/lib/free-episodes";
 import { storeConfigured } from "@/lib/store-verify";
 import { testPaymentsEnabled } from "@/lib/commerce";
 
@@ -11,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function Store({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
   const sp = await searchParams;
   const { coinProducts, series, episodes } = schema;
-  const [products, seriesRows] = await Promise.all([
+  const [products, seriesRows, defaults] = await Promise.all([
     db.select().from(coinProducts).orderBy(asc(coinProducts.sort), asc(coinProducts.priceKrw)),
     db
       .select({
@@ -31,6 +33,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
       .leftJoin(episodes, eq(episodes.seriesId, series.id))
       .groupBy(series.id)
       .orderBy(asc(series.isDummy), asc(series.title)),
+    defaultFreeEpisodes(),
   ]);
   const apple = storeConfigured("app_store");
   const google = storeConfigured("play");
@@ -88,8 +91,34 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
         </Card>
       </div>
 
-      <h2 className="mb-3 mt-10 text-[16px] font-semibold">작품별 판매 설정</h2>
-      <p className="mb-3 text-[12.5px] text-ink-faint">유료를 끄면 모든 회차가 무료예요 (오픈 베타). 선공개 회차는 기다무로 열 수 없어요. 웹소설 기본값은 무료 10화, 1화 등불 1개, 선공개 등불 2개, 최신 10화 기다무 제외예요.</p>
+      <h2 className="mb-3 mt-10 text-[16px] font-semibold">무료 회차 기본값</h2>
+      <Card className="mb-6 p-5">
+        <form action={updateSaleDefaults} className="flex flex-wrap items-end gap-4">
+          <label className="w-[150px]">
+            <Label>웹툰 처음 무료 회차</Label>
+            <Input type="number" name="freeWebtoon" min={0} max={999} defaultValue={defaults.webtoon} />
+          </label>
+          <label className="w-[150px]">
+            <Label>웹소설 처음 무료 회차</Label>
+            <Input type="number" name="freeNovel" min={0} max={999} defaultValue={defaults.novel} />
+          </label>
+          <label className="flex items-center gap-1.5 text-[13px]">
+            <input type="checkbox" name="applyAll" /> 지금 있는 작품에도 모두 적용 (샘플 제외)
+          </label>
+          <Button variant="primary">저장</Button>
+        </form>
+        <p className="mt-3 text-[12.5px] leading-relaxed text-ink-faint">
+          새 작품을 만들 때 이 값이 그 작품의 무료 회차로 들어가요 (새 작품 화면에서 바꿀 수도 있어요). 작품마다 다르게 하려면 아래 작품별 설정에서 바꿔요.
+          무료 회차는 회차 잠금, 작품 상세 페이지의 &lsquo;무료&rsquo; 안내, 예고편 끝 화면(예: {freeCta({ paid: true, freeEpisodes: defaults.novel }).cta.ko} /{" "}
+          {freeCta({ paid: true, freeEpisodes: defaults.novel }).cta.en})에 함께 쓰여요. 이미 만든 예고편은 홍보 영상 화면에서 다시 만들면 끝 화면만 바뀌어요 (작품당 약 $0.1).
+        </p>
+      </Card>
+
+      <h2 className="mb-3 text-[16px] font-semibold">작품별 판매 설정</h2>
+      <p className="mb-3 text-[12.5px] text-ink-faint">
+        유료를 끄면 모든 회차가 무료예요 (오픈 베타). 이때 예고편 끝 화면은 &lsquo;무료로 보기&rsquo;로 나와요. 선공개 회차는 기다무로 열 수 없어요. 웹소설 기본값은 1화 등불 1개, 선공개
+        등불 2개, 최신 10화 기다무 제외예요.
+      </p>
       <div className="space-y-2">
         {seriesRows.map((s) => (
           <Card key={s.id} className="p-4">
@@ -99,7 +128,9 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
                 <p className="text-[14px] font-semibold">
                   {s.title} {s.format === "novel" ? <Badge tone="indigo">웹소설</Badge> : null} {s.isDummy ? <Badge tone="plum">샘플</Badge> : null}
                 </p>
-                <p className="text-[12px] text-ink-faint">회차 {s.count}개</p>
+                <p className="text-[12px] text-ink-faint">
+                  회차 {s.count}개 · 예고편 끝 화면: {freeCta(s).cta.ko}
+                </p>
               </div>
               <label className="flex items-center gap-1.5 text-[13px]">
                 <input type="checkbox" name="paid" defaultChecked={s.paid} disabled={s.isDummy} /> 유료

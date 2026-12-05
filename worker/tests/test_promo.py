@@ -165,7 +165,7 @@ def ctx(media, **kw):
     cover = png()
     media.put("series/s1/cover/c.png", cover)
     base = {
-        "series": {"id": "s1", "title": "소금 길", "genre": "오컬트", "format": "novel", "brief": {}},
+        "series": {"id": "s1", "title": "소금 길", "genre": "오컬트", "format": "novel", "brief": {}, "paid": True, "free_episodes": 10},
         "sources": [], "inputs": [("기획안", "# 기획")], "sheets": [], "sheet_names": [],
         "cover": cover, "cover_key": "series/s1/cover/c.png", "promo_id": "p1", "job_id": "job11111-aaaa", "seed": 7, "payload": {},
     }
@@ -554,3 +554,52 @@ def test_mix_without_music_uses_mood_bed(mood, tmp_path):
     out = str(tmp_path / "o.mp4")
     PR._mix(p, [0.0, 1.5], 3.0, video, out)
     assert os.path.getsize(out) > 0
+
+
+# ── 끝 화면 무료 안내: 판매 관리의 무료 회차 설정을 따라요 ──
+
+
+@pytest.mark.parametrize(
+    "series, en, ko",
+    [
+        ({"paid": True, "free_episodes": 10}, "Episodes 1–10 FREE", "1~10화 무료"),
+        ({"paid": True, "free_episodes": 3}, "Episodes 1–3 FREE", "1~3화 무료"),
+        ({"paid": True, "free_episodes": 1}, "Episode 1 FREE", "1화 무료"),
+        ({"paid": True, "free_episodes": 0}, "Now on NORIVA", "지금 노리바에서"),
+        ({"paid": False, "free_episodes": 3}, "Read it FREE", "무료로 보기"),
+        ({"paid": True, "free_episodes": 3, "is_dummy": True}, "Read it FREE", "무료로 보기"),
+    ],
+)
+def test_free_cta_follows_sale_setting(series, en, ko):
+    c = promo.free_cta(series)
+    assert c["cta"] == {"en": en, "ko": ko}
+    assert c["ctaVoice"]["en"] and c["ctaVoice"]["ko"]
+
+
+def test_plan_end_card_uses_free_setting_not_ai_text():
+    media = Media()
+    sv, _ = saver()
+    c = ctx(media)
+    run_promo_shots(c, Writer(), lambda: Painter(), media, sv)  # AI는 "1화 무료"라고 썼지만
+    assert sv.state["plan"]["cta"] == {"en": "Episodes 1–10 FREE", "ko": "1~10화 무료"}
+    assert "1~10화 무료" in promo.plan_task(c)  # 유튜브 설명도 같은 조건으로 쓰게 알려줘요
+
+
+def test_changing_free_episodes_rerenders_only_end_narration(monkeypatch):
+    """무료 회차를 바꾼 뒤 다시 만들면 컷 영상은 다시 만들지 않고, 끝 화면과 내레이션만 다시 만들어요."""
+    media = Media()
+    sv = Saver(drawn_state(media), lambda s: None)
+    monkeypatch.setattr(promo, "run_compose", lambda c, m, s: None)
+    c = ctx(media)
+    run_promo_render(c, lambda: Video(), lambda: Voice(), media, sv)
+    c2 = ctx(media, series={**c["series"], "free_episodes": 5})
+    video, v = Video(), Voice()
+    run_promo_render(c2, lambda: video, lambda: v, media, sv)
+    assert video.calls == []
+    assert sv.state["plan"]["cta"]["ko"] == "1~5화 무료"
+    assert [lang for lang, _ in v.lines] == ["en", "ko"]
+    assert "5화까지 무료로 읽어요." in v.lines[1][1]
+    # 설정이 그대로면 아무것도 다시 만들지 않아요
+    v2 = Voice()
+    run_promo_render(c2, lambda: Video(), lambda: v2, media, sv)
+    assert v2.lines == []

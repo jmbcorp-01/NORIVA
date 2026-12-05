@@ -5,6 +5,7 @@ import { Button, Card, Input, Label, Notice, PageHeader, Select, Textarea } from
 import { GENRES, SOURCE_CATEGORY } from "@/lib/labels";
 import { LevelPicker, StylePicker } from "../level-picker";
 import { createSeries } from "../../../actions";
+import { defaultFreeEpisodes } from "@/lib/sale-defaults";
 
 export default async function NewSeriesPage({
   searchParams,
@@ -12,7 +13,10 @@ export default async function NewSeriesPage({
   searchParams: Promise<{ error?: string; candidate?: string }>;
 }) {
   const { error, candidate: candidateId } = await searchParams;
-  const sources = await db.select().from(schema.sources).orderBy(asc(schema.sources.category), asc(schema.sources.name));
+  const [sources, free] = await Promise.all([
+    db.select().from(schema.sources).orderBy(asc(schema.sources.category), asc(schema.sources.name)),
+    defaultFreeEpisodes(),
+  ]);
   // 소재 발굴함에서 "이 소재로 작품 기획"을 누르면 후보 내용으로 미리 채워요
   const [cand] =
     candidateId && /^[0-9a-f-]{36}$/.test(candidateId)
@@ -92,6 +96,11 @@ export default async function NewSeriesPage({
           <label>
             <Label>대상 독자</Label>
             <Input name="audience" placeholder="예: 20~30대, 한국어·영어 동시" />
+          </label>
+          <label>
+            <Label hint={`비우면 기본값: 웹툰 ${free.webtoon}화, 웹소설 ${free.novel}화`}>처음 무료 회차</Label>
+            <Input type="number" name="freeEpisodes" min={0} max={999} placeholder={`웹툰 ${free.webtoon} · 웹소설 ${free.novel}`} />
+            <span className="mt-1 block text-[11.5px] text-ink-faint">회차 잠금과 예고편 끝 화면에 쓰여요. 나중에 &lsquo;판매 관리&rsquo;에서 바꿀 수 있어요.</span>
           </label>
         </div>
 

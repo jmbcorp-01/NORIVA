@@ -15,6 +15,7 @@ import { bookmarkCount, episodeThumbs, getSeries, readerCredits } from "@/lib/re
 import { creditsForEpisode, headlineCredits, roleLabel } from "@/lib/credits";
 import { currentReader } from "@/lib/reader-auth";
 import { LevelBadge } from "@/components/reader/level-badge";
+import { freeEpisodesShown } from "@/lib/free-episodes";
 import { withFormat } from "@/lib/reader-format";
 import { publishedPromo } from "@/lib/promo-store";
 import { TrailerHero } from "@/components/reader/trailer-hero";
@@ -63,6 +64,8 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   if (openEp && openAccess && openAccess.kind !== "locked") redirect(`/series/${s.slug}/${openEp.number}`);
 
   const anyLocked = [...access.values()].some((a) => a.kind === "locked");
+  // 작품별 무료 회차 (판매 관리에서 정해요, lib/free-episodes.ts)
+  const freeN = freeEpisodesShown(s.sale, s.episodes.length);
   const waitCard = s.sale.paid && s.sale.waitFree && !s.sale.isDummy;
   const ready = !rights?.waitFreeReadyAt || rights.waitFreeReadyAt <= new Date();
   const heroSrc = mediaUrl(s.cover);
@@ -106,6 +109,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
               {s.ageRating ? (
                 <span className={`rounded-[3px] border px-1.5 text-[11px] font-semibold ${s.ageRating === "18" ? "border-plum text-plum" : "border-line-strong text-ink-soft"}`}>{t.ageLabel[s.ageRating] ?? s.ageRating}</span>
               ) : null}
+              {freeN ? <span className="rounded-[3px] border border-seal px-1.5 text-[11px] font-semibold text-seal">{t.freeFirst(freeN)}</span> : null}
               {genreLabel(s.genre, locale)}
               {days ? ` · ${t.updates(days)}` : ""}
             </p>

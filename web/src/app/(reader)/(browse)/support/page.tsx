@@ -10,7 +10,8 @@ export const metadata: Metadata = { title: "Help" };
 const FAQ = {
   ko: [
     ["등불은 어떻게 써요?", "유료 회차를 열 때 써요. 보너스 등불을 먼저 쓰고, 그다음 충전 등불을 써요. 1화는 보통 등불 3개, 선공개 회차는 등불 5개예요."],
-    ["기다리면 무료는 뭐예요?", "작품마다 24시간에 1화씩 무료로 열 수 있어요. 최신 3화와 선공개 회차는 빠져요."],
+    ["무료로 볼 수 있는 회차는 몇 화예요?", "작품마다 달라요. 작품 화면 위쪽에 '10화까지 무료'처럼 표시돼 있고, 그 회차까지는 등불 없이 무료로 볼 수 있어요."],
+    ["기다리면 무료는 뭐예요?", "작품마다 24시간에 1화씩 무료로 열 수 있어요. 작품 화면에 적힌 최신 회차와 선공개 회차는 빠져요."],
     ["산 회차는 계속 볼 수 있어요?", "네. 등불로 연 회차는 계속 소장돼요. '내 서재 > 소장'에서 볼 수 있어요."],
     ["환불은 어떻게 받아요?", "충전 후 7일 안에 쓰지 않은 충전 등불은 전액 환불돼요. 자세한 내용은 환불 규정을 봐 주세요."],
     ["다른 기기에서도 이어 볼 수 있어요?", "같은 계정으로 로그인하면 웹과 앱 어디서나 읽던 곳부터 이어 봐요."],
@@ -22,7 +23,8 @@ const FAQ = {
   ],
   en: [
     ["How do lanterns work?", "Lanterns open paid episodes. Bonus lanterns are used first, then purchased lanterns. Most episodes cost 3 lanterns; early access costs 5."],
-    ["What is wait for free?", "Each series lets you open one episode free every 24 hours. The latest 3 and early-access episodes are excluded."],
+    ["How many episodes are free?", "It depends on the series. The series page shows it near the top, like \"First 10 episodes free\", and those episodes need no lanterns."],
+    ["What is wait for free?", "Each series lets you open one episode free every 24 hours. The latest episodes shown on the series page and early-access episodes are excluded."],
     ["Do I keep episodes I buy?", "Yes. Episodes you open with lanterns stay in Library > Owned."],
     ["How do refunds work?", "Unused purchased lanterns can be fully refunded within 7 days. See the Refund Policy for details."],
     ["Can I continue on another device?", "Log in with the same account on the web or the app to pick up where you left off."],
