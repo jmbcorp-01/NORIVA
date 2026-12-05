@@ -1,0 +1,230 @@
+{
+ "dark": {
+  "en": [
+   {
+    "id": "BQOei2tk6QCBMHQWPhbj",
+    "name": "Cedric (남, 느리고 깊게)"
+   },
+   {
+    "id": "tZssYepgGaQmegsMEXjK",
+    "name": "True (남, 범죄·공포 내레이터)"
+   },
+   {
+    "id": "1rnYMVDXZksVr6x7pZPX",
+    "name": "Veda (여, 서늘하게)"
+   },
+   {
+    "id": "BVPhWQykET1TSvfGzrUr",
+    "name": "Jack (남, 낮고 어둡게)"
+   }
+  ],
+  "ko": [
+   {
+    "id": "ZJCNdZEjYwkOElxugmW2",
+    "name": "혁 (남, 차갑고 또렷하게)"
+   },
+   {
+    "id": "V6IXmZ3a4ixL7ixYPupu",
+    "name": "스티브 (남, 미스터리 내레이터)"
+   },
+   {
+    "id": "aQzFKIjVemqRAhfd9est",
+    "name": "미드나잇 (남, 깊고 차분하게)"
+   },
+   {
+    "id": "FQ3MuLxZh0jHcZmA5vW1",
+    "name": "도현 (남, 속삭이듯)"
+   }
+  ]
+ },
+ "bright": {
+  "en": [
+   {
+    "id": "FzV1qDk1i6MbsuwXpJ46",
+    "name": "Lia (여, 밝고 경쾌하게)"
+   },
+   {
+    "id": "4O1sYUnmtThcBoSBrri7",
+    "name": "Maya (여, 다정하고 활기차게)"
+   },
+   {
+    "id": "GzE4TcXfh9rYCU9gVgPp",
+    "name": "Alex (남, 친근하게)"
+   },
+   {
+    "id": "ZoiZ8fuDWInAcwPXaVeq",
+    "name": "Josh (남, 부드럽고 편하게)"
+   }
+  ],
+  "ko": [
+   {
+    "id": "xi3rF0t7dg7uN2M0WUhr",
+    "name": "유나 (여, 밝고 부드럽게)"
+   },
+   {
+    "id": "QPFsEL6IBxlT15xfiD6C",
+    "name": "하나 (여, 자연스럽고 밝게)"
+   },
+   {
+    "id": "PDoCXqBQFGsvfO0hNkEs",
+    "name": "크리스 (남, 따뜻하고 또렷하게)"
+   },
+   {
+    "id": "6sE3IP813x7PbtD2KFRF",
+    "name": "지유 (여, 차분하고 밝게)"
+   }
+  ]
+ },
+ "comedy": {
+  "en": [
+   {
+    "id": "R9EZoy8pXSL8Yh4yxiew",
+    "name": "Nolan (남, 신나고 장난스럽게)"
+   },
+   {
+    "id": "b1fu18ehYUVnbLjA7vJ3",
+    "name": "Abby (여, 재치 있게)"
+   },
+   {
+    "id": "3IwIPyXc0WRkgKBE8KXP",
+    "name": "Ed (남, 능청스럽게)"
+   },
+   {
+    "id": "G0yjIg3xY8gEJZkHpjVm",
+    "name": "Brian (남, 깊고 웃기게)"
+   }
+  ],
+  "ko": [
+   {
+    "id": "1W00IGEmNmwmsDeYy7ag",
+    "name": "크리스(KKC) (남, 밝고 신나게)"
+   },
+   {
+    "id": "ZZ4xhVcc83kZBfNIlIIz",
+    "name": "만보 (남, 유쾌한 캐릭터)"
+   },
+   {
+    "id": "PLfpgtLkFW07fDYbUiRJ",
+    "name": "봉팔 (남, 익살맞은 할아버지)"
+   },
+   {
+    "id": "vJ170fCwESgE1tjW39So",
+    "name": "세나 (여, 귀엽고 밝게)"
+   }
+  ]
+ },
+ "romance": {
+  "en": [
+   {
+    "id": "Xu3wSNsJpZX7XVk3w9yS",
+    "name": "Leona (여, 차분하고 감성적으로)"
+   },
+   {
+    "id": "vYcEaGsdNl4URUaHv1FH",
+    "name": "Gabriella (여, 따뜻하게)"
+   },
+   {
+    "id": "Bk8cLrXXi9WCZ4GQU4Ah",
+    "name": "Clara (여, 맑고 다정하게)"
+   },
+   {
+    "id": "24EI9FmmGvJruwUi7TJM",
+    "name": "Lowy (남, 다정하고 부드럽게)"
+   }
+  ],
+  "ko": [
+   {
+    "id": "uyVNoMrnUku1dZyVEXwD",
+    "name": "애나 (여, 단정하고 맑게)"
+   },
+   {
+    "id": "AW5wrnG1jVizOYY7R1Oo",
+    "name": "지영 (여, 따뜻하고 또렷하게)"
+   },
+   {
+    "id": "7Tms2JpTU4QYeCNp0Gtn",
+    "name": "지선 (여, 다정하게)"
+   },
+   {
+    "id": "CxErO97xpQgQXYmapDKX",
+    "name": "테오 (남, 부드럽고 따뜻하게)"
+   }
+  ]
+ },
+ "action": {
+  "en": [
+   {
+    "id": "JJCR1UICgHnHljtvu5uF",
+    "name": "Don (남, 영화 예고편)"
+   },
+   {
+    "id": "FF7KdobWPaiR0vkcALHF",
+    "name": "David (남, 깊고 웅장하게)"
+   },
+   {
+    "id": "ZGgk7KqsgEdrlwJ93DA8",
+    "name": "Cinematic (남, 강렬하게)"
+   },
+   {
+    "id": "2cW6cjkWenOhW7QrnJbJ",
+    "name": "Desmond (남, 무게 있게)"
+   }
+  ],
+  "ko": [
+   {
+    "id": "jB1Cifc2UQbq1gR3wnb0",
+    "name": "빈 (남, 진지하고 묵직하게)"
+   },
+   {
+    "id": "dfGdOKe4Py3B2cmOtW1k",
+    "name": "이호 (남, 깊은 내레이터)"
+   },
+   {
+    "id": "nw7o9nqXCkQKoAs59z99",
+    "name": "레이 (남, 깊고 극적으로)"
+   },
+   {
+    "id": "4JJwo477JUAx3HV0T7n7",
+    "name": "요한 (남, 힘 있게)"
+   }
+  ]
+ },
+ "mystic": {
+  "en": [
+   {
+    "id": "jv41DhCf464zw0TI7I1w",
+    "name": "Imogen (여, 따뜻하고 자연스럽게)"
+   },
+   {
+    "id": "tEo3d4j7gzVojBL5Z4Pt",
+    "name": "Cormac (남, 아일랜드 이야기꾼)"
+   },
+   {
+    "id": "tSNUysWMO4lrWLWekyT1",
+    "name": "Winston (남, 모험 판타지)"
+   },
+   {
+    "id": "Ev0AClSiKAZSQNVAY4ai",
+    "name": "Yasmine (여, 장엄하게)"
+   }
+  ],
+  "ko": [
+   {
+    "id": "1BZBO072RKJTzZcDjRox",
+    "name": "소라 (여, 따뜻한 이야기꾼)"
+   },
+   {
+    "id": "KqpuJjfj0v99fo4RUJwg",
+    "name": "엘라라 (여, 시처럼 몽환적으로)"
+   },
+   {
+    "id": "UUeYkdN1qaI7Ihjcb3zW",
+    "name": "백산 (남, 옛 현자처럼)"
+   },
+   {
+    "id": "w5lItzLdYvX99qFNZg2J",
+    "name": "유비 (남, 깊고 위엄 있게)"
+   }
+  ]
+ }
+}

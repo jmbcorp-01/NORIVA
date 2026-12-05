@@ -42,7 +42,7 @@ MOODS: dict[str, dict[str, str]] = {
                "music": "light acoustic pop, warm and playful, medium tempo"},
     "comedy": {"en": "R9EZoy8pXSL8Yh4yxiew", "ko": "1W00IGEmNmwmsDeYy7ag", "tag": "playful", "end": "excited",
                "music": "quirky comedic orchestral, pizzicato, bouncy"},
-    "romance": {"en": "Xu3wSNsJpZX7XVk3w9yS", "ko": "uyVNoMrnUku1dZyVEXwD", "tag": "soft, tender", "end": "gentle, warm",
+    "romance": {"en": "Xu3wSNsJpZX7XVk3w9yS", "ko": "uyVNoMrnUku1dZyVEXwD", "tag": "warm, smiling", "end": "warm, inviting",
                 "music": "soft romantic piano and strings, slow, emotional"},
     "action": {"en": "JJCR1UICgHnHljtvu5uF", "ko": "jB1Cifc2UQbq1gR3wnb0", "tag": "intense", "end": "dramatic, powerful",
                "music": "epic cinematic drums and brass, driving, tense"},
@@ -50,6 +50,13 @@ MOODS: dict[str, dict[str, str]] = {
                "music": "mystical Korean traditional instruments, gayageum and daegeum, ethereal pads"},
 }
 DEFAULT_MOOD = "mystic"
+
+# 분위기마다 고를 수 있는 목소리 (맨 앞이 MOODS의 기본). web/src/lib/promo-voices.json과 같은 파일이에요.
+# 작품마다 이 중 하나를 골라(voicePick) 예고편마다 목소리가 달라지게 하고, 대표가 스튜디오에서 바꿀 수 있어요.
+import json as _json
+from pathlib import Path as _Path
+
+VOICES: dict[str, dict[str, list[dict[str, str]]]] = _json.loads((_Path(__file__).parent / "assets" / "promo_voices.json").read_text(encoding="utf-8"))
 
 # 장르가 예고편의 분위기를 정해요 (web/src/lib/labels.ts GENRES). 뿌리 소재가 무속·요괴여도 장르가 로맨스면 로맨스예요.
 # 값은 그 장르에 어울리는 분위기 후보, 맨 앞이 기본. AI가 후보 밖을 고르면 맨 앞으로 바꿔요.
@@ -460,6 +467,7 @@ def run_promo_shots(ctx: dict[str, Any], writer: Any, image_factory: Callable[[]
     costs = run_plan(ctx, writer, sv)
     costs += run_cast(ctx, image_factory, media, sv, redo_cast)
     costs += run_shots(ctx, image_factory, media, sv, redo_shots)
+    align_voice(ctx, sv)
     return costs
 
 
@@ -491,13 +499,47 @@ def mood_of(state: dict[str, Any]) -> str:
 
 
 def voice_of(state: dict[str, Any], lang: str) -> str:
-    """대표가 고른 목소리 > 분위기 기본 목소리 > 환경 변수 > 기본."""
+    """대표가 고른 목소리 > 작품마다 고른 분위기 목소리(voicePick) > 분위기 기본 목소리 > 환경 변수 > 기본."""
     choice = (state.get("voiceChoice") or {}).get(lang)
     if choice:
         return str(choice)
     if (state.get("voiceChoice") or {}).get("mood") or (state.get("plan") or {}).get("mood"):
+        pick = state.get("voicePick") or {}
+        if pick.get("mood") == mood_of(state) and pick.get(lang):
+            return str(pick[lang])
         return MOODS[mood_of(state)][lang]
     return os.environ.get(f"NORIVA_PROMO_VOICE_{lang.upper()}") or MOODS[DEFAULT_MOOD][lang]
+
+
+def _fnv(text: str) -> int:
+    """작업기와 웹이 똑같이 셈하는 작은 해시 (FNV-1a 32비트)."""
+    h = 0x811C9DC5
+    for b in text.encode():
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def pick_voice(seed: str, mood: str, lang: str) -> str:
+    """작품(홍보 영상 id)마다 그 분위기 목소리 중 하나를 골라요. 같은 작품은 늘 같은 목소리예요."""
+    opts = [v["id"] for v in VOICES.get(mood, {}).get(lang) or []] or [MOODS[mood][lang]]
+    return opts[_fnv(f"{seed}|{mood}|{lang}") % len(opts)]
+
+
+def align_voice(ctx: dict[str, Any], sv: Saver) -> None:
+    """분위기가 정해진 콘티에 작품별 목소리를 정해 둬요 (voicePick). 분위기가 바뀌면 다시 골라요.
+    이미 만든 내레이션의 목소리가 그 분위기 목록에 있으면 그대로 써요 (돈을 다시 쓰지 않게)."""
+    st = sv.state
+    if not ((st.get("voiceChoice") or {}).get("mood") or (st.get("plan") or {}).get("mood")):
+        return
+    mood = mood_of(st)
+    if (st.get("voicePick") or {}).get("mood") == mood:
+        return
+    pick: dict[str, str] = {"mood": mood}
+    for lang in LANGS:
+        made = (((st.get("voice") or {}).get(lang) or {}).get("_take") or {}).get("voice")
+        ids = [v["id"] for v in VOICES.get(mood, {}).get(lang) or []]
+        pick[lang] = made if made in ids else pick_voice(str(ctx["promo_id"]), mood, lang)
+    sv.update(lambda s_, p=pick: s_.__setitem__("voicePick", p))
 
 
 def voice_script(state: dict[str, Any], lang: str) -> tuple[str, list[tuple[str, str]]]:
@@ -772,6 +814,7 @@ def run_promo_render(ctx: dict[str, Any], video_factory: Callable[[], Any], voic
     if not picked_shots(sv.state):
         raise StageInputError("영상으로 만들 컷이 없어요. 홍보 화면에서 컷을 골라 주세요.")
     align_mood(ctx, sv)
+    align_voice(ctx, sv)
     align_cta(ctx, sv)
     need = estimate_render(sv.state)
     if spent(sv.state) + need > budget:

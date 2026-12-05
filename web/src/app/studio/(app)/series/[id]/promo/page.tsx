@@ -20,7 +20,12 @@ import {
   estimateRender,
   estimateShots,
   isMood,
+  moodOf,
   moodSample,
+  PROMO_VOICES,
+  voiceName,
+  voiceOf,
+  voiceSample,
   withFreeCta,
   withGenreMood,
   type PromoMood,
@@ -268,6 +273,7 @@ function VoicePicker({ state, busy }: { state: PromoState; busy: boolean }) {
   const ai = isMood(state.plan?.mood) ? state.plan.mood : null;
   const chosen = state.voiceChoice?.mood ?? "";
   const moods = Object.entries(PROMO_MOODS) as [PromoMood, (typeof PROMO_MOODS)[PromoMood]][];
+  const mood = moodOf(state);
   return (
     <Card className="space-y-3 px-4 py-3">
       <div>
@@ -303,17 +309,54 @@ function VoicePicker({ state, busy }: { state: PromoState; busy: boolean }) {
           </label>
         ))}
       </fieldset>
-      <details className="text-[12px] text-ink-soft">
-        <summary className="cursor-pointer">다른 목소리 직접 넣기 (ElevenLabs 목소리 ID)</summary>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {PROMO_LANGS.map((lang) => (
-            <label key={lang} className="block">
-              {lang === "en" ? "영어 목소리 ID" : "한국어 목소리 ID"}
-              <Input name={`voice_${lang}`} defaultValue={state.voiceChoice?.[lang] ?? ""} placeholder="비우면 분위기 기본 목소리" disabled={busy} className="mt-0.5 w-full" />
-            </label>
-          ))}
-        </div>
-      </details>
+      <div className="space-y-2 border-t border-line pt-3">
+        <h3 className="text-[13px] font-semibold">목소리</h3>
+        <p className="text-[12px] text-ink-soft">
+          &lsquo;{PROMO_MOODS[mood].label}&rsquo; 분위기 목소리예요. 자동으로 두면 작품마다 이 중 하나를 골라서 예고편마다 목소리가 달라요. 분위기를 바꾸면 저장한 뒤
+          목록이 바뀌어요.
+        </p>
+        <fieldset disabled={busy} className="grid gap-3 lg:grid-cols-2">
+          {PROMO_LANGS.map((lang) => {
+            const chosenVoice = state.voiceChoice?.[lang] ?? "";
+            const auto = voiceOf({ ...state, voiceChoice: { ...state.voiceChoice, [lang]: undefined } }, lang);
+            return (
+              <div key={lang} className="space-y-1.5">
+                <p className="text-[12px] font-medium">{lang === "en" ? "영어판" : "한국어판"}</p>
+                <label className="flex items-center gap-2 rounded-[4px] border border-line px-3 py-2 text-[12.5px]">
+                  <input type="radio" name={`voicePick_${lang}`} value="" defaultChecked={!chosenVoice || !voiceName(chosenVoice)} />
+                  <span>
+                    <span className="font-medium">자동 (작품마다 골라요)</span>
+                    {auto && voiceName(auto) ? <span className="ml-1 text-ink-faint">지금: {voiceName(auto)}</span> : null}
+                  </span>
+                </label>
+                {PROMO_VOICES[mood][lang].map((v) => (
+                  <label key={v.id} className="flex items-center gap-2 rounded-[4px] border border-line px-3 py-1.5 text-[12.5px]">
+                    <input type="radio" name={`voicePick_${lang}`} value={v.id} defaultChecked={chosenVoice === v.id} />
+                    <span className="w-40 flex-none truncate sm:w-52" title={v.name}>
+                      {v.name}
+                    </span>
+                    <audio src={voiceSample(v.id)} controls preload="none" className="h-7 w-full min-w-0" />
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+        </fieldset>
+        <details className="text-[12px] text-ink-soft">
+          <summary className="cursor-pointer">목록에 없는 목소리 직접 넣기 (ElevenLabs 목소리 ID)</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {PROMO_LANGS.map((lang) => {
+              const c = state.voiceChoice?.[lang];
+              return (
+                <label key={lang} className="block">
+                  {lang === "en" ? "영어 목소리 ID" : "한국어 목소리 ID"}
+                  <Input name={`voice_${lang}`} defaultValue={c && !voiceName(c) ? c : ""} placeholder="비우면 위에서 고른 목소리" disabled={busy} className="mt-0.5 w-full" />
+                </label>
+              );
+            })}
+          </div>
+        </details>
+      </div>
     </Card>
   );
 }

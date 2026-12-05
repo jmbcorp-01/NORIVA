@@ -8,7 +8,7 @@ import type { PromoState } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
 import { StudioError } from "@/lib/studio";
 import { enqueueJob } from "@/lib/queue";
-import { PROMO_BUDGET_USD, PROMO_LANGS, estimateRender, isMood, pickedShots } from "@/lib/promo";
+import { PROMO_BUDGET_USD, PROMO_LANGS, PROMO_VOICES, moodOf, estimateRender, isMood, pickedShots } from "@/lib/promo";
 import { activePromoJob, latestPromo } from "@/lib/promo-store";
 
 const pathOf = (seriesId: string) => `/studio/series/${seriesId}/promo`;
@@ -97,11 +97,17 @@ function applyEdits(state: PromoState, formData: FormData): PromoState {
   const mood = String(formData.get("mood") ?? "");
   const voiceChoice: NonNullable<PromoState["voiceChoice"]> = {};
   if (isMood(mood)) voiceChoice.mood = mood;
+  const nextMood = moodOf({ ...state, voiceChoice });
   for (const lang of PROMO_LANGS) {
-    const v = String(formData.get(`voice_${lang}`) ?? "").trim();
-    if (!v) continue;
-    if (!/^[A-Za-z0-9]{16,32}$/.test(v)) throw new StudioError("목소리 id가 맞지 않아요. ElevenLabs 목소리 페이지의 ID(영문·숫자)를 넣어 주세요");
-    voiceChoice[lang] = v;
+    // 직접 넣은 ID가 먼저, 없으면 목록에서 고른 목소리. 분위기를 바꿨는데 고른 목소리가 새 분위기 목록에 없으면 자동으로
+    const typed = String(formData.get(`voice_${lang}`) ?? "").trim();
+    const listed = String(formData.get(`voicePick_${lang}`) ?? "").trim();
+    if (typed) {
+      if (!/^[A-Za-z0-9]{16,32}$/.test(typed)) throw new StudioError("목소리 id가 맞지 않아요. ElevenLabs 목소리 페이지의 ID(영문·숫자)를 넣어 주세요");
+      voiceChoice[lang] = typed;
+    } else if (listed && PROMO_VOICES[nextMood][lang].some((v) => v.id === listed)) {
+      voiceChoice[lang] = listed;
+    }
   }
   return { ...state, shots, voiceChoice };
 }

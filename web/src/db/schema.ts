@@ -439,6 +439,8 @@ export type PromoState = {
   voice?: Partial<Record<PromoLang, Record<string, { text: string; hash: string; key: string; words: [string, number][]; voice?: string; mood?: string }>>>;
   /** 대표가 바꾼 분위기나 목소리 (ElevenLabs 목소리 id). 비우면 AI가 고른 분위기를 따라요 */
   voiceChoice?: { mood?: string; en?: string; ko?: string };
+  /** 작품마다 작업기가 그 분위기 목소리 목록에서 고른 목소리 (분위기가 바뀌면 다시 골라요) */
+  voicePick?: { mood?: string; en?: string; ko?: string };
   /** 지금 배경음악을 만든 지시. 분위기가 바뀌면 음악도 다시 만들어요 */
   musicFor?: string;
   music?: string | null;
