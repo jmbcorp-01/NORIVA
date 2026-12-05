@@ -387,8 +387,19 @@ def audio_seconds(path: str) -> float:
 
 
 def story_duration(narration_seconds: float) -> float:
-    """내레이션이 끝나고 0.6초 쉬게. 최소 3.6초, 최대 6초 (컷 영상은 5초라 넘으면 마지막 장면이 멈춰 보여요)."""
-    return max(3.6, min(6.0, NOFF + narration_seconds + 0.6))
+    """내레이션이 끝나고 0.6초 쉬게. 최소 3.6초. 내레이션이 길면 그만큼 늘려요 (다음 장면과 목소리가 겹치지 않게.
+    컷 영상은 5초라 넘는 동안은 마지막 장면이 멈춰 보여요)."""
+    return round(max(3.6, NOFF + narration_seconds + 0.6), 3)
+
+
+def title_duration(narration_seconds: float) -> float:
+    """제목 화면: 0.7초 뒤 제목을 읽고, 다 읽은 뒤 0.6초 쉬고 끝 화면과 겹치는 시간(XF)이 지나야 넘어가요. 최소 3.2초."""
+    return round(max(3.2, 0.7 + narration_seconds + 0.6 + XF), 3)
+
+
+def end_duration(narration_seconds: float) -> float:
+    """끝 화면: 0.55초 뒤 끝 문구를 읽고, 다 읽은 뒤 1.2초 머물러요 (영상이 끝나며 목소리가 잘리지 않게). 최소 3.4초."""
+    return round(max(3.4, 0.55 + narration_seconds + 1.2), 3)
 
 
 def scene_from(kind: str, **kw: Any) -> Scene:

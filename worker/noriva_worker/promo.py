@@ -604,11 +604,17 @@ def split_take(spans: list[tuple[str, float, float]], lines: list[tuple[str, str
     for n in counts:
         groups.append(spoken[i:i + n])
         i += n
-    cuts = [0.0]
-    for prev, nxt in zip(groups, groups[1:]):
-        cuts.append(round((prev[-1][2] + nxt[0][1]) / 2, 3))
-    cuts.append(total)
-    return [(cuts[k], cuts[k + 1], [(w, round(st - cuts[k], 3)) for w, st, _ in g]) for k, g in enumerate(groups)]
+    mids = [round((prev[-1][2] + nxt[0][1]) / 2, 3) for prev, nxt in zip(groups, groups[1:])]
+    out = []
+    for k, g in enumerate(groups):
+        # 앞뒤 쉼([pause])을 길게 달고 가지 않게, 낱말 앞 0.15초·뒤 0.45초만 남기고 잘라요 (마지막 줄은 뒤 0.8초)
+        lo = mids[k - 1] if k else 0.0
+        hi = mids[k] if k < len(mids) else total
+        a = max(lo, g[0][1] - 0.15)
+        b = min(hi, g[-1][2] + (0.45 if k < len(mids) else 0.8))
+        b = max(b, min(hi, g[-1][2] + 0.05))
+        out.append((round(a, 3), round(b, 3), [(w, round(st - a, 3)) for w, st, _ in g]))
+    return out
 
 
 def _cut(src: str, start: float, end: float, out: str) -> None:
@@ -738,8 +744,11 @@ def run_compose(ctx: dict[str, Any], media: Any, sv: Saver) -> None:
                 scenes.append(R.Scene("story", R.story_duration(secs), clip=clips.get(s["id"]), still=still,
                                       words=[(w, float(t)) for w, t in v.get("words") or []] or [(w, 0.0) for w in s["narration"][lang].split()],
                                       highlight=set(s["highlight"].get(lang) or []), audio=a))
-            scenes.append(R.Scene("title", 3.2, audio=local((vo.get("title") or {}).get("key"), f"{lang}-title.mp3"), audio_at=0.7))
-            scenes.append(R.Scene("end", 3.4, audio=local((vo.get("cta") or {}).get("key"), f"{lang}-cta.mp3"), audio_at=0.55))
+            # 제목·끝 화면은 목소리가 다 끝난 뒤에 넘어가요 (고정 길이면 긴 제목·끝 문구가 잘려요)
+            ta = local((vo.get("title") or {}).get("key"), f"{lang}-title.mp3")
+            ea = local((vo.get("cta") or {}).get("key"), f"{lang}-cta.mp3")
+            scenes.append(R.Scene("title", R.title_duration(R.audio_seconds(ta) if ta else 0), audio=ta, audio_at=0.7))
+            scenes.append(R.Scene("end", R.end_duration(R.audio_seconds(ea) if ea else 0), audio=ea, audio_at=0.55))
             promo = R.Promo(lang, plan["title"][lang] or ctx["series"]["title"], plan["tagline"][lang], plan["cta"][lang] or free_cta(ctx["series"])["cta"][lang],
                             SITE_URL, ctx["cover"], scenes, music, mood=mood_of(st))
             out = os.path.join(tmp, f"{lang}.mp4")
