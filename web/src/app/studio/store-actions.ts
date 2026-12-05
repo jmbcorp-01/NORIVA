@@ -2,11 +2,12 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireOwner } from "@/lib/auth";
 import { protectSeriesPanels } from "@/lib/panel-media";
+import { setDefaultFreeEpisodes } from "@/lib/sale-defaults";
 
 const Product = z.object({
   coins: z.coerce.number().int().min(1).max(100000),
@@ -75,6 +76,27 @@ export async function deleteProduct(fd: FormData) {
     done("결제 기록이 있는 상품이라 지우지 않고 판매를 멈췄어요");
   }
   await db.delete(schema.coinProducts).where(eq(schema.coinProducts.id, id));
+  done();
+}
+
+/**
+ * 새 작품 기본 무료 회차 (웹툰·웹소설). '지금 작품에도 적용'을 켜면 그 형식의 작품(샘플 빼고) 무료 회차도 한꺼번에 바꿔요.
+ * 예고편 끝 화면은 다음에 영상을 다시 만들 때 바뀐 값으로 나와요 (홍보 영상 화면에 안내가 떠요).
+ */
+export async function updateSaleDefaults(fd: FormData) {
+  await requireOwner();
+  const v = z
+    .object({ webtoon: z.coerce.number().int().min(0).max(999), novel: z.coerce.number().int().min(0).max(999), applyAll: z.boolean() })
+    .parse({ webtoon: fd.get("freeWebtoon"), novel: fd.get("freeNovel"), applyAll: fd.get("applyAll") === "on" });
+  await setDefaultFreeEpisodes(v);
+  if (v.applyAll) {
+    for (const format of ["webtoon", "novel"] as const) {
+      await db
+        .update(schema.series)
+        .set({ freeEpisodes: v[format], updatedAt: new Date() })
+        .where(and(eq(schema.series.format, format), eq(schema.series.isDummy, false)));
+    }
+  }
   done();
 }
 

@@ -135,7 +135,7 @@ PLAN_SYSTEM = ROOT_RULES + """
 그 밖에:
 - title_en / title_ko: 화면에 크게 띄울 작품 제목. tagline_en / tagline_ko: 제목 아래 한 줄. 장르와 형식(웹툰/웹소설)을 그대로
   (예: 사극 로맨스 웹소설이면 "A Korean historical romance web novel", 호러 웹툰이면 "A Korean occult webtoon").
-- cta_en / cta_ko: 끝 화면 큰 글씨 (예: "Episode 1 FREE", "1화 무료"). cta_voice_en / cta_voice_ko: 끝 화면에서 읽을 말.
+- cta_en / cta_ko, cta_voice_en / cta_voice_ko: 끝 화면 글씨와 읽을 말. 판매 설정으로 정해져서 비워도 돼요 (아래 '무료 안내'를 그대로 써요).
 - mood: 작품 전체 분위기 하나. dark(음산·호러·스릴러), bright(밝음·일상), comedy(즐거움·코미디), romance(로맨스),
   action(액션·전투·긴장), mystic(서정·신비·설화·판타지). 목소리와 음악을 이걸로 골라요. 아래 '장르에 맞는 분위기' 중에서만 골라요.
 - music: 배경음악 지시 (영어, 악기·분위기·빠르기. 가수·곡 이름은 쓰지 않아요. 노래 없이). mood에 맞게 (로맨스면 설레고 따뜻하게).
@@ -147,7 +147,7 @@ PLAN_SYSTEM = ROOT_RULES + """
   죽음·저주·피·비명·그림자 속 위협으로 시작하지 않아요. 컷 그림도 밝기와 색을 장르에 맞춰요 (로맨스: 따뜻한 빛, 부드러운 색).
 - 승인된 자료에 어두운 사건이 있어도 예고편은 장르의 감정을 앞세워요. 어두운 사건은 갈등을 암시하는 정도로만.
 - cast: 영상에 나오는 주요 인물 최대 3명. name은 ③ 인물 문서의 이름 그대로, look은 그 인물의 생김새·나이·머리·옷을 영어로 (그림 지시에 써요).
-- meta_en / meta_ko: 유튜브·틱톡에 올릴 제목(60자 이내), 설명(2~3문장, 마지막에 "Read episode 1 free on NORIVA"처럼 안내), 해시태그 5~8개(# 없이).
+- meta_en / meta_ko: 유튜브·틱톡에 올릴 제목(60자 이내), 설명(2~3문장, 마지막에 아래 '무료 안내'와 같은 무료 조건으로 "... on NORIVA"처럼 안내. 무료 회차 수를 지어내지 않아요), 해시태그 5~8개(# 없이).
 """
 
 _TEXTS = {"title_en": _STR, "title_ko": _STR, "tagline_en": _STR, "tagline_ko": _STR, "cta_en": _STR, "cta_ko": _STR,
@@ -179,6 +179,41 @@ PLAN_SCHEMA = _obj(
 )
 
 
+def free_cta(series: dict[str, Any] | None) -> dict[str, dict[str, str]]:
+    """끝 화면 글씨와 읽을 말은 AI가 아니라 '판매 관리'의 무료 회차 설정으로 정해요 (web lib/promo.ts freeCta와 같게).
+    무료 회차를 바꾸면 다음 영상 만들기 때 끝 화면과 내레이션만 다시 만들어요."""
+    s = series or {}
+    n = max(0, int(s.get("free_episodes") or 0))
+    if s.get("is_dummy") or not s.get("paid", True):
+        cta = {"en": "Read it FREE", "ko": "무료로 보기"}
+        voice = {"en": "Read it free on NORIVA.", "ko": "노리바에서 무료로 만나요."}
+    elif n == 0:
+        cta = {"en": "Now on NORIVA", "ko": "지금 노리바에서"}
+        voice = {"en": "Read it now on NORIVA.", "ko": "지금 노리바에서 만나요."}
+    elif n == 1:
+        cta = {"en": "Episode 1 FREE", "ko": "1화 무료"}
+        voice = {"en": "Read episode one free.", "ko": "1화는 무료로 읽어요."}
+    else:
+        cta = {"en": f"Episodes 1–{n} FREE", "ko": f"1~{n}화 무료"}
+        voice = {"en": f"The first {n} episodes are free.", "ko": f"{n}화까지 무료로 읽어요."}
+    return {"cta": cta, "ctaVoice": voice}
+
+
+def free_note(series: dict[str, Any] | None) -> str:
+    c = free_cta(series)["cta"]
+    return f'{c["en"]} / {c["ko"]}'
+
+
+def align_cta(ctx: dict[str, Any], sv: "Saver") -> None:
+    """콘티의 끝 화면을 지금 무료 회차 설정에 맞춰요. 바뀌었으면 끝 화면과 그 언어 내레이션만 다시 만들어져요 (컷 영상은 그대로)."""
+    plan = sv.state.get("plan")
+    if not plan:
+        return
+    want = free_cta(ctx.get("series"))
+    if plan.get("cta") != want["cta"] or plan.get("ctaVoice") != want["ctaVoice"]:
+        sv.update(lambda st, w=want: st["plan"].update(w))
+
+
 def plan_task(ctx: dict[str, Any]) -> str:
     s = ctx["series"]
     fmt = "웹소설" if s.get("format") == "novel" else "웹툰"
@@ -196,6 +231,7 @@ def plan_task(ctx: dict[str, Any]) -> str:
         parts += ["", "## 그림이 잠긴 인물 (cast의 name은 이 중에서 골라요)", *[f"- {n}" for n in ctx["sheet_names"]]]
     moods = genre_moods(s.get("genre"))
     parts += ["", f"## 장르에 맞는 분위기 (mood는 이 중에서): {', '.join(moods)}", f"장르 '{s['genre']}'의 감정과 톤으로 예고편 전체를 써요."]
+    parts += ["", f"## 무료 안내 (판매 설정): {free_note(s)}"]
     if ctx.get("direction"):
         parts += ["", "## 대표의 요청 (꼭 반영)", ctx["direction"][:1000]]
     parts += ["", "표지 그림을 함께 보내요. 화풍과 주인공 모습을 표지에 맞춰 주세요.", "위 자료로 홍보 예고편 콘티를 써 주세요."]
@@ -276,6 +312,7 @@ def run_plan(ctx: dict[str, Any], writer: Any, sv: Saver) -> list[dict[str, Any]
     r = writer.json(PLAN_SYSTEM, plan_task(ctx), PLAN_SCHEMA, images=images, effort="high", max_tokens=16000)
     plan = _plan_from(r.data)
     plan["mood"] = mood_for_genre(ctx["series"].get("genre"), plan["mood"])
+    plan.update(free_cta(ctx["series"]))  # 끝 화면은 무료 회차 설정대로 (AI가 '1화 무료'를 지어내지 않게)
     if not plan["shots"]:
         raise ValueError("홍보 콘티에 컷이 없어요. 다시 시도해 주세요.")
 
@@ -703,7 +740,7 @@ def run_compose(ctx: dict[str, Any], media: Any, sv: Saver) -> None:
                                       highlight=set(s["highlight"].get(lang) or []), audio=a))
             scenes.append(R.Scene("title", 3.2, audio=local((vo.get("title") or {}).get("key"), f"{lang}-title.mp3"), audio_at=0.7))
             scenes.append(R.Scene("end", 3.4, audio=local((vo.get("cta") or {}).get("key"), f"{lang}-cta.mp3"), audio_at=0.55))
-            promo = R.Promo(lang, plan["title"][lang] or ctx["series"]["title"], plan["tagline"][lang], plan["cta"][lang] or ("Episode 1 FREE" if lang == "en" else "1화 무료"),
+            promo = R.Promo(lang, plan["title"][lang] or ctx["series"]["title"], plan["tagline"][lang], plan["cta"][lang] or free_cta(ctx["series"])["cta"][lang],
                             SITE_URL, ctx["cover"], scenes, music, mood=mood_of(st))
             out = os.path.join(tmp, f"{lang}.mp4")
             seconds = R.render(promo, out, tmp)
@@ -726,6 +763,7 @@ def run_promo_render(ctx: dict[str, Any], video_factory: Callable[[], Any], voic
     if not picked_shots(sv.state):
         raise StageInputError("영상으로 만들 컷이 없어요. 홍보 화면에서 컷을 골라 주세요.")
     align_mood(ctx, sv)
+    align_cta(ctx, sv)
     need = estimate_render(sv.state)
     if spent(sv.state) + need > budget:
         raise BudgetError(f"이 작품의 홍보 영상 비용이 한도(${budget:.0f})를 넘어요: 지금까지 ${spent(sv.state):.2f}, 이번에 약 ${need:.2f}. 컷 수를 줄이거나 대표가 한도를 올려 주세요.")

@@ -24,6 +24,7 @@ import { maybeStartPromo } from "@/lib/promo-store";
 import { putPrivate } from "@/lib/private-media";
 import { putPublic } from "@/lib/public-media";
 import { saleDefaults } from "@/lib/novel-text";
+import { defaultFreeEpisodes, parseFree } from "@/lib/sale-defaults";
 import { replacePanel } from "@/lib/hand-edit";
 import { setVerdict, type Verdict } from "@/lib/judge";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -33,9 +34,11 @@ import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
 import { cleanVoice, clampLevel, type VoiceStyle } from "@/lib/voice";
 
-const seriesSale = (format: "webtoon" | "novel") => {
+/** 새 작품 판매 기본값. 무료 회차는 새 작품 화면에서 적은 값 > 판매 관리의 기본값 > 정책표 기본값 */
+const seriesSale = async (format: "webtoon" | "novel", freeInput: FormDataEntryValue | null) => {
   const d = saleDefaults(format);
-  return { freeEpisodes: d.freeEpisodes, waitFreeExclude: d.waitFreeExclude, earlyPrice: d.earlyPrice };
+  const freeEpisodes = parseFree(typeof freeInput === "string" ? freeInput.trim() : null, (await defaultFreeEpisodes())[format]);
+  return { freeEpisodes, waitFreeExclude: d.waitFreeExclude, earlyPrice: d.earlyPrice };
 };
 
 const lines = (v: FormDataEntryValue | null) =>
@@ -253,7 +256,7 @@ export async function createSeries(formData: FormData) {
     };
     const [row] = await db
       .insert(schema.series)
-      .values({ title, titleEn, genre, brief, format, ...seriesSale(format), slug: `${slugify(titleEn || title)}-${Date.now().toString(36).slice(-4)}` })
+      .values({ title, titleEn, genre, brief, format, ...(await seriesSale(format, formData.get("freeEpisodes"))), slug: `${slugify(titleEn || title)}-${Date.now().toString(36).slice(-4)}` })
       .returning({ id: schema.series.id });
     seriesId = row.id;
     await seriesCreditsOf(seriesId, owner.email); // 크레딧 필수 항목 기본값 (docs/07 4절)
