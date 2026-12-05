@@ -432,7 +432,7 @@ export const DEFAULT_GUIDELINES: { agent: Agent; title: string; body: GuidelineB
 ];
 
 // 장르 지침: 뿌리 위에 얹는 "읽는 재미의 방식" (docs/02 2장). 기획·스토리 에이전트가 장르 범위로 읽어요.
-const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] }> = {
+const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[]; mood?: string }> = {
   "오컬트·호러": {
     fun: "긴장과 공포, 규칙 깨기",
     rules: [
@@ -449,6 +449,7 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
   },
   "사극 로맨스": {
     fun: "신분 차이, 엇갈림",
+    mood: "분위기: 설렘과 애틋함이 중심이다. 귀신·요괴·저승 같은 뿌리 소재도 두 사람을 엮고 갈라놓는 장치로 쓰고, 공포·잔혹 묘사로 분위기를 만들지 않는다.",
     rules: [
       "계약, 위장, 비밀로 얽힌 관계로 시작하고 3화 안에 첫 접촉을 만든다.",
       "한 화에 설레는 순간을 하나 이상 두고, 호칭과 존댓말의 변화로 거리를 보여준다.",
@@ -462,6 +463,7 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
   },
   "회귀·빙의 사극": {
     fun: "미래 지식으로 판 뒤집기",
+    mood: "분위기: 통쾌함과 긴장이 중심이다. 공포 장면을 주된 볼거리로 삼지 않는다.",
     rules: [
       "회귀 전 죽음이나 실패를 1화에 강하게 보여주고, 첫 사이다는 3화 안에 온다.",
       "미래 지식은 구체적인 사건으로 쓰고, 역사를 바꾸면 대가가 따른다.",
@@ -476,6 +478,7 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
   },
   "무협·액션": {
     fun: "성장과 결투",
+    mood: "분위기: 성장과 승부의 쾌감이 중심이다. 공포 장면을 주된 볼거리로 삼지 않는다.",
     rules: [
       "수련 → 시험 → 패배 → 각성을 반복하고, 성장은 눈에 보이는 등급이나 인정으로 보여준다.",
       "기술과 문파 이름은 한국식으로 짓는다(화랑, 택견, 국궁, 한국 지명). 중국 무협 용어를 그대로 쓰지 않는다.",
@@ -490,6 +493,7 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
   },
   "현대 판타지": {
     fun: "일상 속 비일상",
+    mood: "분위기: 일상 속 신기함과 재미가 중심이다. 초자연 존재도 무섭기보다 신기하고 매력 있게 쓰고, 호러로 흐르지 않는다.",
     rules: [
       "평범한 직업과 숨은 능력을 함께 쥐여주고, 사건 하나가 한 화에서 세 화 안에 끝난다.",
       "능력에는 규칙과 대가가 있다.",
@@ -502,6 +506,7 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
   },
   "미스터리·스릴러": {
     fun: "추리와 반전",
+    mood: "분위기: 추리와 반전의 긴장이 중심이다. 초자연 공포보다 사건과 단서가 앞선다.",
     rules: [
       "반전 전에 공정한 단서를 2개 이상, 그림으로 컷 안에 보여준다.",
       "매 화 새 정보를 하나 이상 주고, 독자가 스스로 추리할 수 있게 한다.",
@@ -514,6 +519,7 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
   },
   코믹: {
     fun: "상황 개그",
+    mood: "분위기: 웃음과 따뜻함이 중심이다. 귀신·요괴도 웃기고 정겨운 존재로 쓰고, 공포·잔혹 묘사를 하지 않는다.",
     rules: [
       "한 화에 웃음 포인트 3개 이상, 시즌 중간에 감동 회차를 섞는다.",
       "개그 컷은 SD(2~3등신)와 연출 기호를 써도 된다(A-6).",
@@ -528,13 +534,14 @@ const GENRE_RULES: Record<string, { fun: string; rules: string[]; art: string[] 
 
 export const DEFAULT_GENRE_GUIDELINES: { genre: string; agent: Agent; title: string; body: GuidelineBody }[] = Object.entries(GENRE_RULES).flatMap(
   ([genre, g]) => [
-    ...(["planner", "story"] as const).map((agent) => ({
+    // 글 장르 지침: 기획·스토리에 더해 인물과 웹소설 집필도 읽어요. 집필이 장르를 모르면 뿌리 소재(귀신, 무속)에 끌려 호러로 흘러요
+    ...(["planner", "story", "character", "novelist"] as const).map((agent) => ({
       genre,
       agent,
       title: `${genre} 기본 지침`,
       body: {
-        role: `${genre} 장르의 핵심 재미는 '${g.fun}'이다. 아래 장치를 지킨다.`,
-        rules: g.rules.map((text, i) => ({ code: `G-${i + 1}`, text })),
+        role: `${genre} 장르의 핵심 재미는 '${g.fun}'이다. 이야기의 분위기는 장르가 정하고, 뿌리 소재는 이 재미를 만드는 엔진으로 쓴다. 아래 장치를 지킨다.`,
+        rules: [...g.rules, ...(g.mood ? [g.mood] : [])].map((text, i) => ({ code: `G-${i + 1}`, text })),
         banned: [],
         outputFormat: "",
         examples: "",

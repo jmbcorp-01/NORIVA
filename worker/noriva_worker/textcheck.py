@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .genre import genre_rule
 from .llm import TruncatedError
 from .visual import _arr, _obj, _report
 from .voice import stage_rules as voice_rules
@@ -64,6 +65,8 @@ STAGE_RULES = {
     ],
 }
 
+# 장르 분위기(GN-1)를 늘 점검하는 글 단계. 화풍·콘티는 그림 연출이라 장르 작화 지침이 따로 있어요
+GENRE_STAGES = {"concept", "story", "characters", "plot", "manuscript"}
 
 REVISE_NOTE = """
 
@@ -77,10 +80,11 @@ REVISE_NOTE = """
 
 
 def rules_for(stage: str, ctx: dict[str, Any]) -> list[tuple[str, str]]:
-    """늘 점검하는 규칙: 이야기 연결 규칙 + 작품 문체 프로필의 난이도·말투 규칙"""
+    """늘 점검하는 규칙: 이야기 연결 규칙 + 장르 분위기 + 작품 문체 프로필의 난이도·말투 규칙"""
     series = ctx.get("series") or {}
     fmt = "novel" if series.get("format") == "novel" else "webtoon"
-    return list(STAGE_RULES.get(stage, [])) + voice_rules(voice_of(series), stage, fmt)
+    genre = genre_rule(series) if stage in GENRE_STAGES else []
+    return list(STAGE_RULES.get(stage, [])) + genre + voice_rules(voice_of(series), stage, fmt)
 
 
 def _extra(stage: str, ctx: dict[str, Any]) -> str:
@@ -88,8 +92,11 @@ def _extra(stage: str, ctx: dict[str, Any]) -> str:
     if not rules:
         return ""
     out = ["", "## 이 단계에서 늘 점검하는 규칙 (모두 major, 반드시 items에 넣는다)"] + [f"- {c} {t}" for c, t in rules]
-    for label, text in ctx.get("inputs") or []:
-        out += ["", f"## 승인된 앞 단계: {label}", text]
+    # 앞 단계와 대조하는 규칙이 있을 때만 앞 단계를 붙여요 (장르 규칙만 있으면 결과물만 봐도 돼서 점검 비용을 늘리지 않아요)
+    genre_codes = {c for c, _ in genre_rule(ctx.get("series"))}
+    if any(c not in genre_codes for c, _ in rules):
+        for label, text in ctx.get("inputs") or []:
+            out += ["", f"## 승인된 앞 단계: {label}", text]
     return "\n".join(out) + "\n"
 
 

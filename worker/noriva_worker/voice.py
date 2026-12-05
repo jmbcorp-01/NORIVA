@@ -85,11 +85,31 @@ def _level_lines(lv: int) -> list[str]:
     ]
 
 
-def hard_words_for(lv: int, limit: int = 40) -> list[dict[str, Any]]:
-    return [w for w in LEXICON if w["level"] > lv][:limit]
+def hard_words_for(lv: int, limit: int = 40, genre: str | None = None) -> list[dict[str, Any]]:
+    """이 단계보다 어려운 말. 종류(무속·한자어·고어)를 번갈아 골라요.
+
+    사전 앞쪽이 귀신·굿 같은 무속 말이라 앞에서부터 자르면 과제 문장이 무속 말로 가득 차서,
+    로맨스·코믹 작품도 이야기가 호러로 끌려갔어요. 호러가 아닌 장르에는 무속 말을 넣지 않아요
+    (글을 쓴 뒤 분석(analyze)은 사전 전체로 하니, 어려운 무속 말이 쓰이면 그대로 잡혀요).
+    """
+    from .genre import is_horror
+
+    by_kind: dict[str, list[dict[str, Any]]] = {}
+    for w in LEXICON:
+        if w["level"] > lv and (w.get("kind") != "occult" or genre is None or is_horror(genre)):
+            by_kind.setdefault(w.get("kind", ""), []).append(w)
+    out: list[dict[str, Any]] = []
+    lists = list(by_kind.values())
+    i = 0
+    while len(out) < limit and any(i < len(x) for x in lists):
+        out += [x[i] for x in lists if i < len(x)]
+        i += 1
+    return out[:limit]
 
 
-def render_voice(voice: dict[str, Any] | None, fmt: str, stage: str, payload: dict[str, Any] | None = None) -> str:
+def render_voice(
+    voice: dict[str, Any] | None, fmt: str, stage: str, payload: dict[str, Any] | None = None, genre: str | None = None
+) -> str:
     """글 단계 과제에 붙는 '문체·난이도' 절. 프로필이 없으면 빈 문자열."""
     if not voice:
         return ""
@@ -104,7 +124,7 @@ def render_voice(voice: dict[str, Any] | None, fmt: str, stage: str, payload: di
             f"- 효과음: {_style_line(x['style'])}. 짧은 의성어·의태어로 쓴다",
             "- 위 글자 수가 지침의 말풍선 글자 수보다 우선한다. 넘치면 말풍선을 둘로 나누거나 더 짧게 쓴다.",
         ]
-    hard = hard_words_for(lv, 30)
+    hard = hard_words_for(lv, 30, genre)
     if hard:
         out.append("- 이 단계에서 피하거나 쉬운 말로 바꿀 말 (꼭 써야 하면 앞뒤 문장에서 뜻이 드러나게 쓴다): " + ", ".join(f"{w['word']}→{w['easy']}" for w in hard))
     sample = (voice.get("sample") or "").strip()
