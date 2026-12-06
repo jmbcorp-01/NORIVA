@@ -211,13 +211,14 @@ export default async function SeriesPage({
         </div>
       ) : null}
 
-      <nav aria-label="작품 화면 탭" className="mb-6 mt-7 flex gap-1 overflow-x-auto border-b border-line">
+      <nav aria-label="작품 화면 탭" className="mb-6 mt-7 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--line)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* 밑줄은 그림자로 그려요: 탭이 1px 넘쳐 PC에서 스크롤바가 생기지 않게. 휴대폰에서는 옆으로 밀어 넘겨요 */}
         {SERIES_TABS.map((t) => (
           <Link
             key={t}
             href={tabHref(t)}
             aria-current={tab === t ? "page" : undefined}
-            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-[13.5px] ${tab === t ? "border-ink font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
+            className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-[13.5px] ${tab === t ? "border-ink font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
           >
             {SERIES_TAB_LABEL[t]}
             {tabNote[t] ? <span className={`ml-1.5 text-[12px] font-normal ${t === "stages" ? "text-ochre" : "text-ink-faint"}`}>{tabNote[t]}</span> : null}
