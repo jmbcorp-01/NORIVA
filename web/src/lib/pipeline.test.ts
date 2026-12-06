@@ -14,6 +14,7 @@ import {
   episodeStagesFor,
   episodeOrderBlock,
   seriesStagesFor,
+  seriesStagesShown,
   type LatestArtifact,
 } from "./pipeline";
 import { openThreadsDue } from "./story-ledger";
@@ -211,6 +212,8 @@ describe("결말까지 이어지게 (docs/02 8장)", () => {
     expect(nextToEnqueue("characters", latest, "novel")).toEqual(["research"]);
     expect(nextToEnqueue("characters", latest, "webtoon")).not.toContain("part");
     expect(extraGuidelineAgents("part", "novel")).toContain("novelist");
+    expect(seriesStagesShown("novel")).toEqual(["concept", "story", "part", "characters", "research"]);
+    expect(seriesStagesShown("webtoon").slice(0, 4)).toEqual(["concept", "story", "part", "characters"]);
   });
 
   it("회차 순서 잠금: 앞 회차 플롯을 승인해야 다음 회차 플롯을 시작해요", () => {

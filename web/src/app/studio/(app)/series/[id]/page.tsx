@@ -7,7 +7,7 @@ import { Badge, Button, Card, Empty, Input, Label, Notice, PageHeader, Textarea 
 import { coverCandidates } from "@/lib/studio-publish";
 import { mediaUrl } from "@/lib/media";
 import { latestArtifacts } from "@/lib/studio";
-import { FORMAT_LABEL, isApproved, seriesStagesFor, type SeriesFormat, type Stage } from "@/lib/pipeline";
+import { FORMAT_LABEL, isApproved, seriesStagesFor, seriesStagesShown, type SeriesFormat, type Stage } from "@/lib/pipeline";
 import { seriesCreditsOf } from "@/lib/credits-store";
 import { creditBlockers, headlineCredits } from "@/lib/credits";
 import { AGE_RATING, SERIES_STATUS, SOURCE_CATEGORY } from "@/lib/labels";
@@ -145,7 +145,7 @@ export default async function SeriesPage({
       <div className="grid gap-10 lg:grid-cols-[1fr_300px]">
         <section>
           <h2 className="mb-3 text-[14px] font-semibold">작품 단계</h2>
-          <StageBoard stages={seriesStagesFor(format)} latest={latest} seriesId={id} episodeId={null} back={back} />
+          <StageBoard stages={seriesStagesShown(format)} latest={latest} seriesId={id} episodeId={null} back={back} />
         </section>
 
         <section>
