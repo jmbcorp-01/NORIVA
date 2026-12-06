@@ -120,7 +120,7 @@ export default async function PromoPage({
           {!s.coverUrl ? (
             <p className="text-[13px] text-ink-soft">
               표지를 먼저 정해 주세요. 홍보 영상은 표지 그림에서 출발해요.{" "}
-              <Link href={`${base}#cover`} className="text-indigo underline-offset-4 hover:underline">
+              <Link href={`${base}?tab=cover`} className="text-indigo underline-offset-4 hover:underline">
                 표지 정하기
               </Link>
             </p>

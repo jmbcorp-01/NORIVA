@@ -1,5 +1,6 @@
 "use server";
 
+import { seriesTabHref } from "@/lib/series-tabs";
 import { applyFields } from "@/lib/artifact-fields";
 
 import { redirect } from "next/navigation";
@@ -938,28 +939,27 @@ const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export async function saveSeriesPublic(formData: FormData) {
   await requireOwner();
   const id = String(formData.get("seriesId"));
-  const path = `/studio/series/${id}`;
+  // 작품 화면의 '작품 정보' 탭과 '표지' 탭이 같은 저장을 써요. 폼에 있는 칸만 바꿔요 (다른 탭의 값을 지우지 않게).
+  const tab = formData.get("tab") === "cover" ? "cover" : "info";
+  const path = seriesTabHref(id, tab);
+  const has = (k: string) => formData.has(k);
   const str = (k: string, max = 2000) => String(formData.get(k) ?? "").trim().slice(0, max);
   const cover = str("coverUrl", 500);
   if (cover && !/^series\/[\w./-]+\.(png|jpe?g|webp)$/.test(cover)) back(path, new StudioError("표지는 작품 그림 중에서 골라 주세요"));
-  await db
-    .update(schema.series)
-    .set({
-      ...(str("title", 200) ? { title: str("title", 200) } : {}),
-      titleEn: str("titleEn", 200),
-      logline: str("logline"),
-      loglineEn: str("loglineEn"),
-      rootNote: str("rootNote"),
-      rootNoteEn: str("rootNoteEn"),
-      scheduleDays: formData.getAll("scheduleDays").map(String).filter((d) => DAYS.includes(d)),
-      coverUrl: cover,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.series.id, id));
+  const set: Partial<typeof schema.series.$inferInsert> = { updatedAt: new Date() };
+  if (str("title", 200)) set.title = str("title", 200);
+  if (has("titleEn")) set.titleEn = str("titleEn", 200);
+  if (has("logline")) set.logline = str("logline");
+  if (has("loglineEn")) set.loglineEn = str("loglineEn");
+  if (has("rootNote")) set.rootNote = str("rootNote");
+  if (has("rootNoteEn")) set.rootNoteEn = str("rootNoteEn");
+  if (has("scheduleDaysShown")) set.scheduleDays = formData.getAll("scheduleDays").map(String).filter((d) => DAYS.includes(d));
+  if (cover) set.coverUrl = cover;
+  await db.update(schema.series).set(set).where(eq(schema.series.id, id));
   if (cover) await maybeStartPromo(id);
-  revalidatePath(path);
+  revalidatePath(`/studio/series/${id}`);
   revalidatePath("/");
-  redirect(`${path}?saved=1`);
+  redirect(seriesTabHref(id, tab, { saved: "1" }));
 }
 
 /**
@@ -969,7 +969,7 @@ export async function saveSeriesPublic(formData: FormData) {
 export async function startCoverAI(formData: FormData) {
   await requireOwner();
   const seriesId = String(formData.get("seriesId"));
-  const path = `/studio/series/${seriesId}`;
+  const path = seriesTabHref(seriesId, "cover");
   try {
     const [concept] = await db
       .select({ id: schema.artifacts.id })
@@ -994,8 +994,8 @@ export async function startCoverAI(formData: FormData) {
   } catch (e) {
     back(path, e);
   }
-  revalidatePath(path);
-  redirect(`${path}?cover=started#cover`);
+  revalidatePath(`/studio/series/${seriesId}`);
+  redirect(seriesTabHref(seriesId, "cover", { cover: "started" }));
 }
 
 /** AI 표지 후보 중 하나를 표지로 골라요. 대표의 선택은 제작 이력에 남아요 (사람 기여의 증거). */
@@ -1003,7 +1003,7 @@ export async function pickCoverAI(formData: FormData) {
   const owner = await requireOwner();
   const seriesId = String(formData.get("seriesId"));
   const key = String(formData.get("key"));
-  const path = `/studio/series/${seriesId}`;
+  const path = seriesTabHref(seriesId, "cover");
   try {
     const [s] = await db.select({ brief: schema.series.brief, coverUrl: schema.series.coverUrl }).from(schema.series).where(eq(schema.series.id, seriesId));
     if (!s) throw new StudioError("작품을 찾을 수 없어요");
@@ -1023,16 +1023,16 @@ export async function pickCoverAI(formData: FormData) {
   } catch (e) {
     back(path, e);
   }
-  revalidatePath(path);
+  revalidatePath(`/studio/series/${seriesId}`);
   revalidatePath("/");
-  redirect(`${path}?saved=1#cover`);
+  redirect(seriesTabHref(seriesId, "cover", { saved: "1" }));
 }
 
 /** 표지 올리기: 웹소설처럼 작화 그림이 없는 작품도 표지를 쓸 수 있게, 대표가 만든 표지 그림을 올려요 (3:4 권장). */
 export async function uploadCover(formData: FormData) {
   const owner = await requireOwner();
   const id = String(formData.get("seriesId"));
-  const path = `/studio/series/${id}`;
+  const path = seriesTabHref(id, "cover");
   try {
     const f = formData.get("file");
     if (!(f instanceof File) || f.size === 0) throw new StudioError("올릴 표지 그림을 골라 주세요");
@@ -1057,9 +1057,9 @@ export async function uploadCover(formData: FormData) {
   } catch (e) {
     back(path, e);
   }
-  revalidatePath(path);
+  revalidatePath(`/studio/series/${id}`);
   revalidatePath("/");
-  redirect(`${path}?saved=1`);
+  redirect(seriesTabHref(id, "cover", { saved: "1" }));
 }
 
 export async function publishEpisodeAction(formData: FormData) {
@@ -1117,7 +1117,7 @@ export async function fillEpisodeMeta(formData: FormData) {
 export async function fillSeriesMeta(formData: FormData) {
   await requireOwner();
   const id = String(formData.get("seriesId"));
-  const path = `/studio/series/${id}`;
+  const path = seriesTabHref(id, "info");
   try {
     const busy = await db
       .select({ id: schema.jobs.id })
@@ -1127,23 +1127,23 @@ export async function fillSeriesMeta(formData: FormData) {
   } catch (e) {
     back(path, e);
   }
-  revalidatePath(path);
-  redirect(`${path}?metaFilling=1#settings`);
+  revalidatePath(`/studio/series/${id}`);
+  redirect(seriesTabHref(id, "info", { metaFilling: "1" }));
 }
 
 /** 줄거리 장부를 승인된 회차 플롯으로 다시 정리해요 (이미 연재 중인 작품을 처음 채울 때, 실패했을 때) */
 export async function rebuildLedger(formData: FormData) {
   await requireOwner();
   const id = String(formData.get("seriesId"));
-  const path = `/studio/series/${id}`;
+  const path = seriesTabHref(id, "ledger");
   try {
     const { enqueueLedger } = await import("@/lib/studio");
     await enqueueLedger(id, null);
   } catch (e) {
     back(path, e);
   }
-  revalidatePath(path);
-  redirect(`${path}#ledger`);
+  revalidatePath(`/studio/series/${id}`);
+  redirect(path);
 }
 
 /* ─── 소재 발굴 (시장 분석 → 소재 후보) ─── */
