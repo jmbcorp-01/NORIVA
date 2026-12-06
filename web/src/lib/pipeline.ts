@@ -8,6 +8,7 @@ export type Stage =
   | "research"
   | "style"
   | "sheets"
+  | "part"
   | "plot"
   | "storyboard"
   | "art"
@@ -30,12 +31,15 @@ export type ArtifactStatus =
   | "stale"
   | "failed";
 
-export const SERIES_STAGES: Stage[] = ["concept", "story", "characters", "research", "style", "sheets"];
+export const SERIES_STAGES: Stage[] = ["concept", "story", "characters", "research", "style", "sheets", "part"];
 export const EPISODE_STAGES: Stage[] = ["plot", "storyboard", "art", "lettering", "review"];
 export const ALL_STAGES: Stage[] = [...SERIES_STAGES, ...EPISODE_STAGES, "manuscript", "copyedit", "translate"];
 
 /** 웹소설: 그림 단계 없이 ① ② ③ ③+ 다음 회차마다 ⑤ 회차 플롯 → ⑥ 집필 → ⑦ 퇴고·교정 */
-export const NOVEL_SERIES_STAGES: Stage[] = ["concept", "story", "characters", "research"];
+export const NOVEL_SERIES_STAGES: Stage[] = ["concept", "story", "characters", "research", "part"];
+
+/** 대표가 필요할 때만 돌리는 단계. 앞 단계를 승인해도 자동으로 시작하지 않아요 (②+ 다음 부 설계는 부가 끝나 갈 때 한 번씩) */
+export const OPTIONAL_STAGES: Stage[] = ["part"];
 export const NOVEL_EPISODE_STAGES: Stage[] = ["plot", "manuscript", "copyedit", "translate"];
 
 export function seriesStagesFor(format: SeriesFormat = "webtoon"): Stage[] {
@@ -54,11 +58,12 @@ export function finalStageFor(format: SeriesFormat = "webtoon"): Stage {
 
 export const STAGE_INFO: Record<Stage, { no: string; label: string; agent: string; desc: string }> = {
   concept: { no: "①", label: "장르·소재", agent: "planner", desc: "뿌리를 연결한 기획안 3개" },
-  story: { no: "②", label: "스토리", agent: "story", desc: "시놉시스, 시즌 아크, 회차 요약, 떡밥 장부" },
+  story: { no: "②", label: "스토리", agent: "story", desc: "결말·총 화수·부 구성, 1부 회차 요약, 떡밥 장부" },
   characters: { no: "③", label: "인물", agent: "character", desc: "인물 설정과 캐릭터 시트" },
   research: { no: "③+", label: "고증 자료", agent: "art_director", desc: "옷·머리·무기·건물의 시대 고증과 실물 사진" },
   style: { no: "④", label: "화풍", agent: "art_director", desc: "화풍 카드와 시험 컷" },
   sheets: { no: "④+", label: "인물 시트", agent: "art_director", desc: "모든 회차가 쓰는 인물 설정화, 자동 검사" },
+  part: { no: "②+", label: "다음 부 설계", agent: "story", desc: "결말과 줄거리 장부로 다음 부의 회차별 요약 (부가 끝나 갈 때)" },
   plot: { no: "⑤", label: "회차 플롯", agent: "story", desc: "전개 설계표와 대본" },
   storyboard: { no: "⑥", label: "콘티", agent: "storyboard", desc: "컷 구성표" },
   art: { no: "⑦", label: "작화", agent: "artist", desc: "컷 그림, 자동 결함 검사" },
@@ -77,9 +82,9 @@ export const STAGE_HELP: Record<Stage, { ai: string; look: string; approve: stri
     approve: "마음에 드는 안 하나를 골라 '직접 고치기'로 다듬은 뒤 승인해요. 섞고 싶으면 'A안 설정에 C안 주인공'처럼 지시를 적어 다시 생성해요.",
   },
   story: {
-    ai: "확정된 기획안으로 시놉시스, 시즌 아크, 회차별 한 줄 요약 30~50개, 떡밥 장부, 회차 끝 절단 배치를 만들어요.",
-    look: "1~3화에 훅이 있는지, 답답한 전개가 2화 넘게 이어지지 않는지, 심은 떡밥에 회수 계획이 있는지 보세요.",
-    approve: "전체 줄기가 맞으면 승인해요. 회차 순서만 바꾸려면 직접 고치기가 빨라요.",
+    ai: "확정된 기획안으로 작품의 끝부터 정해요: 총 화수, 1부·2부·3부 나누기(부마다 화 범위·목표·전환점), 결말, 주요 인물의 시작과 끝 모습, 떡밥마다 회수할 화. 그다음 1부의 회차별 한 줄 요약, 회차 끝 절단 배치, 설정 장부를 만들어요.",
+    look: "결말이 마음에 드는지, 부마다 목표가 다른지, 1~3화에 훅이 있는지, 답답한 전개가 2화 넘게 이어지지 않는지, 모든 떡밥에 회수 화가 있는지 보세요.",
+    approve: "승인하면 이 결말과 부 구성이 모든 회차의 기준이 돼요. 이미 연재 중인 작품은 '기존 회차 내용은 그대로 두고 결말과 부 구성을 더해 줘'라고 지시해 다시 생성하세요.",
   },
   characters: {
     ai: "인물마다 결핍, 원하는 것, 말투, 호칭 관계, 시대에 맞는 이름, 외모 명세를 써요.",
@@ -101,8 +106,13 @@ export const STAGE_HELP: Record<Stage, { ai: string; look: string; approve: stri
     look: "부품 고르기에서 칼·옷·머리 모양이 시대에 맞는 후보를 크게 보며 고르세요. 인물 시트에서는 부품 ✓·✗와 정면·측면·뒷모습이 같은 사람인지 보세요.",
     approve: "부품을 모두 잠그고 인물 시트를 그린 뒤에 승인할 수 있어요. 승인하면 ⑦ 작화가 모든 회차에서 이 시트를 그대로 써요.",
   },
+  part: {
+    ai: "승인한 스토리의 결말·부 구성과 줄거리 장부(지금까지 일어난 일, 열린 떡밥, 호칭·관계, 인물 상태)를 읽고 다음 부의 회차별 한 줄 요약, 절단 배치, 이번 부에 회수할 떡밥을 써요. 첫 줄에 '범위: 31~60화'처럼 화 범위를 적어요.",
+    look: "앞 부에서 이어지는지, 이번 부의 목표와 전환점이 스토리의 부 구성과 같은지, 회수 예정 떡밥이 빠지지 않았는지 보세요.",
+    approve: "승인하면 그 범위의 회차가 이 요약을 따라 만들어져요. 부가 끝나기 몇 화 전에 다음 부를 설계해 두세요. 한 번 약 $0.3~0.6.",
+  },
   plot: {
-    ai: "설정집과 이전 회차 대본을 읽고 이번 회차의 전개 설계표(훅, 박자, 절단, 떡밥)와 장면별 대본을 써요.",
+    ai: "결말·부 설계, 1화부터의 줄거리 장부, 이전 회차 대본을 읽고 이번 회차의 전개 설계표(훅, 박자, 절단, 떡밥)와 장면별 대본을 써요.",
     look: "앞 회차와 설정이 어긋나지 않는지, 대사가 말풍선에 들어갈 길이인지, 금지 표현이 없는지 보세요.",
     approve: "대사는 직접 고치기로 바로 다듬을 수 있어요. 고친 내용은 제작 원장에 남아요.",
   },
@@ -144,7 +154,7 @@ export const STAGE_HELP: Record<Stage, { ai: string; look: string; approve: stri
 };
 
 /** 작품 밖에서 도는 작업 (작업 큐 표시용) */
-export type JobType = Stage | "scout" | "source_fill" | "series_meta" | "episode_meta" | "style_scout" | "cover" | "promo_shots" | "promo_render";
+export type JobType = Stage | "scout" | "source_fill" | "series_meta" | "episode_meta" | "style_scout" | "cover" | "ledger" | "promo_shots" | "promo_render";
 export const JOB_LABEL: Record<JobType, string> = {
   ...Object.fromEntries(Object.entries(STAGE_INFO).map(([k, v]) => [k, `${v.no} ${v.label}`])),
   scout: "소재 발굴 (시장 분석)",
@@ -153,6 +163,7 @@ export const JOB_LABEL: Record<JobType, string> = {
   episode_meta: "회차 제목 가져오기",
   style_scout: "어울리는 웹툰 화풍 찾기",
   cover: "AI 표지 그리기",
+  ledger: "줄거리 장부 정리",
   promo_shots: "홍보 영상 컷 그리기",
   promo_render: "홍보 영상 만들기",
 } as Record<JobType, string>;
@@ -167,7 +178,7 @@ export const EXTRA_GUIDELINE_AGENTS: Partial<Record<Stage, string[]>> = {
 export function extraGuidelineAgents(stage: Stage, format: SeriesFormat = "webtoon"): string[] {
   const base = EXTRA_GUIDELINE_AGENTS[stage] ?? [];
   if (format !== "novel") return base;
-  if (["concept", "story", "characters", "plot", "copyedit"].includes(stage)) return [...base, "novelist"];
+  if (["concept", "story", "characters", "part", "plot", "copyedit"].includes(stage)) return [...base, "novelist"];
   return base;
 }
 
@@ -179,6 +190,7 @@ export const UPSTREAM: Record<Stage, Stage[]> = {
   research: ["concept", "story", "characters"],
   style: ["characters", "research"],
   sheets: ["characters", "style", "research"],
+  part: ["story", "characters"],
   plot: ["story", "characters"],
   storyboard: ["plot"],
   art: ["storyboard", "style", "characters", "sheets", "research"],
@@ -277,9 +289,30 @@ export function nextToEnqueue(
   return directDownstream(approvedStage, format).filter(
     (d) =>
       scope.includes(d) &&
+      !OPTIONAL_STAGES.includes(d) &&
       !latest[d] &&
       UPSTREAM[d].every((u) => u === approvedStage || isApproved(latest[u])),
   );
+}
+
+/**
+ * 회차 순서 잠금: ⑤ 회차 플롯은 바로 앞 회차의 플롯이 승인된 뒤에만 시작해요.
+ * 앞 회차를 모른 채 쓰면 같은 사건이 되풀이되거나 이야기가 건너뛰어요. 1화와 앞 회차가 없는 경우는 막지 않아요.
+ * 막을 때는 대표에게 보일 이유를, 아니면 null을 돌려줘요.
+ */
+export function episodeOrderBlock(
+  stage: Stage,
+  number: number,
+  prev: { number: number; plotApproved: boolean; ledgerBusy?: boolean } | null,
+): string | null {
+  if (stage !== "plot" || number <= 1 || !prev) return null;
+  if (!prev.plotApproved) {
+    return `${prev.number}화의 ⑤ 회차 플롯을 먼저 승인해 주세요. 앞 회차를 모른 채 쓰면 사건이 겹치거나 이야기가 건너뛰어요.`;
+  }
+  if (prev.ledgerBusy) {
+    return `${prev.number}화까지의 줄거리 장부를 정리하는 중이에요. 1~2분 뒤에 다시 눌러 주세요.`;
+  }
+  return null;
 }
 
 export const STATE_LABEL: Record<StageState, string> = {

@@ -5,7 +5,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Badge, Button, Card, Input, PageHeader } from "@/components/ui";
 import { fillEpisodeMeta, publishEpisodeAction, saveEpisodeInfo, setEpisodeBudget } from "../../../../../actions";
-import { DEFAULT_EPISODE_BUDGET, episodeCost, latestArtifacts } from "@/lib/studio";
+import { DEFAULT_EPISODE_BUDGET, episodeCost, latestArtifacts, orderBlockFor } from "@/lib/studio";
 import { episodeStagesFor, isApproved, seriesStagesFor, stageStates, STAGE_INFO, type LatestArtifact, type SeriesFormat, type Stage } from "@/lib/pipeline";
 import { StageBadge } from "@/components/stage-badge";
 import { StageBoard } from "../../../stage-board";
@@ -35,6 +35,8 @@ export default async function EpisodePage({
   const seriesStages = seriesStagesFor(format);
   const seriesStates = stageStates(seriesStages, l);
   const back = `/studio/series/${id}/episodes/${ep.number}`;
+  // 회차 순서 잠금: 앞 회차 플롯이 승인되기 전에는 이 회차 플롯을 시작하지 않아요
+  const orderBlock = !l.plot ? await orderBlockFor(id, ep.id, "plot") : null;
   const [metaJob] = await db
     .select({ status: schema.jobs.status, error: schema.jobs.error })
     .from(schema.jobs)
@@ -78,6 +80,14 @@ export default async function EpisodePage({
         metaStatus={metaJob?.status}
         metaError={metaJob?.error ?? null}
       />
+      {orderBlock ? (
+        <p className="mb-4 rounded-md border border-line bg-paper-sunk px-4 py-3 text-[13px] text-plum">
+          {orderBlock}{" "}
+          <Link href={`/studio/series/${id}/episodes/${ep.number - 1}`} className="text-indigo underline-offset-4 hover:underline">
+            {ep.number - 1}화로 가기
+          </Link>
+        </p>
+      ) : null}
       <StageBoard stages={episodeStagesFor(format)} latest={latest} seriesId={id} episodeId={ep.id} back={back} />
     </>
   );

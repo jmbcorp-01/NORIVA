@@ -12,8 +12,11 @@ import {
   extraGuidelineAgents,
   stagesFor,
   episodeStagesFor,
+  episodeOrderBlock,
+  seriesStagesFor,
   type LatestArtifact,
 } from "./pipeline";
+import { openThreadsDue } from "./story-ledger";
 
 const a = (stage: LatestArtifact["stage"], status: LatestArtifact["status"]): LatestArtifact => ({
   id: stage + "-1",
@@ -81,6 +84,7 @@ describe("downstream regeneration", () => {
       "research",
       "style",
       "sheets",
+      "part",
       "plot",
       "storyboard",
       "art",
@@ -156,7 +160,7 @@ describe("restGate", () => {
 
 describe("웹소설 단계 (07번)", () => {
   it("그림 단계 없이 플롯 → 집필 → 퇴고로 가요", () => {
-    expect(stagesFor("novel")).toEqual(["concept", "story", "characters", "research", "plot", "manuscript", "copyedit", "translate"]);
+    expect(stagesFor("novel")).toEqual(["concept", "story", "characters", "research", "part", "plot", "manuscript", "copyedit", "translate"]);
     expect(UPSTREAM.manuscript).toEqual(["plot", "characters", "research"]);
     expect(UPSTREAM.copyedit).toEqual(["manuscript"]);
   });
@@ -174,7 +178,7 @@ describe("웹소설 단계 (07번)", () => {
   it("웹툰 단계 흐름은 그대로예요", () => {
     expect(allDownstream("plot")).toEqual(["storyboard", "art", "lettering", "review"]);
     expect(allDownstream("plot", "novel")).toEqual(["manuscript", "copyedit", "translate"]);
-    expect(allDownstream("characters", "novel")).toEqual(["research", "plot", "manuscript", "copyedit", "translate"]);
+    expect(allDownstream("characters", "novel")).toEqual(["research", "part", "plot", "manuscript", "copyedit", "translate"]);
   });
 
   it("웹소설 글 단계는 웹소설 작가 지침을 함께 읽어요", () => {
@@ -195,5 +199,31 @@ describe("웹소설 ⑧ 영어판", () => {
     } as const;
     expect(nextToEnqueue("copyedit", latest, "novel")).toEqual(["translate"]);
     expect(allDownstream("manuscript", "novel")).toEqual(["copyedit", "translate"]);
+  });
+});
+
+describe("결말까지 이어지게 (docs/02 8장)", () => {
+  it("②+ 다음 부 설계는 웹툰·웹소설 모두 작품 단계에 있고, 인물을 승인해도 자동으로 시작하지 않아요", () => {
+    expect(seriesStagesFor("webtoon")).toContain("part");
+    expect(seriesStagesFor("novel")).toContain("part");
+    expect(UPSTREAM.part).toEqual(["story", "characters"]);
+    const latest = { concept: a("concept", "approved"), story: a("story", "approved") };
+    expect(nextToEnqueue("characters", latest, "novel")).toEqual(["research"]);
+    expect(nextToEnqueue("characters", latest, "webtoon")).not.toContain("part");
+    expect(extraGuidelineAgents("part", "novel")).toContain("novelist");
+  });
+
+  it("회차 순서 잠금: 앞 회차 플롯을 승인해야 다음 회차 플롯을 시작해요", () => {
+    expect(episodeOrderBlock("plot", 1, null)).toBeNull();
+    expect(episodeOrderBlock("plot", 5, { number: 4, plotApproved: false })).toContain("4화의 ⑤ 회차 플롯을 먼저 승인");
+    expect(episodeOrderBlock("plot", 5, { number: 4, plotApproved: true, ledgerBusy: true })).toContain("줄거리 장부를 정리하는 중");
+    expect(episodeOrderBlock("plot", 5, { number: 4, plotApproved: true })).toBeNull();
+    // 집필·퇴고 같은 다른 단계는 막지 않아요 (플롯이 이미 순서를 지켰어요)
+    expect(episodeOrderBlock("manuscript", 5, { number: 4, plotApproved: false })).toBeNull();
+  });
+
+  it("다음 회차까지 회수할 열린 떡밥", () => {
+    const e = { open_threads: [{ name: "붉은 실", due: 4 }, { name: "먼 떡밥", due: 40 }, { name: "미정" }] };
+    expect(openThreadsDue(e, 4).map((t) => t.name)).toEqual(["붉은 실"]);
   });
 });

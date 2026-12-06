@@ -26,6 +26,7 @@ const DAYS = [
   ["sun", "일"],
 ] as const;
 import { StageBoard } from "../stage-board";
+import { LedgerPanel } from "../ledger-view";
 
 const EP_STATUS: Record<string, string> = { draft: "제작 중", review: "검수", approved: "승인", scheduled: "예약", published: "공개" };
 
@@ -184,6 +185,8 @@ export default async function SeriesPage({
               </Button>
             </form>
           ) : null}
+
+          {readyForEpisodes || episodes.length ? <LedgerPanel seriesId={id} episodeCount={episodes.length} /> : null}
 
           <h2 id="settings" className="mb-3 mt-10 text-[14px] font-semibold">연재 설정</h2>
           {saved ? <p className="mb-2 text-[12px] text-pine">저장했어요. 독자 화면에 바로 반영돼요.</p> : null}

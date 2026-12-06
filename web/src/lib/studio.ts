@@ -5,6 +5,7 @@ import {
   allDownstream,
   canApprove,
   canStart,
+  episodeOrderBlock,
   inputHash,
   isSeriesStage,
   nextToEnqueue,
@@ -128,6 +129,11 @@ export async function startStage(opts: {
   }
 
   if (episodeId) {
+    const block = await orderBlockFor(seriesId, episodeId, stage);
+    if (block) throw new StudioError(block);
+  }
+
+  if (episodeId) {
     const budget = s.brief.episodeBudgetUsd ?? DEFAULT_EPISODE_BUDGET;
     const spent = await episodeCost(episodeId);
     if (budget > 0 && spent >= budget) {
@@ -183,6 +189,46 @@ export async function startStage(opts: {
   return artifact.id;
 }
 
+/** 줄거리 장부를 정리하는 작업이 대기 중이거나 도는 중인지 */
+async function ledgerBusy(seriesId: string, onlyQueued = false): Promise<boolean> {
+  const { jobs } = schema;
+  const rows = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.type, "ledger"), eq(jobs.seriesId, seriesId), inArray(jobs.status, onlyQueued ? ["queued"] : ["queued", "running"])))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** 회차 순서 잠금 (pipeline.episodeOrderBlock): 바로 앞 회차의 플롯 승인과 줄거리 장부 정리를 확인해요 */
+export async function orderBlockFor(seriesId: string, episodeId: string, stage: Stage): Promise<string | null> {
+  if (stage !== "plot") return null;
+  const { episodes } = schema;
+  const [ep] = await db.select({ number: episodes.number }).from(episodes).where(eq(episodes.id, episodeId));
+  if (!ep || ep.number <= 1) return null;
+  const [prev] = await db
+    .select({ id: episodes.id, number: episodes.number })
+    .from(episodes)
+    .where(and(eq(episodes.seriesId, seriesId), eq(episodes.number, ep.number - 1)));
+  if (!prev) return null;
+  const approved = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(and(eq(artifacts.episodeId, prev.id), eq(artifacts.stage, "plot"), inArray(artifacts.status, ["approved", "edited"])))
+    .limit(1);
+  return episodeOrderBlock(stage, ep.number, {
+    number: prev.number,
+    plotApproved: approved.length > 0,
+    ledgerBusy: approved.length > 0 && (await ledgerBusy(seriesId)),
+  });
+}
+
+/** 줄거리 장부 정리를 큐에 넣어요. 이미 대기 중이면 그 작업이 최신 승인까지 읽으니 더 넣지 않아요. */
+export async function enqueueLedger(seriesId: string, episodeId: string | null) {
+  if (await ledgerBusy(seriesId, true)) return;
+  await enqueueJob({ type: "ledger", seriesId, episodeId });
+}
+
 /** 앞 단계가 바뀌면 뒤 단계 결과물을 "낡음"으로 표시해요 (03번 4절). 공개된 회차는 건드리지 않아요. */
 async function seriesFormat(seriesId: string): Promise<SeriesFormat> {
   const [s] = await db.select({ format: series.format }).from(series).where(eq(series.id, seriesId));
@@ -221,6 +267,8 @@ async function afterApproved(a: Artifact, actor: string) {
   for (const next of nextToEnqueue(a.stage as Stage, asLatest(latest), format)) {
     await startStage({ seriesId: a.seriesId, episodeId: a.episodeId, stage: next, actor });
   }
+  // ⑤ 회차 플롯을 승인하면 줄거리 장부(지금까지 줄거리, 열린 떡밥, 호칭·관계, 인물 상태)를 이 회차까지 정리해요
+  if (a.stage === "plot" && a.episodeId) await enqueueLedger(a.seriesId, a.episodeId);
   // ⑧ 영어판: 이미 공개한 회차면 승인하는 즉시 영어 독자에게 붙여요
   if (a.stage === "translate" && a.episodeId) {
     const { publishEnglishText } = await import("./studio-publish");

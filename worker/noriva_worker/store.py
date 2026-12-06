@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -11,6 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .cover import COVER_COUNT
+from .story_ledger import ledger_musts, part_range, render_ledger
 
 STAGE_LABEL_KO = {
     "concept": "기획안",
@@ -488,7 +490,12 @@ class Store:
                and status in ('approved','edited') order by updated_at desc limit 1""",
             (job["series_id"],),
         ).fetchone()
-        return {"episode": ep, "number": ep["number"], "series_title": series["title"], "story": body_text(story["body"]) if story else ""}
+        story_text = body_text(story["body"]) if story else ""
+        part = self._part_for(job["series_id"], ep["number"])
+        if story_text and part:
+            # 1부 뒤 회차는 ②+ 다음 부 설계의 회차별 요약에서 제목과 한 줄 요약을 가져와요
+            story_text = f"## ②+ 다음 부 설계 ({part[0]}~{part[1]}화)\n{part[2]}\n\n{story_text}"
+        return {"episode": ep, "number": ep["number"], "series_title": series["title"], "story": story_text}
 
     def finish_episode_meta(self, job: dict[str, Any], ep: dict[str, Any], values: dict[str, str], costs: list[dict[str, Any]]) -> list[str]:
         """비어 있는 칸만 채워요."""
@@ -504,6 +511,88 @@ class Store:
                 self.conn.execute(f"update episodes set {', '.join(sets)}, updated_at = now() where id = %s", (*params, ep["id"]))
             self.finish(job, {}, costs)
         return filled
+
+    # ── 줄거리 장부 (docs/02 8장) ──
+
+    def _parts(self, series_id: Any) -> list[tuple[int, int, str]]:
+        """승인한 ②+ 다음 부 설계들 [(시작 화, 끝 화, 글)]. 같은 범위는 가장 최근 것만."""
+        rows = self.conn.execute(
+            """select body from artifacts where series_id = %s and episode_id is null and stage = 'part'
+               and status in ('approved','edited') order by created_at desc""",
+            (series_id,),
+        ).fetchall()
+        out: dict[tuple[int, int], str] = {}
+        for r in rows:
+            text = body_text(r["body"])
+            rng = part_range(text)
+            if rng and rng not in out:
+                out[rng] = text
+        return sorted(((a, b, t) for (a, b), t in out.items()), key=lambda x: x[0])
+
+    def _part_for(self, series_id: Any, number: int) -> tuple[int, int, str] | None:
+        cover = [p for p in self._parts(series_id) if p[0] <= number <= p[1]]
+        return cover[-1] if cover else None
+
+    def ledger_rows(self, series_id: Any, before: int | None = None) -> list[dict[str, Any]]:
+        if before is None:
+            return self.conn.execute(
+                "select number, entry from story_ledger where series_id = %s order by number", (series_id,)
+            ).fetchall()
+        return self.conn.execute(
+            "select number, entry from story_ledger where series_id = %s and number < %s order by number", (series_id, before)
+        ).fetchall()
+
+    def ledger_context(self, job: dict[str, Any]) -> dict[str, Any]:
+        """승인된 플롯이 있는 회차를 1화부터 빈틈없이 이어지는 데까지. 저장된 장부 줄도 함께 (이어서 정리하려고)."""
+        c = self.conn
+        story = c.execute(
+            """select body from artifacts where series_id = %s and episode_id is null and stage = 'story'
+               and status in ('approved','edited') order by created_at desc limit 1""",
+            (job["series_id"],),
+        ).fetchone()
+        plots = c.execute(
+            """select distinct on (e.number) e.number, e.id as episode_id, a.id as plot_id, a.body
+               from episodes e join artifacts a on a.episode_id = e.id
+               where e.series_id = %s and a.stage = 'plot' and a.status in ('approved','edited')
+               order by e.number, a.created_at desc""",
+            (job["series_id"],),
+        ).fetchall()
+        saved = {
+            r["episode_id"]: r
+            for r in c.execute("select episode_id, number, entry from story_ledger where series_id = %s", (job["series_id"],)).fetchall()
+        }
+        eps: list[dict[str, Any]] = []
+        for i, p in enumerate(plots):
+            if p["number"] != i + 1:  # 빠진 회차가 있으면 그 앞까지만 (앞 이야기를 모른 채 정리하지 않아요)
+                break
+            text = body_text(p["body"])
+            key = f"{p['plot_id']}:{hashlib.sha1(json.dumps(p['body'], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]}"
+            row = saved.get(p["episode_id"])
+            eps.append(
+                {
+                    "number": p["number"],
+                    "episode_id": p["episode_id"],
+                    "plot_artifact_id": p["plot_id"],
+                    "plot_id": key,
+                    "plot": text,
+                    "saved": {"plot_id": (row["entry"] or {}).get("_plot_key"), "entry": row["entry"]} if row and row["number"] == p["number"] else None,
+                }
+            )
+        return {"story": body_text(story["body"]) if story else "", "episodes": eps}
+
+    def save_ledger(self, series_id: Any, ep: dict[str, Any], entry: dict[str, Any]) -> None:
+        """회차 하나를 정리하자마자 저장해요 (CLAUDE.md 1-1)."""
+        self.conn.execute(
+            """insert into story_ledger (series_id, episode_id, number, plot_artifact_id, entry)
+               values (%s, %s, %s, %s, %s)
+               on conflict (episode_id) do update set number = excluded.number, plot_artifact_id = excluded.plot_artifact_id,
+                 entry = excluded.entry, updated_at = now()""",
+            (series_id, ep["episode_id"], ep["number"], ep["plot_artifact_id"], Jsonb({**entry, "_plot_key": ep["plot_id"]})),
+        )
+
+    def trim_ledger(self, series_id: Any, after: int) -> None:
+        """앞 회차를 새로 정리했는데 그 뒤가 끊겼으면, 옛 흐름으로 만든 뒤쪽 장부 줄은 지워요 (다시 승인하면 새로 쌓여요)."""
+        self.conn.execute("delete from story_ledger where series_id = %s and number > %s", (series_id, after))
 
     # ── 에이전트에게 줄 맥락 ──
 
@@ -538,6 +627,24 @@ class Store:
             ).fetchall()
             for p in reversed(prev):
                 inputs.append((f"{p['number']}화 대본 (이전 회차)", body_text(p["body"])[:6000]))
+
+        # 결말까지 이어지게 (docs/02 8장): 이번 회차가 속한 ②+ 다음 부 설계와 1화부터의 줄거리 장부를 함께 줘요
+        ledger_must: list[str] = []
+        if job["type"] == "part":
+            for a, b, text in self._parts(job["series_id"]):
+                inputs.append((f"이미 승인한 부 설계 ({a}~{b}화)", text))
+            rows = self.ledger_rows(job["series_id"])
+            if rows:
+                inputs.append((f"줄거리 장부 (1~{rows[-1]['number']}화)", render_ledger(rows)))
+        elif episode and job["type"] in ("plot", "manuscript", "copyedit"):
+            part = self._part_for(job["series_id"], episode["number"])
+            if part:
+                inputs.append((f"이번 부 설계 ({part[0]}~{part[1]}화)", part[2]))
+            rows = self.ledger_rows(job["series_id"], episode["number"])
+            if rows:
+                inputs.append((f"줄거리 장부 (1~{rows[-1]['number']}화)", render_ledger(rows)))
+                if job["type"] == "plot":
+                    ledger_must = ledger_musts(rows, episode["number"])
 
         # 웹소설 ⑥ 집필·⑦ 퇴고: 지난 회 본문 끝부분을 줘서 이어지게 해요 (퇴고본이 있으면 퇴고본, 없으면 집필 원고)
         if episode and job["type"] in ("manuscript", "copyedit"):
@@ -630,6 +737,7 @@ class Store:
             "previous_body": previous_body,
             "input_bodies": input_bodies,
             "prev_glossary": prev_glossary,
+            "ledger_musts": ledger_must,
             "payload": payload,
             "artifact_id": str(artifact["id"]),
             "attempt": artifact["attempt"],
