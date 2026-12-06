@@ -6,7 +6,7 @@ import { db, schema } from "@/db";
 import { Badge, Button, Card, Input, PageHeader } from "@/components/ui";
 import { fillEpisodeMeta, publishEpisodeAction, saveEpisodeInfo, setEpisodeBudget } from "../../../../../actions";
 import { DEFAULT_EPISODE_BUDGET, episodeCost, latestArtifacts, orderBlockFor } from "@/lib/studio";
-import { episodeStagesFor, isApproved, seriesStagesFor, stageStates, STAGE_INFO, type LatestArtifact, type SeriesFormat, type Stage } from "@/lib/pipeline";
+import { episodeStagesFor, isApproved, seriesStagesFor, seriesStagesShown, stageStates, STAGE_INFO, type LatestArtifact, type SeriesFormat, type Stage } from "@/lib/pipeline";
 import { StageBadge } from "@/components/stage-badge";
 import { StageBoard } from "../../../stage-board";
 
@@ -32,7 +32,7 @@ export default async function EpisodePage({
   const l: Partial<Record<Stage, LatestArtifact>> = {};
   for (const [k, v] of Object.entries(latest)) if (v) l[k as Stage] = { id: v.id, stage: k as Stage, status: v.status };
   const format = (s.format ?? "webtoon") as SeriesFormat;
-  const seriesStages = seriesStagesFor(format);
+  const seriesStages = seriesStagesShown(format);
   const seriesStates = stageStates(seriesStages, l);
   const back = `/studio/series/${id}/episodes/${ep.number}`;
   // 회차 순서 잠금: 앞 회차 플롯이 승인되기 전에는 이 회차 플롯을 시작하지 않아요

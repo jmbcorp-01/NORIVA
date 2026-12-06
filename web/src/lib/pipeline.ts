@@ -45,6 +45,13 @@ export const NOVEL_EPISODE_STAGES: Stage[] = ["plot", "manuscript", "copyedit", 
 export function seriesStagesFor(format: SeriesFormat = "webtoon"): Stage[] {
   return format === "novel" ? NOVEL_SERIES_STAGES : SERIES_STAGES;
 }
+
+/** 화면에 보이는 순서: ②+ 다음 부 설계를 ② 스토리 바로 아래에 둬요. 실행 순서(SERIES_STAGES)는 그대로 (인물까지 승인돼야 열려요) */
+export function seriesStagesShown(format: SeriesFormat = "webtoon"): Stage[] {
+  const rest = seriesStagesFor(format).filter((s) => s !== "part");
+  const at = rest.indexOf("story") + 1;
+  return [...rest.slice(0, at), "part", ...rest.slice(at)];
+}
 export function episodeStagesFor(format: SeriesFormat = "webtoon"): Stage[] {
   return format === "novel" ? NOVEL_EPISODE_STAGES : EPISODE_STAGES;
 }
