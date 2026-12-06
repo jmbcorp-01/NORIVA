@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Card, LinkButton, PageHeader } from "@/components/ui";
-import { NOVEL_EPISODE_STAGES, STAGE_HELP, STAGE_INFO, stagesFor, type Stage } from "@/lib/pipeline";
+import { episodeStagesFor, NOVEL_EPISODE_STAGES, seriesStagesShown, STAGE_HELP, STAGE_INFO, type Stage } from "@/lib/pipeline";
 
 // 단계별 대략적인 시간과 비용 (claude-opus-5-5, 그림 Nano Banana Pro 2K 1장 약 $0.15 기준, 2026-11 1화 실측. 실제 금액은 대시보드의 이번 달 제작비에 쌓여요)
 const COST: Record<Stage, string> = {
@@ -86,10 +86,10 @@ export default function GuidePage() {
             장르와 뿌리 소재를 고르고 메모를 적으면 기획안 3개가 나와요. 후보 카드의 &lsquo;이 소재로 작품 기획&rsquo;을 누르면 미리 채워져요.
           </Step>
           <Step n={3} title="작품 단계 승인" href="/studio/series">
-            ① 기획안 → ② 스토리 → ③ 인물 → ④ 화풍을 차례로 승인해요. 각 단계 카드의 &lsquo;이 단계 안내&rsquo;에 볼 것이 적혀 있어요.
+            ① 기획안 → ② 스토리 → ③ 인물 → ④ 화풍을 차례로 승인해요. ② 스토리는 결말부터 정해요(총 화수, 1부·2부·3부, 결말). 이 결말이 모든 회차의 기준이니 가장 신중하게 고르세요.
           </Step>
           <Step n={4} title="1화 만들기" href="/studio/series">
-            작품 화면에서 회차를 추가하고 ⑤ 대본부터 ⑨ 검수까지 진행해요. 작화는 시간이 가장 오래 걸려요.
+            작품 화면에서 회차를 추가하고 ⑤ 대본부터 ⑨ 검수까지 진행해요. 회차는 순서대로: 앞 회차 플롯을 승인해야 다음 회차를 시작할 수 있어요.
           </Step>
           <Step n={5} title="연재 예약" href="/studio/series">
             검수를 승인한 회차에 공개 일시를 정하면 독자 앱에 예약 공개돼요.
@@ -105,7 +105,7 @@ export default function GuidePage() {
           ①~④는 작품마다 한 번, ⑤~⑨는 회차마다 반복해요. 앞 단계를 고치면 뒤 단계 결과에 &lsquo;낡음&rsquo; 표시가 붙어요. 시간과 비용은 대략이에요.
         </p>
         <div className="space-y-2">
-          {stagesFor("webtoon").map((st) => (
+          {[...seriesStagesShown("webtoon"), ...episodeStagesFor("webtoon")].map((st) => (
             <Card key={st} className="px-4 py-3">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="font-serif text-[15px] font-semibold">
@@ -147,6 +147,34 @@ export default function GuidePage() {
         </div>
       </Section>
 
+      <Section title="마지막 화까지 이어지게 (웹툰·웹소설 공통)">
+        <Card className="px-5 py-4 text-[13px] leading-[1.8]">
+          <p>실제 연재 작가처럼 결말을 먼저 정하고, 연재하면서 지난 이야기를 기록해요. 대표가 할 일은 아래 굵은 글씨뿐이에요.</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5">
+            <li>
+              <b>② 스토리에서 결말 설계를 고르고 승인</b>해요: 총 화수, 부 구성(부마다 화 범위·목표·전환점), 결말, 인물의 시작과 끝 모습, 떡밥마다 회수할 화. 빠지면 AI가 스스로 고쳐 써요.
+            </li>
+            <li>
+              <b>회차는 순서대로 승인</b>해요. ⑤ 회차 플롯을 승인하면 AI가 <b>줄거리 장부</b>(1화부터의 줄거리, 열린 떡밥, 호칭·관계, 인물 상태)를 자동으로 정리해요(회차당 약 $0.1). 작품 화면 오른쪽 회차 목록 아래에서 볼 수 있어요.
+            </li>
+            <li>
+              다음 회차는 결말·부 설계·줄거리 장부를 읽고 써요. 장부로 이번 회차가 지킬 것을 계산해서 점검해요: 같은 절단 3화 연속 금지, 고구마 2화 뒤엔 사이다, 회수할 떡밥, 10화마다 큰 사건, 결말 방향.
+            </li>
+            <li>
+              <b>부가 끝나기 몇 화 전에 ②+ 다음 부 설계</b>를 눌러요(② 스토리 바로 아래, 약 $0.3~0.6). 결말과 장부로 다음 부의 회차별 요약을 만들고, 승인하면 그 회차들이 이 요약을 따라요. 자동으로 돌지 않아요.
+            </li>
+          </ol>
+          <p className="mt-3 font-medium">이미 연재 중인 작품에 적용하기</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5">
+            <li>② 스토리를 &lsquo;다시 생성&rsquo;하고 지시에 &ldquo;기존 회차 내용과 설정은 그대로 두고, 결말 설계와 1부 남은 회차 요약을 더해 줘&rdquo;라고 적어요(약 $0.8).</li>
+            <li>승인하면 ③ 인물, ③+ 고증 자료, 공개 전 회차가 &lsquo;낡음&rsquo;이 돼요. 내용은 그대로라 다시 승인만 누르면 돼요(비용 없음). 공개한 회차는 그대로예요.</li>
+            <li>작품 화면의 줄거리 장부에서 &lsquo;승인된 회차로 장부 채우기&rsquo;를 눌러요(회차당 약 $0.1).</li>
+            <li>그다음 ②+ 다음 부 설계를 만들어 승인해요. 결말 설계 전에 만든 ②+ 결과는 승인하지 말고 다시 생성하세요.</li>
+          </ol>
+          <p className="mt-2 text-ink-faint">비용은 아직 실측 전 예상이에요. 실제 금액은 대시보드의 이번 달 제작비에 쌓여요.</p>
+        </Card>
+      </Section>
+
       <Section title="소재 발굴은 이렇게 돌아요">
         <Card className="px-5 py-4 text-[13px] leading-[1.8]">
           <ol className="list-decimal space-y-1 pl-5">
@@ -154,7 +182,7 @@ export default function GuidePage() {
             <li>그 흐름과 맞으면서 덜 쓰인 한국 소재를 5~10개 골라, 근거 링크와 로그라인, 비슷한 작품과의 차이를 붙여요.</li>
             <li>R-4(실존 인물·실제 비극), R-5(일본·중국 요소)에 걸릴 수 있는 점을 따로 표시해요.</li>
             <li>대표가 채택하면 라이브러리에 들어가고, 넘기면 이유를 기억해 다음 조사에 반영해요.</li>
-            <li>필요할 때 직접 실행해요 (한 번에 약 $1~3). 화면의 '자동 실행'을 켜면 매주 월요일 오전 9시에도 한 번 돌아요 (기본은 꺼짐).</li>
+            <li>필요할 때 직접 실행해요 (한 번에 약 $1~3). 화면의 &lsquo;자동 실행&rsquo;을 켜면 매주 월요일 오전 9시에도 한 번 돌아요 (기본은 꺼짐).</li>
           </ol>
         </Card>
       </Section>
