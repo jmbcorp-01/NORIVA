@@ -26,6 +26,8 @@ type Props = {
   seriesId: string;
   episodeId: string | null;
   back: string;
+  /** 위쪽 단계 막대에서 누른 단계: 상태와 상관없이 펼쳐 둬요 */
+  openStage?: Stage;
 };
 
 function toLatest(m: Partial<Record<Stage, Artifact>>) {
@@ -35,7 +37,7 @@ function toLatest(m: Partial<Record<Stage, Artifact>>) {
 }
 
 /** 단계 진행 보드: 단계마다 상태, 최근 결과, 승인·반려·수정·다시 생성 */
-export async function StageBoard({ stages, latest, seriesId, episodeId, back }: Props) {
+export async function StageBoard({ stages, latest, seriesId, episodeId, back, openStage }: Props) {
   const l = toLatest(latest);
   const states = stageStates(stages, l);
   const generating = Object.values(latest).filter((a): a is Artifact => a?.status === "generating");
@@ -92,9 +94,9 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
         const reviewable = a && (a.status === "pending_review" || a.status === "stale");
         const editable = a && a.status !== "generating";
         const markdown = typeof a?.body?.markdown === "string" ? (a.body.markdown as string) : null;
-        const open = state === "pending_review" || state === "stale" || state === "failed";
+        const open = stage === openStage || state === "pending_review" || state === "stale" || state === "failed";
         return (
-          <li key={stage}>
+          <li key={stage} id={`stage-${stage}`} className="scroll-mt-4">
             <Card className={state === "locked" ? "opacity-60" : ""}>
               <details open={open} className="group">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3.5">

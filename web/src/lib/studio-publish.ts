@@ -200,7 +200,7 @@ export async function coverCandidates(seriesId: string): Promise<string[]> {
     .orderBy(desc(artifacts.createdAt))
     .limit(5);
   const keys = new Set<string>();
-  // 지금 표지(올린 표지 포함)는 늘 맨 앞에 둬요. 빠지면 연재 설정을 저장할 때 표지가 지워져요
+  // 지금 표지(올린 표지 포함)는 늘 맨 앞에 둬요
   const [cur] = await db.select({ cover: series.coverUrl }).from(series).where(eq(series.id, seriesId));
   if (cur?.cover) keys.add(cur.cover);
   for (const { body } of rows) {
