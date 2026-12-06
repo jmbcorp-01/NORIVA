@@ -18,6 +18,7 @@ import { CopyeditView, EnglishPolish, isCopyeditBody, isManuscriptBody, isPolish
 import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, VoiceGauge } from "./voice-views";
 import { NovelEditor } from "./novel-editor";
 import { voiceOf, type Analysis } from "@/lib/voice";
+import { type FlowScore, flowTone, isFlowScore } from "@/lib/flow-score";
 
 type Props = {
   stages: Stage[];
@@ -186,6 +187,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back }: 
                           </p>
                         ) : null}
                         {isAnalysis(field(a.body, "voice")) ? <VoiceGauge a={field(a.body, "voice") as Analysis} /> : null}
+                        {isFlowScore(field(a.body, "flow")) ? <FlowCard f={field(a.body, "flow") as FlowScore} /> : null}
                         <TextChecks checks={a.body.checks as TextCheck | undefined} />
                         <ArtifactView body={a.body} markdown={markdown} />
                       </>
@@ -436,6 +438,42 @@ type TextCheck = {
   revised?: boolean;
   first_failed?: string[];
 };
+
+/** 흐름 점수: 앞 회차와 전체 이야기 속에서 이 회차가 얼마나 잘 흘러가는지 (AI 채점, 참고용) */
+function FlowCard({ f }: { f: FlowScore }) {
+  const tone = flowTone(f.total);
+  const color = tone === "good" ? "text-pine" : tone === "low" ? "text-plum" : "text-ink";
+  return (
+    <details className="mb-4 rounded-[5px] bg-paper-sunk px-4 py-3 text-[13px]" open={tone === "low"}>
+      <summary className="cursor-pointer text-[12px] font-medium text-ink-soft">
+        흐름 점수 <span className={`text-[14px] font-semibold ${color}`}>{f.total}점</span> / 100 · 앞 회차와 전체 스토리 기준 · AI 채점이라 참고용이에요
+      </summary>
+      {f.summary ? <p className="mt-2 text-ink-soft">{f.summary}</p> : null}
+      <ul className="mt-2 space-y-1 text-[12px]">
+        {f.items.map((i) => (
+          <li key={i.key}>
+            <span className="inline-block w-28 font-medium">{i.label}</span>
+            <span className="inline-block w-14 tabular-nums">
+              {i.score}/{i.max}
+            </span>
+            <span className="text-ink-soft">{i.note}</span>
+          </li>
+        ))}
+      </ul>
+      {f.fixes.length ? (
+        <>
+          <p className="mt-3 text-[12px] font-medium">점수를 올리려면</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-[12px]">
+            {f.fixes.map((x, n) => (
+              <li key={n}>{x}</li>
+            ))}
+          </ol>
+          <p className="mt-1 text-[11px] text-ink-faint">고치고 싶으면 이 내용을 지시에 붙여 다시 생성하거나 직접 고쳐요.</p>
+        </>
+      ) : null}
+    </details>
+  );
+}
 
 /** 글 단계 지침 점검표: 규칙별 통과/미통과. 빨간 줄부터 읽으면 돼요. */
 function TextChecks({ checks }: { checks?: TextCheck }) {

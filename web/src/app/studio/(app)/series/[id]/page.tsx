@@ -27,6 +27,7 @@ const DAYS = [
 ] as const;
 import { StageBoard } from "../stage-board";
 import { LedgerPanel } from "../ledger-view";
+import { episodeFlow, flowTone } from "@/lib/flow-score";
 
 const EP_STATUS: Record<string, string> = { draft: "제작 중", review: "검수", approved: "승인", scheduled: "예약", published: "공개" };
 
@@ -70,6 +71,26 @@ export default async function SeriesPage({
         .where(and(inArray(schema.artifacts.episodeId, epIds), eq(schema.artifacts.stage, "review")))
         .orderBy(schema.artifacts.episodeId, desc(schema.artifacts.createdAt))
     : [];
+  const flows = epIds.length
+    ? await db
+        .selectDistinctOn([schema.artifacts.episodeId, schema.artifacts.stage], {
+          ep: schema.artifacts.episodeId,
+          stage: schema.artifacts.stage,
+          flow: sql<unknown>`${schema.artifacts.body}->'flow'`,
+        })
+        .from(schema.artifacts)
+        .where(and(inArray(schema.artifacts.episodeId, epIds), inArray(schema.artifacts.stage, ["plot", "manuscript"])))
+        .orderBy(schema.artifacts.episodeId, schema.artifacts.stage, desc(schema.artifacts.createdAt))
+    : [];
+  const flowOf = new Map(
+    epIds.map((e) => [
+      e,
+      episodeFlow({
+        plot: flows.find((f) => f.ep === e && f.stage === "plot")?.flow,
+        manuscript: flows.find((f) => f.ep === e && f.stage === "manuscript")?.flow,
+      }),
+    ]),
+  );
   const costOf = new Map(costs.map((c) => [c.ep, Number(c.total)]));
   const scoreOf = new Map(
     reviews.map((r) => [r.ep, r.body as { total?: number; passed?: boolean }]),
@@ -161,6 +182,14 @@ export default async function SeriesPage({
                       <span className="w-9 font-serif text-[15px] font-semibold tabular-nums">{e.number}화</span>
                       <span className="truncate text-[13px]">{e.title || e.logline || "제목 미정"}</span>
                       <span className="ml-auto flex items-center gap-3 text-[12px] text-ink-soft tabular-nums">
+                        {flowOf.get(e.id) ? (
+                          <span
+                            className={flowTone(flowOf.get(e.id)!.total) === "low" ? "text-plum" : flowTone(flowOf.get(e.id)!.total) === "good" ? "text-pine" : ""}
+                            title={flowOf.get(e.id)!.stage === "manuscript" ? "⑥ 집필 흐름 점수" : "⑤ 회차 플롯 흐름 점수"}
+                          >
+                            흐름 {flowOf.get(e.id)!.total}점
+                          </span>
+                        ) : null}
                         {typeof scoreOf.get(e.id)?.total === "number" ? (
                           <span className={scoreOf.get(e.id)?.passed ? "text-pine" : "text-plum"}>검수 {scoreOf.get(e.id)?.total}점</span>
                         ) : null}
