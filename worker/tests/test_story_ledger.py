@@ -231,3 +231,52 @@ def test_ledger_stops_at_missing_episode(store):
     model = FakeLedgerModel()
     run_ledger_job(store, sid, model)
     assert model.numbers == [1]
+
+
+# ── 흐름 점수 (⑤ 회차 플롯, ⑥ 집필) ──
+
+
+class FakeFlowWriter:
+    def __init__(self, flow=True):
+        self.flow = flow
+        self.schemas = []
+        self.tasks = []
+
+    def write(self, system, task):
+        return LLMResult(text="# 2화\n본문", model="claude-opus-5-5", usage={"input_tokens": 10, "output_tokens": 10}, cost_usd=0.001)
+
+    def json(self, system, task, schema, images=None, effort=None, max_tokens=32000):
+        self.schemas.append(schema)
+        self.tasks.append(task)
+        data = {"items": [{"code": "PL-1", "ok": True, "severity": "major", "note": "맞음"}], "summary": "좋아요"}
+        if "flow" in schema["properties"]:
+            data["flow"] = {
+                "items": [
+                    {"key": "connect", "score": 30, "note": "만점 넘게 줌"},
+                    {"key": "progress", "score": 18, "note": "부 목표로 한 걸음"},
+                    {"key": "consistency", "score": 17, "note": "호칭 맞음"},
+                    {"key": "fun", "score": 14, "note": "절단 약함"},
+                    {"key": "fresh", "score": -3, "note": "음수"},
+                ],
+                "fixes": ["절단을 폭로로", "a", "b", "c"],
+                "summary": "앞 화와 잘 이어져요",
+            }
+        r = LLMResult(text="", model="claude-opus-5-5", usage={"input_tokens": 10, "output_tokens": 10}, cost_usd=0.001)
+        return JSONResult(data=data, result=r)
+
+
+def test_flow_score_on_plot_and_manuscript_only():
+    from noriva_worker.textcheck import write_checked
+
+    series = {"format": "novel", "genre": "사극 로맨스", "brief": {}}
+    ctx = {"series": series, "inputs": [("줄거리 장부 (1~1화)", "1화: 하나가 칼을 본다")], "guidelines": []}
+    w = FakeFlowWriter()
+    body, _ = write_checked("plot", ctx, w, "sys", "task")
+    f = body["flow"]
+    # 항목은 만점 안으로 자르고 합계는 코드가 계산해요: 25 + 18 + 17 + 14 + 0
+    assert [i["score"] for i in f["items"]] == [25, 18, 17, 14, 0] and f["total"] == 74
+    assert len(f["fixes"]) == 3 and "앞 회차 연결" in w.tasks[0] and "줄거리 장부" in w.tasks[0]
+
+    w2 = FakeFlowWriter()
+    body2, _ = write_checked("story", {"series": series, "inputs": [], "guidelines": []}, w2, "sys", "task")
+    assert "flow" not in body2 and "flow" not in w2.schemas[0]["properties"]

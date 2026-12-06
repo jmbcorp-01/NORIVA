@@ -33,6 +33,33 @@ CHECK_SCHEMA = _obj(
     }
 )
 
+# 흐름 점수 (대표 요청 2026-12-06): ⑤ 회차 플롯·⑥ 집필이 앞 회차와 전체 이야기 속에서 얼마나 잘 흘러가는지 100점으로.
+# 지침 점검과 같은 호출에서 매겨서 비용이 거의 늘지 않아요. 참고용이고, 점수로 막거나 다시 쓰지 않아요.
+FLOW_STAGES = {"plot", "manuscript"}
+FLOW_ITEMS = [
+    ("connect", "앞 회차 연결", 25, "지난 회 절단 장면에서 자연스럽게 이어지는가, 인물의 위치·상태·시간이 앞 회차와 맞는가"),
+    ("progress", "전체 스토리 진행", 25, "결말 설계와 이번 부 목표를 향해 실제로 한 걸음 나아가는가, 이번 회차 한 줄 요약을 해내는가, 제자리걸음이 아닌가"),
+    ("consistency", "설정 일관성", 20, "줄거리 장부·설정 장부의 사실, 호칭·존댓말, 열린 떡밥, 인물 설정과 어긋나지 않는가"),
+    ("fun", "재미 장치", 20, "첫머리 훅, 절단, 고구마·사이다 균형, 떡밥 심기·회수가 살아 있는가"),
+    ("fresh", "반복 없음", 10, "앞 회차와 같은 장면, 같은 갈등 구조, 같은 대사를 되풀이하지 않는가"),
+]
+FLOW_SCHEMA = _obj(
+    {
+        "items": _arr(_obj({"key": {"type": "string", "enum": [k for k, *_ in FLOW_ITEMS]}, "score": {"type": "integer"}, "note": _STR})),
+        "fixes": _arr(_STR),
+        "summary": _STR,
+    }
+)
+FLOW_TASK = """
+## 흐름 점수 (flow)도 함께 매겨라
+아래 '승인된 앞 단계'(스토리의 결말 설계, 부 설계, 줄거리 장부, 이전 회차)를 기준으로, 이 결과물이 앞 회차와 전체 이야기 속에서 얼마나 잘 흘러가는지 냉정하게 채점한다.
+항목마다 정수 점수와 근거 한 문장(note). 앞 회차나 장부가 없으면 있는 자료로만 판단하고 note에 그렇게 적는다.
+{items}
+- fixes: 흐름 점수를 올리려면 고칠 점, 중요한 것부터 많아야 3개 (구체적으로: 어느 장면을 어떻게)
+- summary: 대표에게 보여줄 한 문장
+평균 수준의 연재 회차는 70점 안팎이다. 문제가 없다고 만점을 주지 말고, 상위 연재작과 비교해서 매긴다.
+"""
+
 CHECK_TASK = """# 과제: 결과물 지침 점검
 
 아래 결과물이 시스템 프롬프트의 지침 규칙을 지켰는지 규칙 코드별로 점검하라.
@@ -119,9 +146,41 @@ def _extra(stage: str, ctx: dict[str, Any]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _flow_extra() -> str:
+    return FLOW_TASK.format(items="\n".join(f"- {key} {label} ({mx}점): {what}" for key, label, mx, what in FLOW_ITEMS))
+
+
+def clean_flow(raw: Any) -> dict[str, Any] | None:
+    """모델이 준 흐름 점수를 항목 순서·만점에 맞춰 다듬고 합계를 코드로 계산해요."""
+    if not isinstance(raw, dict):
+        return None
+    got = {i.get("key"): i for i in raw.get("items") or [] if isinstance(i, dict)}
+    items = []
+    for key, label, mx, _ in FLOW_ITEMS:
+        i = got.get(key) or {}
+        try:
+            score = int(i.get("score"))
+        except (TypeError, ValueError):
+            return None
+        items.append({"key": key, "label": label, "max": mx, "score": max(0, min(mx, score)), "note": str(i.get("note") or "")})
+    return {
+        "total": sum(i["score"] for i in items),
+        "items": items,
+        "fixes": [str(f) for f in raw.get("fixes") or []][:3],
+        "summary": str(raw.get("summary") or ""),
+    }
+
+
 def _check(llm: Any, system: str, draft: str, stage: str = "", ctx: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
-    task = CHECK_TASK.format(draft=draft, extra=_extra(stage, ctx or {}))
-    r = llm.json(system, task, CHECK_SCHEMA, effort="medium", max_tokens=12000)
+    flow = stage in FLOW_STAGES
+    extra = _extra(stage, ctx or {})
+    if flow:
+        extra += _flow_extra()
+    task = CHECK_TASK.format(draft=draft, extra=extra)
+    schema = {**CHECK_SCHEMA, "properties": {**CHECK_SCHEMA["properties"], "flow": FLOW_SCHEMA}} if flow else CHECK_SCHEMA
+    if flow:
+        schema["required"] = [*CHECK_SCHEMA.get("required", []), "flow"]
+    r = llm.json(system, task, schema, effort="medium", max_tokens=14000 if flow else 12000)
     data = r.data
     # 이야기 연결 규칙은 지침에 없어도 늘 주요(major)로 봐요
     codes = {c for c, _ in rules_for(stage, ctx or {})}
@@ -165,6 +224,10 @@ def write_checked(stage: str, ctx: dict[str, Any], writer: Any, system: str, tas
             check, cost = _check(writer, system, draft, stage, ctx)
             costs.append(cost)
     body["markdown"] = draft
+    if stage in FLOW_STAGES:
+        f = clean_flow(check.get("flow"))
+        if f:
+            body["flow"] = f
     body["checks"] = {
         "items": check["items"],
         "summary": check.get("summary", ""),
