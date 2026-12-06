@@ -56,14 +56,29 @@ STAGE_RULES = {
     ],
     "manuscript": [
         ("NV-1", "승인된 회차 플롯(아래 '승인된 앞 단계')의 장면과 사건이 빠지거나 순서가 바뀌지 않고 본문에 들어 있고, 플롯의 절단으로 끝난다."),
-        ("NV-2", "지난 회 끝부분, 인물 설정, 설정 장부와 모순되는 사실(이름, 호칭, 존댓말, 나이, 시간 순서, 세계 규칙)이 없다."),
+        ("NV-2", "지난 회 끝부분, 인물 설정, 설정 장부, 줄거리 장부(인물 상태, 호칭·관계, 확정된 사실)와 모순되는 사실(이름, 호칭, 존댓말, 나이, 시간 순서, 세계 규칙)이 없다."),
         ("NV-3", "컷 번호, 말풍선, 그림 지시, 작가 메모 같은 본문이 아닌 글이 섞여 있지 않다."),
     ],
     "plot": [
-        ("PL-1", "이전 회차 요약·떡밥 장부·인물 설정과 모순되는 사실이 없다."),
+        ("PL-1", "이전 회차 요약·줄거리 장부(열린 떡밥, 호칭·관계, 인물 상태, 확정된 사실)·떡밥 장부·인물 설정과 모순되는 사실이 없다."),
         ("PL-2", "장면마다 장소와 시간이 분명하고, 장면이 바뀔 때 독자가 어디로 왔는지 알 수 있다."),
+        ("PL-3", "승인된 스토리의 결말 설계와 이번 부 설계(있으면)의 방향을 따른다. 결말에 필요한 인물·사건을 없애거나 뒤집지 않고, 이번 회차의 한 줄 요약에서 벗어나지 않는다."),
+    ],
+    # 결말 설계 (W-1~W-3): 실제 연재 작가처럼 끝을 먼저 정해야 마지막 화까지 이어져요
+    "story": [
+        ("ST-1", "결말 설계가 있다: 총 화수, 부 구성(부마다 화 범위·목표·전환점), 결말 장면, 주요 인물마다 시작 → 끝 감정선."),
+        ("ST-2", "1부의 회차별 한 줄 요약이 1부 마지막 화까지 빠짐없이 있고, 떡밥 장부의 모든 떡밥에 심는 화와 총 화수 안의 회수 화가 있다."),
+    ],
+    # ②+ 다음 부 설계 (W-5)
+    "part": [
+        ("PT-1", "첫 줄이 '범위: N~M화'이고, N은 이미 설계된 마지막 화(스토리의 1부 또는 앞서 승인한 부 설계)의 다음 화다."),
+        ("PT-2", "범위의 모든 화에 회차별 한 줄 요약과 절단 유형이 있고, 같은 절단 유형이 3화 연속되지 않으며, 10화마다 큰 사건이 있다."),
+        ("PT-3", "줄거리 장부의 열린 떡밥 중 이번 부에 회수 예정인 것이 모두 회차에 배치돼 있고, 결말 설계의 이번 부 목표·전환점과 결말 방향을 따른다."),
     ],
 }
+
+# 줄거리 장부에서 계산한 이번 회차의 약속이 있을 때만 붙이는 규칙 (story_ledger.ledger_musts)
+LEDGER_RULE = ("PL-4", "과제의 '이번 회차에 꼭 지킬 것'(절단 유형, 고구마·사이다, 회수할 떡밥, 큰 사건)을 모두 지켰다. 떡밥을 미뤘다면 새 회수 화와 이유가 설계표에 있다.")
 
 # 장르 분위기(GN-1)를 늘 점검하는 글 단계. 화풍·콘티는 그림 연출이라 장르 작화 지침이 따로 있어요
 GENRE_STAGES = {"concept", "story", "characters", "plot", "manuscript"}
@@ -84,7 +99,8 @@ def rules_for(stage: str, ctx: dict[str, Any]) -> list[tuple[str, str]]:
     series = ctx.get("series") or {}
     fmt = "novel" if series.get("format") == "novel" else "webtoon"
     genre = genre_rule(series) if stage in GENRE_STAGES else []
-    return list(STAGE_RULES.get(stage, [])) + genre + voice_rules(voice_of(series), stage, fmt)
+    ledger = [LEDGER_RULE] if stage == "plot" and ctx.get("ledger_musts") else []
+    return list(STAGE_RULES.get(stage, [])) + ledger + genre + voice_rules(voice_of(series), stage, fmt)
 
 
 def _extra(stage: str, ctx: dict[str, Any]) -> str:
@@ -93,10 +109,13 @@ def _extra(stage: str, ctx: dict[str, Any]) -> str:
         return ""
     out = ["", "## 이 단계에서 늘 점검하는 규칙 (모두 major, 반드시 items에 넣는다)"] + [f"- {c} {t}" for c, t in rules]
     # 앞 단계와 대조하는 규칙이 있을 때만 앞 단계를 붙여요 (장르 규칙만 있으면 결과물만 봐도 돼서 점검 비용을 늘리지 않아요)
-    genre_codes = {c for c, _ in genre_rule(ctx.get("series"))}
-    if any(c not in genre_codes for c, _ in rules):
+    # 결과물만 보고 판단하는 규칙(장르 분위기, 결말 설계가 있는지)만 있으면 앞 단계를 붙이지 않아요
+    self_codes = {c for c, _ in genre_rule(ctx.get("series"))} | {c for c, _ in STAGE_RULES["story"]}
+    if any(c not in self_codes for c, _ in rules):
         for label, text in ctx.get("inputs") or []:
             out += ["", f"## 승인된 앞 단계: {label}", text]
+        if ctx.get("ledger_musts"):
+            out += ["", "## 이번 회차에 꼭 지킬 것 (줄거리 장부에서)"] + [f"- {m}" for m in ctx["ledger_musts"]]
     return "\n".join(out) + "\n"
 
 

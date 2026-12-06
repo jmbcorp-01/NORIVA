@@ -1131,6 +1131,21 @@ export async function fillSeriesMeta(formData: FormData) {
   redirect(`${path}?metaFilling=1#settings`);
 }
 
+/** 줄거리 장부를 승인된 회차 플롯으로 다시 정리해요 (이미 연재 중인 작품을 처음 채울 때, 실패했을 때) */
+export async function rebuildLedger(formData: FormData) {
+  await requireOwner();
+  const id = String(formData.get("seriesId"));
+  const path = `/studio/series/${id}`;
+  try {
+    const { enqueueLedger } = await import("@/lib/studio");
+    await enqueueLedger(id, null);
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(`${path}#ledger`);
+}
+
 /* ─── 소재 발굴 (시장 분석 → 소재 후보) ─── */
 
 export async function startScout(formData: FormData) {

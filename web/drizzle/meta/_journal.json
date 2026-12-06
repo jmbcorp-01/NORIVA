@@ -169,6 +169,13 @@
       "when": 1796288220254,
       "tag": "0023_credits_ai_label",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796558367008,
+      "tag": "0024_story_ledger",
+      "breakpoints": true
     }
   ]
 }

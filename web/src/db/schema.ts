@@ -311,6 +311,7 @@ export const stage = pgEnum("stage", [
   "research", // ③+ 고증 자료 (옷·머리·무기·건물의 시대 고증과 실물 사진)
   "style", // ④ 화풍
   "sheets", // ④+ 인물 시트 (작품 전체가 쓰는 설정화)
+  "part", // ②+ 다음 부 설계 (결말을 기준으로 다음 부의 회차별 요약). 부마다 한 번씩, 대표가 원할 때
   // 회차 단위
   "plot", // ⑤ 회차 플롯(대본)
   "storyboard", // ⑥ 콘티
@@ -328,10 +329,32 @@ export const stage = pgEnum("stage", [
   "episode_meta", // 승인한 스토리의 회차 요약으로 회차 제목(한·영)과 한 줄 요약 채우기
   "style_scout", // 승인한 기획·스토리·인물에 맞는 시장 웹툰을 찾아 화풍 특징 정리 (④ 화풍 참고)
   "cover", // 승인한 기획·스토리·인물로 표지 그림 후보 그리기 (웹툰·웹소설 공통)
+  "ledger", // 줄거리 장부: 회차 플롯을 승인할 때마다 지금까지 줄거리·열린 떡밥·호칭·인물 상태를 정리
   // 홍보 영상 (09번): 콘티 → (웹소설) 인물 카드 → 홍보 컷 정지 그림, 그다음 대표가 고른 컷만 영상으로
   "promo_shots",
   "promo_render",
 ]);
+
+/** 줄거리 장부 (docs/02 8장). 회차 플롯을 승인할 때마다 그 회차까지의 상태를 한 줄씩 쌓아요.
+ *  다음 회차의 플롯·집필·퇴고가 이 장부를 읽어서 1화부터의 흐름을 잊지 않게 해요. */
+export const storyLedger = pgTable(
+  "story_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seriesId: uuid("series_id")
+      .notNull()
+      .references(() => series.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    // 이 장부 줄을 만든 승인된 플롯. 플롯이 바뀌면 이 줄부터 다시 만들어요
+    plotArtifactId: uuid("plot_artifact_id"),
+    entry: jsonb("entry").$type<Record<string, unknown>>().notNull().default({}),
+    ...ts(),
+  },
+  (t) => [uniqueIndex("story_ledger_episode").on(t.episodeId), index("story_ledger_series_number").on(t.seriesId, t.number)],
+);
 
 export const artifactStatus = pgEnum("artifact_status", [
   "generating",

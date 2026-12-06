@@ -27,6 +27,7 @@ from .series_meta import run_episode_meta, run_series_meta
 from .cover import run_cover
 from .style_scout import run_style_scout
 from .store import Store
+from .story_ledger import run_ledger
 from .promo import Saver, run_promo_render, run_promo_shots
 from .promo_media import ElevenLabs, FalVideo, PermanentMediaError, PromoNotConfiguredError
 from .visual import ArtSettings, StageInputError
@@ -128,6 +129,15 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
             values, costs = run_episode_meta(ectx, tools.writer)
             filled = store.finish_episode_meta(job, ectx["episode"], values, costs)
             log.info("회차 정보 채움 %s화: %s", ectx["number"], ", ".join(filled) or "채울 빈 칸 없음")
+        elif job["type"] == "ledger":
+            # 줄거리 장부: 승인된 플롯을 1화부터 순서대로, 이미 정리한 회차는 건너뛰고 회차마다 바로 저장해요
+            lctx = store.ledger_context(job)
+            sid = job["series_id"]
+            done, costs = run_ledger(lctx, tools.writer, lambda ep, entry: store.save_ledger(sid, ep, entry), report)
+            if done and lctx["episodes"]:
+                store.trim_ledger(sid, lctx["episodes"][-1]["number"])
+            store.finish(job, {}, costs)
+            log.info("줄거리 장부 %s: %d화 새로 정리 (1~%d화)", sid, done, len(lctx["episodes"]))
         elif job["type"] in ("promo_shots", "promo_render"):
             costs = _process_promo(store, job, tools, cfg, report)
         else:
