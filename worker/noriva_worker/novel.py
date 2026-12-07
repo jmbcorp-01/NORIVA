@@ -13,7 +13,7 @@ from .llm import TruncatedError
 from .english import LOCALIZE_RULES, POLISH_SCHEMA, apply_text_fixes, banned_hits, banned_terms_en, glossary_text, load_json, merge_glossary, polish_task, save_json
 from .textcheck import write_checked
 from .visual import StageInputError, _arr, _obj, _report
-from .voice import LEVELS, analyze, clamp_level, render_voice, voice_of
+from .voice import LEVELS, analyze, clamp_level, find_words, render_voice, rhythm_block, voice_of
 
 # 한 회 분량 (공백 포함, 줄바꿈과 제목 줄 제외)
 TARGET_MIN, TARGET_MAX = 5000, 5500
@@ -56,7 +56,25 @@ LENGTH_NOTE = """
 {how} 사건, 장면 순서, 대사의 뜻, 절단은 그대로 두고 완성본 전체를 다시 써라."""
 
 
-def run_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _ckpt(ctx: dict[str, Any], stage: str) -> str:
+    ep = (ctx.get("episode") or {}).get("number") or 0
+    return f"series/{(ctx.get('series') or {}).get('id', 'x')}/ep{ep:03d}/{stage}/{ctx.get('artifact_id', 'x')}/_progress"
+
+
+def run_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str, media: Any = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    # 원고(초안·점검·분량 맞추기)는 다듬기 전에 저장해요. 다시 시작하면 저장된 원고로 다듬기만 해요 (CLAUDE.md 1-1)
+    ck = _ckpt(ctx, "manuscript")
+    saved = load_json(media, f"{ck}/draft.json")
+    if saved and isinstance(saved.get("body"), dict) and saved["body"].get("markdown"):
+        body, costs = saved["body"], list(saved.get("costs") or [])
+    else:
+        body, costs = _write_manuscript(ctx, writer, system, task)
+        save_json(media, f"{ck}/draft.json", {"body": body, "costs": costs})
+    polish_body(ctx, writer, system, body, costs)
+    return body, costs
+
+
+def _write_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     body, costs = write_checked("manuscript", ctx, writer, system, task)
     st = stats(body["markdown"])
     body["length_fixed"] = False
@@ -99,7 +117,7 @@ REWRITE_TASK = """# 과제: ⑥ 집필 — 난이도 맞춰 다시 쓰기
 - 전문용어·고어: {jargon}
 - 지금 원고의 어림 난이도: {score}단계 (평균 문장 {cur_avg}자, 목표보다 어려운 말 {hard})
 - 분량은 원고와 비슷하게(±10%). 첫 줄 '# 회차 제목'을 그대로 두고, 본문만 쓴다. 설명이나 메모는 쓰지 마라.
-{voice}
+{voice}{rhythm}
 ## 원고
 {draft}
 {instruction}"""
@@ -126,6 +144,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         cur_avg=before["avg_sentence"],
         hard=", ".join(f"{w['word']}→{w['easy']}" for w in before["hard_words"][:20]) or "없음",
         voice=render_voice({**voice, "level": level} if voice else None, "novel", "manuscript", genre=(ctx.get("series") or {}).get("genre")),
+        rhythm=rhythm_block(ctx.get("habits")) + "\n",
         draft=draft,
         instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
     )
@@ -143,6 +162,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         "voice": analyze(text, level),
         "rewrite": {"level": level, "before": before, "base_stats": stats(draft)},
     }
+    polish_body(ctx, writer, system, body, costs, level=level)
     return body, costs
 
 
@@ -164,7 +184,7 @@ COPYEDIT_TASK = """# 과제: ⑦ 퇴고·교정
 
 검사할 것
 1. 맞춤법, 띄어쓰기, 문장 부호 (대사 속 의도된 구어·사투리는 그대로)
-2. 문체: 번역투, AI 문체, 단조로운 끝맺음, 너무 긴 문단(모바일 기준 1~4문장)
+2. 문체: 번역투, AI 문체, 단조로운 끝맺음, 너무 긴 문단(모바일 기준 1~4문장), 짧은 문장이 줄줄이 끊기는 곳(이어 쓴다), 낱말 뜻을 설명하는 문장(뺀다)
 3. 분량: 공백 포함 {lo}~{hi}자 (지금 {chars}자). 교정으로 크게 늘리거나 줄이지 않는다
 4. 반복: 가까이에서 되풀이되는 단어·어미·문장 구조
 5. 설정 충돌: 인물 이름·호칭·존댓말·나이·시간 순서·세계 규칙이 '승인된 앞 단계'와 앞 회차에 맞는지
@@ -228,6 +248,170 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
     if voice:
         body["voice"] = analyze(revised, voice["level"])
     return body, [r.result.cost_entry()]
+
+
+# ── 문장 다듬기 (소리 내어 읽기) ──
+# 대표 요청 2026-12-07: 1~3화가 '했다. 했다. 했다.'로 뚝뚝 끊기고, 용어 풀이 문장·버릇 표현·이음매가 거슬렸어요.
+# 원고 전체를 다시 쓰면 새 이음매가 생기니, 걸리는 문장만 '이 구절 → 이렇게'로 받아 그 자리만 바꿔요.
+# 같은 호출에서 독자가 눌러 볼 용어 풀이(terms)와 이 작품의 버릇 표현(habits)도 받아요.
+
+SHORT_SENTENCE = 20  # 이 글자 수 이하를 짧은 문장으로 봐요
+_QUOTE = re.compile(r"^\s*[\"“'‘「『]")
+_SPLIT = re.compile(r"(?<=[.!?…])[\"'”’」』)]*\s+")
+
+PROSE_KINDS = ["rhythm", "explain", "repeat", "seam", "subject", "other"]
+PROSE_SCHEMA = _obj(
+    {
+        "fixes": _arr(_obj({"find": _STR, "replace": _STR, "kind": {"type": "string", "enum": PROSE_KINDS}, "reason": _STR})),
+        "terms": _arr(_obj({"term": _STR, "meaning": _STR})),
+        "habits": _arr(_STR),
+        "summary": _STR,
+    }
+)
+
+
+def prose_metrics(text: str) -> dict[str, Any]:
+    """서술 문장(대사 줄 제외)의 리듬 지표. 짧은 문장·'~다.' 끝맺음이 몇 개 연달아 나오는지, 특히 걸리는 문단(hot)."""
+    sents: list[str] = []
+    run_short = run_da = max_short = max_da = 0
+    hot: list[str] = []
+    for ln in body_lines(text):
+        ln = ln.strip()
+        if ln.startswith("＊") or _QUOTE.match(ln):
+            run_short = run_da = 0
+            continue
+        flagged = False
+        for sent in _SPLIT.split(ln):
+            sent = sent.strip()
+            if not sent:
+                continue
+            sents.append(sent)
+            run_short = run_short + 1 if len(sent) <= SHORT_SENTENCE else 0
+            run_da = run_da + 1 if sent.endswith("다.") else 0
+            max_short, max_da = max(max_short, run_short), max(max_da, run_da)
+            if (run_short >= 5 or run_da >= 6) and not flagged:
+                flagged = True
+                hot.append(ln[:140])
+    n = len(sents) or 1
+    return {
+        "sentences": len(sents),
+        "avg_sentence": round(sum(len(x) for x in sents) / n, 1),
+        "short_ratio": round(sum(1 for x in sents if len(x) <= SHORT_SENTENCE) * 100 / n),
+        "da_ratio": round(sum(1 for x in sents if x.endswith("다.")) * 100 / n),
+        "max_short_run": max_short,
+        "max_da_run": max_da,
+        "hot": hot[:15],
+    }
+
+
+def known_terms(ctx: dict[str, Any], text: str) -> list[str]:
+    """이미 뜻풀이가 있는 말: 작품 용어 풀이, 전에 자동으로 넣었던 말, 기본 사전(3단계 이상, 독자 화면과 같은 기준)"""
+    voice = ((ctx.get("series") or {}).get("brief") or {}).get("voice") or {}
+    out = [str(g.get("term") or "") for g in voice.get("glossary") or [] if isinstance(g, dict)]
+    out += [str(t) for t in voice.get("glossaryAutoSeen") or []]
+    out += [w["word"] for w in find_words(text) if w.get("level", 0) >= 3]
+    return [t for t in dict.fromkeys(out) if t.strip()]
+
+
+def clean_terms(raw: Any, text: str, known: list[str], limit: int = 8) -> list[dict[str, str]]:
+    """모델이 준 용어 풀이 중 본문에 실제로 나오고, 아직 풀이가 없고, 한 글자가 아닌 것만 (한 글자는 다른 말에 섞여 밑줄이 잘못 그어져요)"""
+    seen = set(known)
+    out: list[dict[str, str]] = []
+    for t in raw or []:
+        if not isinstance(t, dict):
+            continue
+        term = str(t.get("term") or "").strip()[:30]
+        meaning = " ".join(str(t.get("meaning") or "").split())[:160]
+        if len(term) < 2 or not meaning or term in seen or term not in text:
+            continue
+        seen.add(term)
+        out.append({"term": term, "meaning": meaning})
+        if len(out) >= limit:
+            break
+    return out
+
+
+PROSE_TASK = """# 과제: 문장 다듬기 (소리 내어 읽기)
+
+아래 '원고'를 소리 내어 읽는 편집자처럼 읽고, 읽다가 걸리는 문장만 고쳐라. 원고 전체를 다시 쓰지 않는다.
+줄거리, 사건과 장면 순서, 대사의 뜻, 인물 말투, 회차 끝 절단은 바꾸지 않는다. 분량은 크게 바꾸지 않는다.
+
+고칠 것 (kind)
+- rhythm: 짧은 문장이 줄줄이 이어지거나 '~었다.'가 되풀이되는 곳. 연결어미로 잇거나 끝맺음을 바꾼다
+- explain: 낱말 뜻을 사전처럼 설명하는 문장. 빼거나 행동·대사 속에 녹인다 (뜻은 terms로 옮긴다)
+- repeat: 가까이에서, 또는 앞 회차에서 되풀이된 표현. 다른 말로 바꾸거나 뺀다
+- seam: 이음말(그래도·그런데·그리고)이 가리키는 게 없거나, 앞뒤 문장이 이어지지 않는 곳
+- subject: 주어나 대사 화자가 헷갈리는 곳
+{level}{rhythm}
+
+## 지금 원고의 리듬 지표 (코드로 잰 값)
+- 서술 문장 평균 {avg}자, 20자 이하 짧은 문장 {short}%, '~다.'로 끝나는 문장 {da}%
+- 짧은 문장 최대 {max_short}개 연속, '~다.' 최대 {max_da}개 연속
+{hot}
+출력
+- fixes: find는 원고에 있는 그대로 옮긴 구절(한 문장~네 문장, 원고에 한 번만 나오는 것), replace는 바꿀 글. 많아야 {max_fixes}개, 읽기에 가장 걸리는 곳부터. 고칠 게 없으면 빈 목록
+- terms: 독자가 몰라서 눌러 볼 만한 말(작품 고유 용어, 옛 제도·관직·물건·장소·날짜 말). 아래 '이미 풀이가 있는 말'은 뺀다. 많아야 8개.
+  meaning은 쉬운 말로 1~3문장, 150자 이내: 무엇인지, 그 시대에 어떤 것이었는지. 이 작품에서 지어낸 설정이면 '이 작품에서'로 시작한다. 앞으로의 줄거리는 알려 주지 않는다
+- habits: 이 원고에서 두 번 넘게 나오는 인물 버릇·표현 (예: '무진의 눈은 손부터 갔다'). 다음 회차에서 피하게 알려 줘요. 많아야 6개
+- summary: 대표에게 보여줄 한 문장
+{habits}
+## 이미 풀이가 있는 말
+{known}
+
+## 원고
+{draft}
+"""
+
+
+def polish_body(ctx: dict[str, Any], writer: Any, system: str, body: dict[str, Any], costs: list[dict[str, Any]], level: int | None = None) -> None:
+    """본문에 문장 다듬기를 한 번 적용해요 (약 $0.1~0.2). 실패해도 원고는 그대로 두고 카드에 알려요."""
+    draft = body.get("markdown") or ""
+    if not draft.strip() or not hasattr(writer, "json"):
+        return
+    before = prose_metrics(draft)
+    voice = voice_of(ctx.get("series"))
+    lv = level or (voice or {}).get("level")
+    level_line = ""
+    if lv:
+        L = LEVELS[clamp_level(lv)]
+        level_line = f"- 어휘 난이도는 {L['label']}다. 쉬운 말은 어려운 말로 바꾸지 않고, 한 문장 {L['maxSentence']}자를 넘기지 않는다\n"
+    known = known_terms(ctx, draft)
+    task = PROSE_TASK.format(
+        level=level_line,
+        rhythm=rhythm_block(),
+        avg=before["avg_sentence"],
+        short=before["short_ratio"],
+        da=before["da_ratio"],
+        max_short=before["max_short_run"],
+        max_da=before["max_da_run"],
+        hot=("- 특히 걸리는 문단:\n" + "\n".join(f"  - {h}" for h in before["hot"]) + "\n") if before["hot"] else "",
+        max_fixes=40,
+        habits=("\n## 앞 회차에서 이미 여러 번 쓴 표현 (이번 원고에 나오면 repeat로 고친다)\n" + "\n".join(f"- {h}" for h in ctx["habits"][:12]) + "\n")
+        if ctx.get("habits")
+        else "",
+        known=", ".join(known[:120]) or "없음",
+        draft=draft,
+    )
+    _report(ctx, "소리 내어 읽으며 문장 다듬는 중")
+    try:
+        r = writer.json(system, task, PROSE_SCHEMA, effort="medium", max_tokens=16000)
+    except Exception as e:  # noqa: BLE001 - 다듬기는 덤이에요. 실패해도 원고(이미 돈을 쓴 결과)는 지켜요
+        body["polish"] = {"applied": [], "skipped": [], "summary": "", "before": before, "after": before, "error": f"문장 다듬기를 못 했어요: {str(e)[:200]}"}
+        return
+    costs.append(r.result.cost_entry())
+    data = r.data if isinstance(r.data, dict) else {}
+    fixes = [f for f in data.get("fixes") or [] if isinstance(f, dict)]
+    text, applied, skipped = apply_text_fixes(draft, fixes)
+    kinds = {str(f.get("find")): f.get("kind") for f in fixes}
+    for a in applied + skipped:
+        a["kind"] = kinds.get(a["find"]) or "other"
+    body["markdown"] = text
+    body["stats"] = stats(text)
+    if voice or level:
+        body["voice"] = analyze(text, clamp_level(lv or 3))
+    body["polish"] = {"applied": applied, "skipped": skipped, "summary": str(data.get("summary") or ""), "before": before, "after": prose_metrics(text)}
+    body["terms"] = clean_terms(data.get("terms"), text, known)
+    body["habits"] = [str(h).strip()[:60] for h in data.get("habits") or [] if str(h).strip()][:6]
 
 
 # ── ⑧ 영어판 ──

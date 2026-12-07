@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { analyzeText, bubbleCap, cleanVoice, findWords, glossaryFor, levelWarning, recommendLevel, splitGloss, voiceOf } from "./voice";
+import { analyzeText, bubbleCap, cleanVoice, findWords, glossaryFor, levelWarning, recommendLevel, splitGloss, splitGlossOnce, voiceOf } from "./voice";
 
 const HARD =
   "# 1화\n\n삼경이 지나자 망자의 혼백이 서낭당 금줄 너머로 스며들었고, 강신무는 명두를 들어 역신의 기척을 가늠하며 진오귀굿의 공수를 기다렸다. 괴이한 일이었다.\n\n* * *\n\n“영험한 무녀라더니.” 박수무당이 웃었다! 漢字 두 字.";
@@ -71,5 +71,18 @@ describe("문체·난이도", () => {
     const pieces = splitGloss(text, g);
     expect(pieces.map((p) => p.t).join("")).toBe(text);
     expect(pieces.filter((p) => p.g).map((p) => p.t)).toEqual(["박수무당", "소금 고리"]);
+  });
+
+  it("웹소설 한 화에서 같은 말은 처음 나올 때만 밑줄", () => {
+    const paras = ["포도청 군사가 왔다.", "무진은 포도청으로 갔다. 검계라 했다.", "검계와 포도청."];
+    const g = glossaryFor(paras.join("\n"), [{ term: "검계", meaning: "비밀 무리" }, { term: "포도청", meaning: "도둑을 잡던 관청" }]);
+    const out = splitGlossOnce(paras, g);
+    expect(out.map((ps) => ps.map((p) => p.t).join(""))).toEqual(paras);
+    expect(out.map((ps) => ps.filter((p) => p.g).map((p) => p.t))).toEqual([["포도청"], ["검계"], []]);
+  });
+
+  it("문체 저장은 자동으로 넣었던 용어 기록을 지켜요", () => {
+    const v = cleanVoice({ level: 3, glossaryAutoSeen: ["검계", "", "향도계"] } as never);
+    expect(v.glossaryAutoSeen).toEqual(["검계", "향도계"]);
   });
 });

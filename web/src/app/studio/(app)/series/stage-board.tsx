@@ -14,7 +14,18 @@ import { ArtView, isArtBody, isLetteredBody, LetteredView } from "./panel-views"
 import { ImageModelPicker, isStyleBody, StyleRefs, StyleScout, StyleView } from "./style-view";
 import { HistoryRefs, isSheetsBody, SheetsView } from "./sheets-view";
 import { isResearchBody, ResearchView } from "./research-view";
-import { CopyeditView, EnglishPolish, isCopyeditBody, isManuscriptBody, isPolish, isTranslateBody, StatsLine, TranslateView } from "./novel-view";
+import {
+  CopyeditView,
+  EnglishPolish,
+  isCopyeditBody,
+  isManuscriptBody,
+  isPolish,
+  isProsePolish,
+  isTranslateBody,
+  ProsePolishView,
+  StatsLine,
+  TranslateView,
+} from "./novel-view";
 import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, VoiceGauge } from "./voice-views";
 import { NovelEditor } from "./novel-editor";
 import { voiceOf, type Analysis } from "@/lib/voice";
@@ -183,6 +194,13 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
                     ) : (
                       <>
                         {isManuscriptBody(a.body) ? <StatsLine stats={a.body.stats} fixed={a.body.length_fixed} /> : null}
+                        {isManuscriptBody(a.body) && isProsePolish(field(a.body, "polish")) ? (
+                          <ProsePolishView
+                            p={field(a.body, "polish") as Parameters<typeof ProsePolishView>[0]["p"]}
+                            terms={field(a.body, "terms") as Parameters<typeof ProsePolishView>[0]["terms"]}
+                            habits={field(a.body, "habits") as string[] | undefined}
+                          />
+                        ) : null}
                         {isRewrite(field(a.body, "rewrite")) ? (
                           <p className="mb-2 text-[12px] text-ink-soft">
                             {(field(a.body, "rewrite") as RewriteInfo).level}단계로 다시 쓴 원고예요 (다시 쓰기 전 어림 {(field(a.body, "rewrite") as RewriteInfo).before.score.toFixed(1)}단계).

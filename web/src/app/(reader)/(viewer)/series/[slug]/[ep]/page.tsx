@@ -25,7 +25,7 @@ import { parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, 
 import { cookies } from "next/headers";
 import { GlossText } from "@/components/reader/gloss";
 import { GlossLayer } from "@/components/reader/gloss-layer";
-import { glossaryFor, type GlossEntry } from "@/lib/voice";
+import { glossaryFor, splitGlossOnce, type GlossEntry } from "@/lib/voice";
 
 export const dynamic = "force-dynamic";
 
@@ -294,6 +294,8 @@ function NovelBody({
   gloss: GlossEntry[];
   glossHint: string;
 }) {
+  // 같은 말은 이 화에서 처음 나올 때만 밑줄 (뜻은 한 번 보면 돼요)
+  const pieces = gloss.length ? splitGlossOnce(paragraphs, gloss) : [];
   return (
     <article lang={lang} className="px-5 pb-4 pt-10 font-serif in-data-[font=sans]:font-sans md:px-10">
       <header className="mb-12 text-center">
@@ -310,7 +312,7 @@ function NovelBody({
             </div>
           ) : (
             <p key={i} data-panel={i + 1} className="mb-[0.95em]">
-              <GlossText text={p} gloss={gloss} />
+              <GlossText text={p} gloss={gloss} pieces={pieces[i]} />
             </p>
           ),
         )}

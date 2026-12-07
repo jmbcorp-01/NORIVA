@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .genre import genre_block
-from .voice import render_voice, voice_of
+from .voice import render_voice, rhythm_block, voice_of
 
 STAGE_LABEL = {
     "concept": "① 장르·소재 → 기획안",
@@ -183,6 +183,9 @@ def render_task(stage: str, ctx: dict[str, Any]) -> str:
     voice_block = render_voice(voice_of(s), "novel" if is_novel(ctx) else "webtoon", stage, ctx.get("payload"), s.get("genre"))
     if voice_block:
         out.append(voice_block)
+    # 웹소설 본문은 난이도와 상관없이 문장 리듬 규칙을 따라요 (앞 회차에서 되풀이된 표현도 함께)
+    if stage == "manuscript" and is_novel(ctx):
+        out.append(rhythm_block(ctx.get("habits")))
     out += [
         "",
         "## 뿌리 소재",

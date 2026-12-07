@@ -222,6 +222,22 @@ export function splitGloss(text: string, gloss: GlossEntry[]): Piece[] {
   return out;
 }
 
+/**
+ * 웹소설 한 화의 문단들을 나누되, 같은 말은 그 화에서 처음 나올 때만 밑줄을 그어요.
+ * (예전엔 '포도청'이 한 화에 다섯 번 나오면 다섯 번 다 밑줄이라 글이 어수선했어요)
+ */
+export function splitGlossOnce(texts: string[], gloss: GlossEntry[]): Piece[][] {
+  const seen = new Set<string>();
+  return texts.map((text) =>
+    splitGloss(text, gloss).map((p) => {
+      if (!p.g) return p;
+      if (seen.has(p.g.key)) return { t: p.t };
+      seen.add(p.g.key);
+      return p;
+    }),
+  );
+}
+
 /* ─── 스튜디오 저장 ─── */
 
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -262,5 +278,9 @@ export function cleanVoice(raw: Partial<VoiceProfile> & Record<string, unknown>)
       .map((g) => ({ term: str(g?.term, 30), meaning: str(g?.meaning, 160) }))
       .filter((g) => g.term && g.meaning)
       .slice(0, 60),
+    glossaryAutoSeen: (Array.isArray(raw.glossaryAutoSeen) ? raw.glossaryAutoSeen : [])
+      .map((t) => str(t, 30))
+      .filter(Boolean)
+      .slice(-300),
   };
 }

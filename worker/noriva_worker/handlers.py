@@ -47,7 +47,7 @@ def run_stage(stage: str, ctx: dict[str, Any], tools: Tools) -> tuple[dict[str, 
     if stage == "manuscript" and (ctx.get("payload") or {}).get("rewrite_level"):
         return run_rewrite(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
     if stage == "manuscript":
-        return run_manuscript(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx))
+        return run_manuscript(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx), tools.media)
     if stage == "copyedit":
         return run_copyedit(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
     if stage == "translate":

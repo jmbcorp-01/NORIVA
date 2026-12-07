@@ -80,12 +80,13 @@ export function GlossLayer({ closeLabel }: { closeLabel: string }) {
     <div
       data-gloss-tip
       role="tooltip"
-      className="fixed z-50 w-max max-w-[min(280px,calc(100vw-32px))] rounded-[8px] bg-ink px-3.5 py-2.5 font-sans text-[13.5px] leading-snug text-paper shadow-lg"
+      className="fixed z-50 w-max max-w-[min(300px,calc(100vw-32px))] rounded-[8px] bg-ink px-3.5 py-2.5 font-sans text-[13.5px] leading-snug text-paper shadow-lg"
       style={{ left: tip.x, top: tip.y, transform: `translate(-50%, ${tip.below ? "0" : "-100%"})` }}
     >
       <p className="flex items-start gap-3">
         <span>
-          <b className="mr-1.5">{tip.term}</b>
+          {/* 풀이가 길어도(1~3문장) 읽기 쉽게 용어를 첫 줄에 따로 둬요 */}
+          <b className="mb-0.5 block">{tip.term}</b>
           {tip.meaning}
         </span>
         <button type="button" onClick={() => setTip(null)} aria-label={closeLabel} className="-mr-1 -mt-0.5 h-6 w-6 flex-none text-paper/70">

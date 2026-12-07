@@ -146,6 +146,13 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
             report("에이전트가 쓰는 중")
             body, costs = run_stage(job["type"], ctx, tools)
             store.finish(job, body, costs)
+            if job["type"] == "manuscript" and body.get("terms"):
+                # 독자가 눌러 볼 용어 풀이를 작품 용어 풀이에 더해요. 실패해도 원고는 이미 저장됐어요
+                try:
+                    added = store.add_glossary_terms(job["series_id"], body["terms"])
+                    log.info("작품 용어 풀이 추가 %s: %s", job["series_id"], ", ".join(added) or "없음")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("작품 용어 풀이 추가 못 함 %s: %s", job["series_id"], e)
         log.info("작업 완료 %s 비용 $%.4f", job["id"], sum(c["cost_usd"] for c in costs))
     except (RefusedError, TruncatedError, StageInputError, ImageNotConfiguredError, NoImageError, PromoNotConfiguredError, PermanentMediaError) as e:
         store.fail(job, str(e), cfg.max_attempts, retryable=False, partial=getattr(e, "partial_body", None))

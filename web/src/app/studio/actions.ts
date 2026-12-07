@@ -1316,6 +1316,8 @@ export async function saveVoice(formData: FormData) {
       artTone: { on: formData.get("tone_on") === "on", map },
       speech,
       glossary,
+      // 자동으로 넣었던 용어 기록은 화면에 없지만 지키고 가요 (지운 말이 다음 회차에 다시 들어오지 않게)
+      glossaryAutoSeen: s.brief.voice?.glossaryAutoSeen,
     });
     await db.transaction(async (tx) => {
       await tx.update(schema.series).set({ brief: { ...s.brief, voice }, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));

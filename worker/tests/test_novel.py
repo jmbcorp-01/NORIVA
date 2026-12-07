@@ -31,17 +31,25 @@ def res(text: str) -> LLMResult:
 class Writer:
     """write는 순서대로 준비한 원고를, json은 점검(통과)이나 교정 결과를 돌려줘요."""
 
-    def __init__(self, drafts, copyedit=None):
+    def __init__(self, drafts, copyedit=None, prose=None, prose_error=None):
         self.drafts = list(drafts)
         self.copyedit = copyedit
+        self.prose = prose
+        self.prose_error = prose_error
         self.writes = []
         self.jsons = []
+        self.polish = []
 
     def write(self, system, task):
         self.writes.append((system, task))
         return res(self.drafts.pop(0))
 
     def json(self, system, task, schema, effort=None, max_tokens=32000):
+        if "habits" in schema["properties"]:  # 문장 다듬기
+            self.polish.append(task)
+            if self.prose_error:
+                raise self.prose_error
+            return JSONResult(data=self.prose or {"fixes": [], "terms": [], "habits": [], "summary": ""}, result=res(""))
         self.jsons.append((system, task))
         if "revised" in schema["properties"]:
             return JSONResult(data=self.copyedit, result=res(""))
@@ -66,7 +74,7 @@ def test_manuscript_in_range_is_not_rewritten():
     body, costs = run_manuscript(ctx(), w, "sys", "task")
     assert len(w.writes) == 1
     assert body["stats"]["chars"] == 5200 and body["length_fixed"] is False
-    assert len(costs) == 2  # 초안 + 점검
+    assert len(costs) == 3  # 초안 + 점검 + 문장 다듬기
 
 
 def test_short_manuscript_gets_one_length_fix():
@@ -263,3 +271,105 @@ def test_translate_keeps_translation_when_polish_fails_and_resumes_without_retra
     body2, costs2 = run_translate(c, w2, "sys", media)
     assert w2.jsons == [] and len(w2.polish) == 1
     assert body2["markdown"] == en and len(costs2) == 2
+
+
+# ── 문장 다듬기 (대표 요청 2026-12-07: 문장이 뚝뚝 끊겨 매끄럽지 않음) ──
+
+CHOPPY = """# 1화 상여
+
+무진은 거적을 들췄다. 얼굴이 나왔다. 박 서방이었다. 무진은 숨을 멈췄다. 손이 떨렸다. 다시 덮었다.
+
+"검계 셋이다."
+
+향도계는 상여 메는 사람들의 모임이었다. 무진은 그 장부를 적었다.
+"""
+
+
+def test_prose_metrics_finds_choppy_runs():
+    from noriva_worker.novel import prose_metrics
+
+    m = prose_metrics(CHOPPY)
+    assert m["max_short_run"] >= 6 and m["short_ratio"] > 50
+    assert m["hot"] and m["hot"][0].startswith("무진은 거적을")
+    smooth = "# 1화\n\n무진은 거적을 들추다가, 좁은 턱과 깊은 웃음 주름을 보고서야 그가 짚신 골목의 박 서방이라는 걸 알았다."
+    assert prose_metrics(smooth)["max_short_run"] == 0
+
+
+def test_polish_replaces_only_exact_phrases_and_keeps_new_terms():
+    prose = {
+        "fixes": [
+            {"find": "무진은 숨을 멈췄다. 손이 떨렸다. 다시 덮었다.", "replace": "무진은 숨을 멈춘 채, 떨리는 손으로 거적을 다시 덮었다.", "kind": "rhythm", "reason": "짧은 문장 잇기"},
+            {"find": "향도계는 상여 메는 사람들의 모임이었다. ", "replace": "", "kind": "explain", "reason": "사전식 설명"},
+            {"find": "원고에 없는 구절", "replace": "x", "kind": "other", "reason": "없음"},
+        ],
+        "terms": [
+            {"term": "검계", "meaning": "조선 후기 한양 뒷골목의 비밀 무리."},
+            {"term": "향도계", "meaning": "장례를 서로 돕던 모임."},
+            {"term": "염", "meaning": "한 글자는 다른 말에 섞여요"},
+            {"term": "포도대장", "meaning": "본문에 없는 말"},
+            {"term": "검계", "meaning": "같은 말 두 번"},
+        ],
+        "habits": ["무진은 숨을 멈췄다"],
+        "summary": "짧은 문장을 이었어요",
+    }
+    w = Writer([CHOPPY, CHOPPY], prose=prose)  # 짧은 원고라 분량 맞추기가 한 번 돌아요 (더 가깝지 않으면 앞 원고)
+    series = {"id": "s1", "brief": {"voice": {"level": 1, "glossary": [{"term": "향도계", "meaning": "대표가 적은 뜻"}]}}}
+    body, costs = run_manuscript(ctx(series=series), w, "sys", "task")
+    text = body["markdown"]
+    assert "떨리는 손으로 거적을 다시 덮었다" in text and "모임이었다" not in text
+    assert [a["kind"] for a in body["polish"]["applied"]] == ["rhythm", "explain"]
+    assert len(body["polish"]["skipped"]) == 1
+    # 이미 풀이가 있는 말(향도계), 한 글자, 본문에 없는 말, 같은 말은 빼요
+    assert body["terms"] == [{"term": "검계", "meaning": "조선 후기 한양 뒷골목의 비밀 무리."}]
+    assert body["habits"] == ["무진은 숨을 멈췄다"]
+    assert body["polish"]["after"]["max_short_run"] < body["polish"]["before"]["max_short_run"]
+    assert len(costs) == 4  # 초안 + 점검 + 분량 맞추기 + 문장 다듬기
+    # 다듬기 과제에 리듬 지표, 걸리는 문단, 이미 풀이가 있는 말이 들어가요
+    task = w.polish[0]
+    assert "짧은 문장 최대" in task and "무진은 거적을" in task and "향도계" in task.split("## 이미 풀이가 있는 말")[1]
+
+
+def test_polish_failure_keeps_manuscript_and_resume_skips_writing(tmp_path):
+    from noriva_worker.media import LocalMedia
+
+    media = LocalMedia(str(tmp_path))
+    c = ctx(series={"id": "s1"}, episode={"number": 2}, artifact_id="a1")
+    w = Writer([text_of(5200)], prose_error=RuntimeError("크레딧 부족"))
+    body, costs = run_manuscript(c, w, "sys", "task", media)
+    assert body["markdown"] == text_of(5200) and "문장 다듬기를 못 했어요" in body["polish"]["error"]
+    assert len(costs) == 2
+    # 다시 시작하면 저장된 원고로 다듬기만 해요. 초안·점검 값은 다시 내지 않아요 (CLAUDE.md 1-1, 1-7)
+    w2 = Writer([])
+    body2, costs2 = run_manuscript(c, w2, "sys", "task", media)
+    assert w2.writes == [] and w2.jsons == [] and len(w2.polish) == 1
+    assert body2["markdown"] == text_of(5200) and len(costs2) == 3
+
+
+def test_manuscript_task_has_rhythm_rules_and_previous_habits():
+    c = {"series": {"title": "t", "genre": "미스터리·스릴러", "format": "novel", "brief": {"voice": {"level": 1}}}, "sources": [], "inputs": [], "habits": ["무진의 눈은 손부터 갔다"]}
+    t = render_task("manuscript", c)
+    assert "## 문장 리듬" in t and "4개 넘게 연달아" in t and "무진의 눈은 손부터 갔다" in t
+    assert "문장을 잘게 잘라서 쉽게 만들지 않는다" in t
+    assert "## 문장 리듬" not in render_task("plot", c)
+
+
+def test_glossary_terms_added_once_and_owner_edits_kept(store):
+    c = store.conn
+    voice = {"level": 3, "glossary": [{"term": "향도계", "meaning": "대표가 적은 뜻"}]}
+    sid = c.execute(
+        "insert into series (slug, title, genre, brief, format) values (%s, '용어 시험', '미스터리·스릴러', %s, 'novel') returning id",
+        (f"g-{uuid.uuid4().hex[:8]}", Jsonb({"voice": voice})),
+    ).fetchone()["id"]
+    added = store.add_glossary_terms(sid, [{"term": "향도계", "meaning": "덮어쓰면 안 돼요"}, {"term": "검계", "meaning": "비밀 무리"}])
+    assert added == ["검계"]
+    v = c.execute("select brief from series where id=%s", (sid,)).fetchone()["brief"]["voice"]
+    assert v["glossary"] == [{"term": "향도계", "meaning": "대표가 적은 뜻"}, {"term": "검계", "meaning": "비밀 무리"}]
+    assert v["level"] == 3 and v["glossaryAutoSeen"] == ["검계"]
+    # 대표가 지운 자동 용어는 다시 넣지 않아요
+    c.execute("update series set brief = jsonb_set(brief, '{voice,glossary}', %s) where id=%s", (Jsonb([{"term": "향도계", "meaning": "대표가 적은 뜻"}]), sid))
+    assert store.add_glossary_terms(sid, [{"term": "검계", "meaning": "비밀 무리"}]) == []
+    # 문체 프로필이 없는 작품은 건드리지 않아요
+    sid2 = c.execute(
+        "insert into series (slug, title, genre, brief, format) values (%s, '프로필 없음', '로맨스', '{}', 'novel') returning id", (f"g-{uuid.uuid4().hex[:8]}",)
+    ).fetchone()["id"]
+    assert store.add_glossary_terms(sid2, [{"term": "검계", "meaning": "x"}]) == []
