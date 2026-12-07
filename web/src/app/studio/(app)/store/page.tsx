@@ -1,7 +1,9 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Badge, Button, Card, Input, Label, Notice, PageHeader } from "@/components/ui";
-import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale } from "@/app/studio/store-actions";
+import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale, updateWebPay } from "@/app/studio/store-actions";
+import { creemConfigured, creemEnv } from "@/lib/creem";
+import { webPaySettings } from "@/lib/web-pay-mode";
 import { defaultFreeEpisodes } from "@/lib/sale-defaults";
 import { freeCta } from "@/lib/free-episodes";
 import { storeConfigured } from "@/lib/store-verify";
@@ -35,6 +37,8 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
       .orderBy(asc(series.isDummy), asc(series.title)),
     defaultFreeEpisodes(),
   ]);
+  const webPay = await webPaySettings();
+  const creem = creemConfigured();
   const apple = storeConfigured("app_store");
   const google = storeConfigured("play");
 
@@ -55,6 +59,46 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
           앱 출시 때 App Store Connect와 Play Console에 아래 &apos;스토어 상품 ID&apos;와 같은 ID로 소모성 상품을 만들고, 키를 AWS Secrets Manager에 넣으면 연결돼요
           (APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_PRIVATE_KEY, APPLE_BUNDLE_ID / GOOGLE_PLAY_PACKAGE, GOOGLE_PLAY_SERVICE_ACCOUNT).
           스토어 가격은 정해진 가격 단계에서 골라야 해서, 여기 원화 가격도 그 단계에 맞춰 주세요.
+        </p>
+      </Card>
+
+      <Card className="mb-6 p-5">
+        <h2 className="text-[15px] font-semibold">웹 결제</h2>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-ink-faint">
+          웹(k-noriva.com)에서 결제를 어떻게 받을지 정해요. 앱 안에서는 이 설정과 상관없이 App Store·Google Play 결제만 보여요 (스토어 규정상 앱 안에는 웹 결제나
+          앱 설치 안내를 넣지 않아요). 같은 계정이라 앱에서 충전한 등불은 웹에서도 바로 써요.
+        </p>
+        <form action={updateWebPay} className="mt-4 space-y-3">
+          <label className="flex items-start gap-2 text-[13.5px]">
+            <input type="radio" name="mode" value="app" defaultChecked={webPay.mode === "app"} className="mt-1" />
+            <span>
+              <b>앱에서 충전하도록 안내</b> · 웹에서는 결제하지 않고, 등불 충전 화면과 패스 화면에 &lsquo;등불 충전은 NORIVA 앱에서&rsquo; 안내와 스토어 버튼을 보여요. 패스
+              광고는 숨겨요. 읽기는 웹에서도 그대로 돼요.
+            </span>
+          </label>
+          <label className={`flex items-start gap-2 text-[13.5px] ${creem ? "" : "opacity-60"}`}>
+            <input type="radio" name="mode" value="creem" defaultChecked={webPay.saved === "creem"} disabled={!creem} className="mt-1" />
+            <span>
+              <b>Creem으로 패스 판매</b> · 웹에서 NORIVA 패스(월 US$4.99)를 Creem 결제 창으로 팔아요.{" "}
+              {creem ? <Badge tone={creemEnv() === "live" ? "pine" : "ochre"}>{creemEnv() === "live" ? "실제 결제" : "시험 모드"}</Badge> : <Badge tone="neutral">Creem 키 설정 전</Badge>}
+            </span>
+          </label>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label>
+              <Label>App Store 주소 (출시 후)</Label>
+              <Input name="iosUrl" type="url" placeholder="https://apps.apple.com/kr/app/..." defaultValue={webPay.iosUrl} />
+            </label>
+            <label>
+              <Label>Google Play 주소 (출시 후)</Label>
+              <Input name="androidUrl" type="url" placeholder="https://play.google.com/store/apps/details?id=kr.noriva.app" defaultValue={webPay.androidUrl} />
+            </label>
+          </div>
+          <p className="text-[12px] text-ink-faint">스토어 주소가 비어 있으면 버튼 대신 &lsquo;App Store나 Google Play에서 NORIVA를 검색해 주세요&rsquo;라고 안내해요.</p>
+          <Button variant="primary">저장</Button>
+        </form>
+        <p className="mt-3 text-[12.5px] text-ink-soft">
+          지금 웹 결제: <b>{webPay.mode === "creem" ? "Creem 패스 판매" : "앱에서 충전하도록 안내"}</b>
+          {webPay.saved === "creem" && !creem ? " (Creem을 골랐지만 키가 없어서 앱 안내로 보여요)" : ""}
         </p>
       </Card>
 

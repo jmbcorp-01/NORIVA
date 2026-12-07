@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { requireOwner } from "@/lib/auth";
 import { protectSeriesPanels } from "@/lib/panel-media";
 import { setDefaultFreeEpisodes } from "@/lib/sale-defaults";
+import { setWebPaySettings } from "@/lib/web-pay-mode";
 
 const Product = z.object({
   coins: z.coerce.number().int().min(1).max(100000),
@@ -97,6 +98,17 @@ export async function updateSaleDefaults(fd: FormData) {
         .where(and(eq(schema.series.format, format), eq(schema.series.isDummy, false)));
     }
   }
+  done();
+}
+
+/** 웹 결제 방식: Creem 패스 판매 또는 '앱에서 등불 충전' 안내, 그리고 안내에 붙일 스토어 주소 */
+export async function updateWebPay(fd: FormData) {
+  await requireOwner();
+  const v = z
+    .object({ mode: z.enum(["creem", "app"]), iosUrl: z.string().trim().max(300), androidUrl: z.string().trim().max(300) })
+    .parse({ mode: fd.get("mode"), iosUrl: String(fd.get("iosUrl") ?? ""), androidUrl: String(fd.get("androidUrl") ?? "") });
+  await setWebPaySettings(v);
+  revalidatePath("/", "layout");
   done();
 }
 

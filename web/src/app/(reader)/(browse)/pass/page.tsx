@@ -1,13 +1,14 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { AppGetCard } from "@/components/reader/app-get-card";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { PassPendingRefresh } from "@/components/reader/pass-pending";
 import { cancelPassAction, startPassAction, startWebPassAction } from "@/app/commerce-actions";
 import { isAppRequest } from "@/lib/app-shell";
 import { passInfo, testPaymentsEnabled } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
-import { creemConfigured } from "@/lib/creem";
 import { currentReader } from "@/lib/reader-auth";
+import { webPaySettings } from "@/lib/web-pay-mode";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "NORIVA Pass" };
@@ -20,8 +21,10 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
   const sp = await searchParams;
   const p = reader ? await passInfo(reader.id) : null;
   const app = await isAppRequest();
-  // 웹: Creem 결제 (키가 다 있을 때만) / 앱: 스토어 구독을 붙이기 전까지는 시험 결제만 (애플·구글 규정상 웹 결제 안내는 하지 않아요)
-  const mode = !app && creemConfigured() ? "web" : testPaymentsEnabled() ? "test" : "off";
+  const webPay = await webPaySettings();
+  // 웹: Creem 결제 (판매 관리에서 켜고 키가 다 있을 때만) → 시험 결제 → 그 밖에는 '앱에서 등불 충전' 안내
+  // 앱: 스토어 구독을 붙이기 전까지는 시험 결제만 (애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
+  const mode = !app && webPay.mode === "creem" ? "web" : testPaymentsEnabled() ? "test" : app ? "off" : "appOnly";
   const fmt = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric" });
   const active = p && p.status === "active";
   return (
@@ -62,6 +65,11 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
           ) : null}
           {p.store === "app_store" || p.store === "play" ? <p className="mt-2 text-[12.5px] text-ink-soft">{t.passStoreManaged}</p> : null}
         </div>
+      ) : mode === "appOnly" ? (
+        <div className="mt-4">
+          <p className="mb-3 text-[13px] leading-relaxed text-ink-soft">{t.passWebSoon}</p>
+          <AppGetCard t={t} iosUrl={webPay.iosUrl} androidUrl={webPay.androidUrl} />
+        </div>
       ) : !reader ? (
         <Link href="/login?next=/pass" className={`${btn.seal} mt-4 flex w-full items-center justify-center`}>
           {t.passStart} · {t.passTrial}
@@ -81,7 +89,7 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
           {mode === "test" ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
         </form>
       )}
-      <p className="mt-4 text-[11.5px] leading-relaxed text-ink-faint">{mode === "web" ? t.passFootWeb : t.passFoot}</p>
+      {mode === "appOnly" ? null : <p className="mt-4 text-[11.5px] leading-relaxed text-ink-faint">{mode === "web" ? t.passFootWeb : t.passFoot}</p>}
       <p className="mt-2 flex gap-3 text-[11.5px] text-ink-faint">
         <Link href="/legal/terms" className="underline">
           {t.terms}

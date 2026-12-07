@@ -22,6 +22,8 @@ export function UnlockSheet(p: {
   closeHref: string;
   error?: string;
   waitFreeExclude?: number;
+  /** 패스를 팔고 있을 때만 패스 안내를 보여요 (lib/web-pay-mode-rules.ts passOnSale) */
+  passOnSale: boolean;
 }) {
   const { t, access: a } = p;
   const canWait = a.waitFree === "ready";
@@ -91,7 +93,7 @@ export function UnlockSheet(p: {
               )}
             </form>
 
-            {!a.early ? (
+            {!a.early && p.passOnSale ? (
               <Link href="/pass" className={`${opt} border-line bg-paper hover:border-line-strong`}>
                 <div className="flex-1">
                   <p className="text-[14.5px] font-semibold">{t.optPass}</p>
