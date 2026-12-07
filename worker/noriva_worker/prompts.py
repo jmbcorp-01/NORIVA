@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from .author import author_block, author_of, voice_for
 from .genre import genre_block
-from .voice import render_voice, rhythm_block, voice_of
+from .voice import render_voice, rhythm_block
 
 STAGE_LABEL = {
     "concept": "① 장르·소재 → 기획안",
@@ -151,6 +152,17 @@ def render_guidelines(versions: list[dict[str, Any]], format: str = "webtoon") -
     return header + "\n\n" + "\n\n".join(parts)
 
 
+# 작가 스타일 설계서를 시스템 프롬프트 끝에 붙이는 웹소설 단계 (모든 회차 호출에서 같은 글이라 캐시돼요)
+AUTHOR_STAGES = {"plot", "manuscript", "copyedit", "translate"}
+
+
+def system_for(stage: str, ctx: dict[str, Any]) -> str:
+    """지침 + (웹소설이고 작가 스타일을 정한 작품이면) '이 작품의 작가' 절"""
+    series = ctx.get("series") or {}
+    base = render_guidelines(ctx["guidelines"], series.get("format") or "webtoon")
+    return base + author_block(author_of(series)) if stage in AUTHOR_STAGES else base
+
+
 # 시대 검사에서 같은 기준으로 쓰는 판정 메모. 모양 하나만 보고 다른 나라 옷이라 단정하면 맞는 그림도 떨어져요.
 PERIOD_JUDGE_NOTE = (
     "판정 주의: 앞으로 여며 V자로 교차하는 깃은 삼국·통일신라·고려의 저고리에도 있다. 깃이 교차한다는 것만으로 기모노·사무에라고 적지 말고, "
@@ -180,12 +192,12 @@ def render_task(stage: str, ctx: dict[str, Any]) -> str:
     if gb:
         out.append(gb)
     # 작품 문체 프로필(문체·난이도·말투 카드)이 있으면 모든 글 단계가 같이 읽어요
-    voice_block = render_voice(voice_of(s), "novel" if is_novel(ctx) else "webtoon", stage, ctx.get("payload"), s.get("genre"))
+    voice_block = render_voice(voice_for(s), "novel" if is_novel(ctx) else "webtoon", stage, ctx.get("payload"), s.get("genre"))
     if voice_block:
         out.append(voice_block)
     # 웹소설 본문은 난이도와 상관없이 문장 리듬 규칙을 따라요 (앞 회차에서 되풀이된 표현도 함께)
     if stage == "manuscript" and is_novel(ctx):
-        out.append(rhythm_block(ctx.get("habits")))
+        out.append(rhythm_block(ctx.get("habits"), author_of(s)))
     out += [
         "",
         "## 뿌리 소재",

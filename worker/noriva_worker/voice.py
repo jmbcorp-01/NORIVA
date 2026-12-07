@@ -180,9 +180,17 @@ NOVEL_RHYTHM = [
 ]
 
 
-def rhythm_block(habits: list[str] | None = None) -> str:
-    """웹소설 집필·다시 쓰기·퇴고 과제에 붙이는 '문장 리듬' 절. habits는 앞 회차와 이번 원고에서 되풀이된 표현."""
-    out = ["", "## 문장 리듬 (소리 내어 읽었을 때 매끄럽게)"] + [f"- {r}" for r in NOVEL_RHYTHM]
+def rhythm_block(habits: list[str] | None = None, author: dict[str, Any] | None = None) -> str:
+    """웹소설 집필·다시 쓰기·퇴고 과제에 붙이는 '문장 리듬' 절. habits는 앞 회차와 이번 원고에서 되풀이된 표현.
+    작가 스타일이 있으면 공통 숫자 규칙 대신 그 작가의 리듬 목표값을 써요 (author.author_rhythm)."""
+    if author:
+        from .author import author_rhythm
+
+        rules = author_rhythm(author)
+        title = f"## 문장 리듬 (작가 '{author['name']}'의 목표값)"
+    else:
+        rules, title = NOVEL_RHYTHM, "## 문장 리듬 (소리 내어 읽었을 때 매끄럽게)"
+    out = ["", title] + [f"- {r}" for r in rules]
     if habits:
         out += ["", "### 이 작품에서 이미 여러 번 쓴 표현 (이번 회에는 쓰지 않거나 한 번만, 다른 말로)"]
         out += [f"- {h}" for h in habits[:12]]

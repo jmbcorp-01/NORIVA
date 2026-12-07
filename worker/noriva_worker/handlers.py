@@ -5,7 +5,7 @@ from typing import Any, Callable, Protocol
 
 from .llm import LLMResult
 from .novel import run_copyedit, run_manuscript, run_rewrite, run_translate
-from .prompts import TEXT_STAGES, render_guidelines, render_task
+from .prompts import TEXT_STAGES, render_task, system_for
 from .research import run_research
 from .sheets import run_sheets
 from .style import run_style
@@ -43,17 +43,16 @@ def run_stage(stage: str, ctx: dict[str, Any], tools: Tools) -> tuple[dict[str, 
         return run_style(ctx, tools.writer, tools.images(), tools.media)
     if stage == "sheets":
         return run_sheets(ctx, tools.writer, tools.images(), tools.media)
-    fmt = (ctx.get("series") or {}).get("format") or "webtoon"
     if stage == "manuscript" and (ctx.get("payload") or {}).get("rewrite_level"):
-        return run_rewrite(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
+        return run_rewrite(ctx, tools.writer, system_for(stage, ctx))
     if stage == "manuscript":
-        return run_manuscript(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx), tools.media)
+        return run_manuscript(ctx, tools.writer, system_for(stage, ctx), render_task(stage, ctx), tools.media)
     if stage == "copyedit":
-        return run_copyedit(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt))
+        return run_copyedit(ctx, tools.writer, system_for(stage, ctx))
     if stage == "translate":
-        return run_translate(ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), tools.media)
+        return run_translate(ctx, tools.writer, system_for(stage, ctx), tools.media)
     if stage in TEXT_STAGES:
-        return write_checked(stage, ctx, tools.writer, render_guidelines(ctx["guidelines"], fmt), render_task(stage, ctx))
+        return write_checked(stage, ctx, tools.writer, system_for(stage, ctx), render_task(stage, ctx))
     if stage == "art":
         return run_art(ctx, tools.writer, tools.images(), tools.media, tools.art)
     if stage == "lettering":

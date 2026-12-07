@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .author import AUTHOR_RULE_CODE, author_of, author_rule, voice_for
 from .genre import genre_rule
 from .llm import TruncatedError
 from .visual import _arr, _obj, _report
 from .voice import stage_rules as voice_rules
-from .voice import voice_of
 
 _STR = {"type": "string"}
 
@@ -127,7 +127,8 @@ def rules_for(stage: str, ctx: dict[str, Any]) -> list[tuple[str, str]]:
     fmt = "novel" if series.get("format") == "novel" else "webtoon"
     genre = genre_rule(series) if stage in GENRE_STAGES else []
     ledger = [LEDGER_RULE] if stage == "plot" and ctx.get("ledger_musts") else []
-    return list(STAGE_RULES.get(stage, [])) + ledger + genre + voice_rules(voice_of(series), stage, fmt)
+    author = author_rule(author_of(series), stage)
+    return list(STAGE_RULES.get(stage, [])) + ledger + genre + voice_rules(voice_for(series), stage, fmt) + author
 
 
 def _extra(stage: str, ctx: dict[str, Any]) -> str:
@@ -137,7 +138,7 @@ def _extra(stage: str, ctx: dict[str, Any]) -> str:
     out = ["", "## 이 단계에서 늘 점검하는 규칙 (모두 major, 반드시 items에 넣는다)"] + [f"- {c} {t}" for c, t in rules]
     # 앞 단계와 대조하는 규칙이 있을 때만 앞 단계를 붙여요 (장르 규칙만 있으면 결과물만 봐도 돼서 점검 비용을 늘리지 않아요)
     # 결과물만 보고 판단하는 규칙(장르 분위기, 결말 설계가 있는지)만 있으면 앞 단계를 붙이지 않아요
-    self_codes = {c for c, _ in genre_rule(ctx.get("series"))} | {c for c, _ in STAGE_RULES["story"]}
+    self_codes = {c for c, _ in genre_rule(ctx.get("series"))} | {c for c, _ in STAGE_RULES["story"]} | {AUTHOR_RULE_CODE}
     if any(c not in self_codes for c, _ in rules):
         for label, text in ctx.get("inputs") or []:
             out += ["", f"## 승인된 앞 단계: {label}", text]

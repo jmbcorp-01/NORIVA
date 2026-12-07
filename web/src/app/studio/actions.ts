@@ -34,6 +34,7 @@ import { setScoutAuto } from "@/lib/scout-auto";
 import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
 import { cleanVoice, clampLevel, type VoiceStyle } from "@/lib/voice";
+import { cleanAuthor } from "@/lib/author";
 
 /** 새 작품 판매 기본값. 무료 회차는 새 작품 화면에서 적은 값 > 판매 관리의 기본값 > 정책표 기본값 */
 const seriesSale = async (format: "webtoon" | "novel", freeInput: FormDataEntryValue | null) => {
@@ -1393,4 +1394,138 @@ export async function publishEasyVersion(formData: FormData) {
   }
   revalidatePath(path);
   redirect(`${path}${path.includes("?") ? "&" : "?"}easy=1`);
+}
+
+/* ─── 작가 스타일 (웹소설, docs/08) ─── */
+
+const authorPath = (seriesId: string) => `/studio/series/${seriesId}/author`;
+
+/** 작가 스타일 후보 3개와 같은 장면 시험 문단을 만들어요 (약 $0.2~0.3). 기획안이 승인돼 있어야 해요 */
+export async function startAuthorStyle(formData: FormData) {
+  await requireOwner();
+  const seriesId = String(formData.get("seriesId"));
+  const path = authorPath(seriesId);
+  try {
+    const [s] = await db.select({ format: schema.series.format }).from(schema.series).where(eq(schema.series.id, seriesId));
+    if (!s) throw new StudioError("작품을 찾을 수 없어요");
+    if (s.format !== "novel") throw new StudioError("작가 스타일은 웹소설 작품에서 정해요");
+    const [concept] = await db
+      .select({ id: schema.artifacts.id })
+      .from(schema.artifacts)
+      .where(
+        and(
+          eq(schema.artifacts.seriesId, seriesId),
+          isNull(schema.artifacts.episodeId),
+          eq(schema.artifacts.stage, "concept"),
+          inArray(schema.artifacts.status, ["approved", "edited"]),
+        ),
+      )
+      .limit(1);
+    if (!concept) throw new StudioError("① 기획안을 먼저 승인해 주세요. 스토리와 인물까지 승인하면 시험 장면이 더 정확해져요");
+    const busy = await db
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.type, "author_style"), eq(schema.jobs.seriesId, seriesId), inArray(schema.jobs.status, ["queued", "running"])));
+    if (busy.length) throw new StudioError("후보를 만드는 중이에요. 1~3분 뒤 이 화면이 저절로 바뀌어요");
+    const direction = String(formData.get("direction") ?? "").trim().slice(0, 500);
+    const sample = String(formData.get("sample") ?? "").trim().slice(0, 3000);
+    await enqueueJob({ type: "author_style", seriesId, payload: { direction, sample } });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(`${path}?started=1`);
+}
+
+/** 후보 하나를 이 작품의 작가 스타일로 정해요. 시험 문단이 예시 문단이 돼요. 대표의 선택은 제작 이력에 남아요 */
+export async function pickAuthorStyle(formData: FormData) {
+  const owner = await requireOwner();
+  const seriesId = String(formData.get("seriesId"));
+  const path = authorPath(seriesId);
+  try {
+    const [s] = await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId));
+    if (!s) throw new StudioError("작품을 찾을 수 없어요");
+    const i = Number(formData.get("index"));
+    const c = s.brief.authorStyleDraft?.candidates?.[i];
+    if (!c) throw new StudioError("고른 후보를 찾지 못했어요. 새로고침해 주세요");
+    const author = cleanAuthor({ ...c, exemplar: c.passage ?? "", source: "ai", at: new Date().toISOString() });
+    if (!author) throw new StudioError("후보가 비어 있어요");
+    await db.transaction(async (tx) => {
+      await tx.update(schema.series).set({ brief: { ...s.brief, authorStyle: author }, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
+      await tx
+        .insert(schema.decisionLedger)
+        .values({ seriesId, actor: owner.email, action: "author_style", before: s.brief.authorStyle ?? null, after: author, note: `작가 스타일 후보 '${author.name}' 고름` });
+    });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  revalidatePath(`/studio/series/${seriesId}`);
+  redirect(`${path}?saved=picked`);
+}
+
+/** 설계서를 직접 쓰거나 고쳐요 */
+export async function saveAuthorStyle(formData: FormData) {
+  const owner = await requireOwner();
+  const seriesId = String(formData.get("seriesId"));
+  const path = authorPath(seriesId);
+  try {
+    const [s] = await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId));
+    if (!s) throw new StudioError("작품을 찾을 수 없어요");
+    const get = (k: string) => formData.get(k) ?? "";
+    const prev = s.brief.authorStyle;
+    const author = cleanAuthor({
+      name: get("name"),
+      pitch: get("pitch"),
+      pov: get("pov"),
+      tense: get("tense"),
+      narrator: get("narrator"),
+      endings: get("endings"),
+      paragraph: get("paragraph"),
+      dialogue: get("dialogue"),
+      senses: get("senses"),
+      inner: get("inner"),
+      vocabulary: get("vocabulary"),
+      humor: get("humor"),
+      structure: get("structure"),
+      signatures: String(get("signatures")),
+      avoid: String(get("avoid")),
+      metrics: Object.fromEntries(["avg_lo", "avg_hi", "short_max", "past_max", "dialogue_lo", "dialogue_hi", "para_lo", "para_hi"].map((k) => [k, get(`m_${k}`)])),
+      exemplar: get("exemplar"),
+      source: prev?.source === "ai" ? "ai" : "custom",
+      at: new Date().toISOString(),
+    });
+    if (!author) throw new StudioError("스타일 이름을 적어 주세요");
+    if (author.exemplar.length < 200) throw new StudioError("예시 문단을 200자 넘게 적어 주세요. 모든 회차가 이 문단을 목소리 기준으로 삼아요");
+    await db.transaction(async (tx) => {
+      await tx.update(schema.series).set({ brief: { ...s.brief, authorStyle: author }, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
+      await tx.insert(schema.decisionLedger).values({ seriesId, actor: owner.email, action: "author_style", before: prev ?? null, after: author, note: "작가 스타일 설계서 저장" });
+    });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  revalidatePath(`/studio/series/${seriesId}`);
+  redirect(`${path}?saved=1`);
+}
+
+/** 작가 스타일을 빼요. 다음 회차부터 예전처럼(공통 문체 규칙) 만들어요 */
+export async function clearAuthorStyle(formData: FormData) {
+  const owner = await requireOwner();
+  const seriesId = String(formData.get("seriesId"));
+  const path = authorPath(seriesId);
+  try {
+    const [s] = await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId));
+    if (!s) throw new StudioError("작품을 찾을 수 없어요");
+    const { authorStyle, ...rest } = s.brief;
+    await db.transaction(async (tx) => {
+      await tx.update(schema.series).set({ brief: rest, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
+      await tx.insert(schema.decisionLedger).values({ seriesId, actor: owner.email, action: "author_style", before: authorStyle ?? null, after: null, note: "작가 스타일 뺌" });
+    });
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  revalidatePath(`/studio/series/${seriesId}`);
+  redirect(`${path}?saved=cleared`);
 }

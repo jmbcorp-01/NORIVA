@@ -5,6 +5,7 @@ import { JobProgressBar } from "@/components/job-progress";
 import { activeJobs, type JobView, typicalSeconds } from "@/lib/progress";
 import { canStart, type JobType, STAGE_HELP, STAGE_INFO, stageStates, type LatestArtifact, type Stage } from "@/lib/pipeline";
 import type { Artifact } from "@/lib/studio";
+import type { AuthorMatch } from "@/db/schema";
 import { fieldGroups } from "@/lib/artifact-fields";
 import { decideArtifact, resumeJob, runStage } from "../../actions";
 import { mediaUrl } from "./panel-views";
@@ -30,6 +31,8 @@ import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, Voi
 import { NovelEditor } from "./novel-editor";
 import { voiceOf, type Analysis } from "@/lib/voice";
 import { type FlowScore, flowTone, isFlowScore } from "@/lib/flow-score";
+import { isAuthorMatch } from "@/lib/author";
+import { AuthorMatchCard } from "./author-views";
 
 type Props = {
   stages: Stage[];
@@ -160,6 +163,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
                     isCopyeditBody(a.body) ? (
                       <>
                         {isAnalysis(field(a.body, "voice")) ? <VoiceGauge a={field(a.body, "voice") as Analysis} title="퇴고본 읽기 난이도" /> : null}
+                        {isAuthorMatch(field(a.body, "author_match")) ? <AuthorMatchCard m={field(a.body, "author_match") as AuthorMatch} /> : null}
                         <CopyeditView body={a.body} />
                       </>
                     ) : isTranslateBody(a.body) ? (
@@ -208,6 +212,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
                         ) : null}
                         {isAnalysis(field(a.body, "voice")) ? <VoiceGauge a={field(a.body, "voice") as Analysis} /> : null}
                         {isFlowScore(field(a.body, "flow")) ? <FlowCard f={field(a.body, "flow") as FlowScore} /> : null}
+                        {isAuthorMatch(field(a.body, "author_match")) ? <AuthorMatchCard m={field(a.body, "author_match") as AuthorMatch} /> : null}
                         <TextChecks checks={a.body.checks as TextCheck | undefined} />
                         <ArtifactView body={a.body} markdown={markdown} />
                       </>

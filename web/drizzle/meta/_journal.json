@@ -176,6 +176,13 @@
       "when": 1796558367008,
       "tag": "0024_story_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796651658499,
+      "tag": "0025_author_style",
+      "breakpoints": true
     }
   ]
 }

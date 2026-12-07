@@ -10,10 +10,11 @@ import re
 from typing import Any
 
 from .llm import TruncatedError
+from .author import author_of, measure, voice_for
 from .english import LOCALIZE_RULES, POLISH_SCHEMA, apply_text_fixes, banned_hits, banned_terms_en, glossary_text, load_json, merge_glossary, polish_task, save_json
 from .textcheck import write_checked
 from .visual import StageInputError, _arr, _obj, _report
-from .voice import LEVELS, analyze, clamp_level, find_words, render_voice, rhythm_block, voice_of
+from .voice import LEVELS, analyze, clamp_level, find_words, render_voice, rhythm_block
 
 # 한 회 분량 (공백 포함, 줄바꿈과 제목 줄 제외)
 TARGET_MIN, TARGET_MAX = 5000, 5500
@@ -71,6 +72,7 @@ def run_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str, med
         body, costs = _write_manuscript(ctx, writer, system, task)
         save_json(media, f"{ck}/draft.json", {"body": body, "costs": costs})
     polish_body(ctx, writer, system, body, costs)
+    _author_match(ctx, body)
     return body, costs
 
 
@@ -102,7 +104,7 @@ def _write_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str) 
                 body["length_fixed"] = True
                 st = fixed
     body["stats"] = st
-    voice = voice_of(ctx.get("series"))
+    voice = voice_for(ctx.get("series"))
     if voice:
         body["voice"] = analyze(body["markdown"], voice["level"])
     return body, costs
@@ -133,7 +135,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         raise StageInputError("다시 쓸 집필 원고를 찾지 못했어요. ⑥ 집필을 먼저 만들어 주세요.")
     L = LEVELS[level]
     before = analyze(draft, level)
-    voice = voice_of(ctx.get("series"))
+    voice = voice_for(ctx.get("series"))
     task = REWRITE_TASK.format(
         label=L["label"],
         avg=L["avgSentence"],
@@ -144,7 +146,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         cur_avg=before["avg_sentence"],
         hard=", ".join(f"{w['word']}→{w['easy']}" for w in before["hard_words"][:20]) or "없음",
         voice=render_voice({**voice, "level": level} if voice else None, "novel", "manuscript", genre=(ctx.get("series") or {}).get("genre")),
-        rhythm=rhythm_block(ctx.get("habits")) + "\n",
+        rhythm=rhythm_block(ctx.get("habits"), author_of(ctx.get("series"))) + "\n",
         draft=draft,
         instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
     )
@@ -163,7 +165,15 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         "rewrite": {"level": level, "before": before, "base_stats": stats(draft)},
     }
     polish_body(ctx, writer, system, body, costs, level=level)
+    _author_match(ctx, body)
     return body, costs
+
+
+def _author_match(ctx: dict[str, Any], body: dict[str, Any]) -> None:
+    """작가 스타일 작품이면 다 쓴 본문의 문체 일치도를 붙여요 (코드 계산, 돈이 들지 않아요)"""
+    am = measure(body.get("markdown") or "", author_of(ctx.get("series")))
+    if am:
+        body["author_match"] = am
 
 
 CHANGE_KINDS = ["spelling", "style", "length", "repetition", "continuity", "other"]
@@ -189,7 +199,7 @@ COPYEDIT_TASK = """# 과제: ⑦ 퇴고·교정
 4. 반복: 가까이에서 되풀이되는 단어·어미·문장 구조
 5. 설정 충돌: 인물 이름·호칭·존댓말·나이·시간 순서·세계 규칙이 '승인된 앞 단계'와 앞 회차에 맞는지
 6. 금지 소재(B-1~B-5)와 민감 사항(X-1~X-6): 고치지 말고 warnings에 원문 그대로 인용해 올린다
-{banned}{voice}
+{banned}{voice}{author}
 출력
 - revised: 고친 본문 전체 (첫 줄 회차 제목 포함, 원고와 같은 형식)
 - changes: 고친 곳마다 before(원문 그대로 한 문장 이내), after, reason(한 문장), kind. 많아야 60개, 중요한 것부터
@@ -207,7 +217,8 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
     if not isinstance(draft, str) or not draft.strip():
         raise StageInputError("승인된 ⑥ 집필 원고가 없어요. ⑥ 집필을 먼저 승인해 주세요.")
     before = stats(draft)
-    voice = voice_of(ctx.get("series"))
+    voice = voice_for(ctx.get("series"))
+    author = author_of(ctx.get("series"))
     banned = [t["term"] for t in ctx.get("banned_terms") or [] if t.get("kind") == "dialogue_ko"]
     inputs = "".join(f"\n## 승인된 앞 단계: {label}\n{text}\n" for label, text in ctx.get("inputs") or [] if label != "집필 원고")
     task = COPYEDIT_TASK.format(
@@ -221,6 +232,12 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
             + "\n"
         )
         if voice
+        else "",
+        author=(
+            f"9. 작가 스타일: 이 작품은 '{author['name']}'의 목소리로 쓴다(시스템의 '이 작품의 작가' 절). 설계서가 고른 시점·시제·문장 길이·끝맺음·문단 호흡은 단조로움이 아니라 "
+            "작가의 문체이니 2번 기준으로 고치지 않는다. 설계서에서 벗어난 문장만 고친다. kind는 style\n"
+        )
+        if author
         else "",
         draft=draft,
         inputs=inputs,
@@ -247,6 +264,9 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
     }
     if voice:
         body["voice"] = analyze(revised, voice["level"])
+    am = measure(revised, author)
+    if am:
+        body["author_match"] = am
     return body, [r.result.cost_entry()]
 
 
@@ -259,7 +279,7 @@ SHORT_SENTENCE = 20  # 이 글자 수 이하를 짧은 문장으로 봐요
 _QUOTE = re.compile(r"^\s*[\"“'‘「『]")
 _SPLIT = re.compile(r"(?<=[.!?…])[\"'”’」』)]*\s+")
 
-PROSE_KINDS = ["rhythm", "explain", "repeat", "seam", "subject", "other"]
+PROSE_KINDS = ["rhythm", "explain", "repeat", "seam", "subject", "voice", "other"]
 PROSE_SCHEMA = _obj(
     {
         "fixes": _arr(_obj({"find": _STR, "replace": _STR, "kind": {"type": "string", "enum": PROSE_KINDS}, "reason": _STR})),
@@ -270,8 +290,9 @@ PROSE_SCHEMA = _obj(
 )
 
 
-def prose_metrics(text: str) -> dict[str, Any]:
-    """서술 문장(대사 줄 제외)의 리듬 지표. 짧은 문장·'~다.' 끝맺음이 몇 개 연달아 나오는지, 특히 걸리는 문단(hot)."""
+def prose_metrics(text: str, short_run: int = 5, da_run: int = 6) -> dict[str, Any]:
+    """서술 문장(대사 줄 제외)의 리듬 지표. 짧은 문장·'~다.' 끝맺음이 몇 개 연달아 나오는지, 특히 걸리는 문단(hot).
+    short_run·da_run: 이만큼 연달아 나오면 걸리는 문단으로 봐요 (작가 스타일이 짧은 문장·현재형을 고르면 늘려요)."""
     sents: list[str] = []
     run_short = run_da = max_short = max_da = 0
     hot: list[str] = []
@@ -289,7 +310,7 @@ def prose_metrics(text: str) -> dict[str, Any]:
             run_short = run_short + 1 if len(sent) <= SHORT_SENTENCE else 0
             run_da = run_da + 1 if sent.endswith("다.") else 0
             max_short, max_da = max(max_short, run_short), max(max_da, run_da)
-            if (run_short >= 5 or run_da >= 6) and not flagged:
+            if (run_short >= short_run or run_da >= da_run) and not flagged:
                 flagged = True
                 hot.append(ln[:140])
     n = len(sents) or 1
@@ -342,7 +363,7 @@ PROSE_TASK = """# 과제: 문장 다듬기 (소리 내어 읽기)
 - repeat: 가까이에서, 또는 앞 회차에서 되풀이된 표현. 다른 말로 바꾸거나 뺀다
 - seam: 이음말(그래도·그런데·그리고)이 가리키는 게 없거나, 앞뒤 문장이 이어지지 않는 곳
 - subject: 주어나 대사 화자가 헷갈리는 곳
-{level}{rhythm}
+{author}{level}{rhythm}
 
 ## 지금 원고의 리듬 지표 (코드로 잰 값)
 - 서술 문장 평균 {avg}자, 20자 이하 짧은 문장 {short}%, '~다.'로 끝나는 문장 {da}%
@@ -368,8 +389,13 @@ def polish_body(ctx: dict[str, Any], writer: Any, system: str, body: dict[str, A
     draft = body.get("markdown") or ""
     if not draft.strip() or not hasattr(writer, "json"):
         return
-    before = prose_metrics(draft)
-    voice = voice_of(ctx.get("series"))
+    author = author_of(ctx.get("series"))
+    # 작가 스타일이 짧은 문장을 많이 쓰거나 현재형('-ㄴ다.')이면 연달아 나오는 것 자체가 문체라 걸리는 문단으로 보지 않아요
+    runs = {}
+    if author:
+        runs = {"short_run": 99 if author["metrics"]["short_max"] >= 60 else 5, "da_run": 99 if author["tense"] == "present" else 6}
+    before = prose_metrics(draft, **runs)
+    voice = voice_for(ctx.get("series"))
     lv = level or (voice or {}).get("level")
     level_line = ""
     if lv:
@@ -377,8 +403,14 @@ def polish_body(ctx: dict[str, Any], writer: Any, system: str, body: dict[str, A
         level_line = f"- 어휘 난이도는 {L['label']}다. 쉬운 말은 어려운 말로 바꾸지 않고, 한 문장 {L['maxSentence']}자를 넘기지 않는다\n"
     known = known_terms(ctx, draft)
     task = PROSE_TASK.format(
+        author=(
+            f"- voice: 작가 '{author['name']}'의 설계서(시스템의 '이 작품의 작가' 절)에서 벗어나 평범한 웹소설 문체로 돌아간 문장. 그 작가의 목소리로 바꾼다. "
+            "rhythm은 아래 작가의 리듬 목표값을 기준으로 보고, 목표값 안에 있는 짧은 문장·끝맺음은 고치지 않는다\n"
+        )
+        if author
+        else "",
         level=level_line,
-        rhythm=rhythm_block(),
+        rhythm=rhythm_block(author=author),
         avg=before["avg_sentence"],
         short=before["short_ratio"],
         da=before["da_ratio"],
@@ -409,7 +441,7 @@ def polish_body(ctx: dict[str, Any], writer: Any, system: str, body: dict[str, A
     body["stats"] = stats(text)
     if voice or level:
         body["voice"] = analyze(text, clamp_level(lv or 3))
-    body["polish"] = {"applied": applied, "skipped": skipped, "summary": str(data.get("summary") or ""), "before": before, "after": prose_metrics(text)}
+    body["polish"] = {"applied": applied, "skipped": skipped, "summary": str(data.get("summary") or ""), "before": before, "after": prose_metrics(text, **runs)}
     body["terms"] = clean_terms(data.get("terms"), text, known)
     body["habits"] = [str(h).strip()[:60] for h in data.get("habits") or [] if str(h).strip()][:6]
 

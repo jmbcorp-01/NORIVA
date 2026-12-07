@@ -8,6 +8,7 @@ import { AGE_RATING } from "@/lib/labels";
 import { FORMAT_LABEL, type SeriesFormat } from "@/lib/pipeline";
 import { LEVEL_KEYS, levelInfo, MOOD_TONE, MOODS, POLITENESS, recommendLevel, TONES, voiceOf, voiceSummary, type SpeechCard } from "@/lib/voice";
 import { saveVoice } from "../../../../actions";
+import { authorOf } from "@/lib/author";
 import { LevelPicker, StylePicker } from "../../level-picker";
 
 const EMPTY_CARD: SpeechCard = { name: "", politeness: "", dialect: "", archaic: false, tics: "", sample: "" };
@@ -28,6 +29,7 @@ export default async function VoicePage({
   const format = (s.format ?? "webtoon") as SeriesFormat;
   const webtoon = format === "webtoon";
   const v = voiceOf(s.brief);
+  const author = authorOf(s.brief, format);
   const level = v?.level ?? recommendLevel(s.brief.ageRating);
   // 말투 카드 이름 추천: 승인한 ④+ 인물 시트의 인물 (웹툰)
   const [sheet] = await db
@@ -65,6 +67,21 @@ export default async function VoicePage({
         <Notice tone="ochre">
           아직 문체·난이도를 정하지 않은 작품이에요. 정하기 전까지는 예전처럼 작품 톤만 따라 써요. 연령 등급({AGE_RATING[s.brief.ageRating]})에 맞춰 {recommendLevel(s.brief.ageRating)}단계를 골라 뒀어요.
         </Notice>
+      ) : null}
+
+      {format === "novel" ? (
+        author ? (
+          <Notice tone="indigo">
+            작가 스타일 &lsquo;{author.name}&rsquo;을 쓰는 작품이에요. 아래 &lsquo;문체&rsquo;와 &lsquo;내 문체 샘플&rsquo;은 작가 스타일이 대신하고, 어휘 난이도·말투 카드·용어 풀이는 그대로 적용돼요.{" "}
+            <Link href={`/studio/series/${id}/author`} className="underline underline-offset-4">
+              작가 스타일 보기
+            </Link>
+          </Notice>
+        ) : (
+          <Notice tone="neutral">
+            웹소설은 <Link href={`/studio/series/${id}/author`} className="font-medium underline underline-offset-4">작가 스타일</Link>로 시점·시제·리듬까지 정할 수 있어요. 같은 장면을 세 문체로 써 보고 고를 수 있어요.
+          </Notice>
+        )
       ) : null}
 
       <form action={saveVoice} className="space-y-6">
