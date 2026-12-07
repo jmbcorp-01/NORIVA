@@ -1,0 +1,1 @@
+ALTER TYPE "public"."stage" ADD VALUE 'author_style' BEFORE 'promo_shots';

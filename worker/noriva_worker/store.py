@@ -479,6 +479,42 @@ class Store:
             )
             self.finish(job, {}, costs)
 
+    # ── 작가 스타일 후보 (웹소설) ──
+
+    def author_style_context(self, job: dict[str, Any]) -> dict[str, Any] | None:
+        """후보 설계에 쓸 자료: 승인한 기획·스토리·인물 + 대표의 방향·글. 같은 작업을 다시 시작하면 저장된 후보를 이어 써요."""
+        ctx = self.series_meta_context(job)
+        if ctx is None:
+            return None
+        payload = job.get("payload") or {}
+        ctx["direction"] = str(payload.get("direction") or "").strip()[:500]
+        ctx["sample"] = str(payload.get("sample") or "").strip()[:3000]
+        ctx["job_id"] = str(job["id"])
+        prev = (ctx["series"].get("brief") or {}).get("authorStyleDraft") or {}
+        ctx["saved"] = prev if prev.get("jobId") == str(job["id"]) else {}
+        return ctx
+
+    def save_author_draft(self, job: dict[str, Any], state: dict[str, Any], done: bool = False) -> None:
+        """후보와 시험 문단을 나오는 대로 바로 저장해요 (CLAUDE.md 1-1). 다시 시작하면 이걸 보고 남은 것만 써요."""
+        data = {
+            "jobId": str(job["id"]),
+            "scene": state.get("scene") or {},
+            "candidates": state.get("candidates") or [],
+            "direction": str((job.get("payload") or {}).get("direction") or ""),
+            "fromSample": bool((job.get("payload") or {}).get("sample")),
+            "done": done,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.conn.execute(
+            "update series set brief = brief || jsonb_build_object('authorStyleDraft', %s::jsonb), updated_at = now() where id = %s",
+            (json.dumps(data, ensure_ascii=False), job["series_id"]),
+        )
+
+    def finish_author_style(self, job: dict[str, Any], state: dict[str, Any], costs: list[dict[str, Any]]) -> None:
+        with self.conn.transaction():
+            self.save_author_draft(job, state, done=True)
+            self.finish(job, {}, costs)
+
     def episode_meta_context(self, job: dict[str, Any]) -> dict[str, Any] | None:
         c = self.conn
         ep = c.execute("select * from episodes where id = %s", (job["episode_id"],)).fetchone()

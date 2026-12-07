@@ -14,6 +14,7 @@ import { seriesCreditsOf } from "@/lib/credits-store";
 import { creditBlockers, headlineCredits } from "@/lib/credits";
 import { AGE_RATING, SERIES_STATUS, SOURCE_CATEGORY } from "@/lib/labels";
 import { voiceOf, voiceSummary } from "@/lib/voice";
+import { authorOf } from "@/lib/author";
 import { PROMO_STATUS_LABEL } from "@/lib/promo";
 import { latestPromo } from "@/lib/promo-store";
 import { createEpisode, fillSeriesMeta, pickCoverAI, saveSeriesPublic, startCoverAI, uploadCover } from "../../../actions";
@@ -114,6 +115,12 @@ export default async function SeriesPage({
   const coverAI = s.brief.coverAI;
   const promo = await latestPromo(id);
   const voice = voiceOf(s.brief);
+  const author = authorOf(s.brief, format);
+  // 새 웹소설: 기획안을 승인했고 아직 집필한 회차가 없으면 작가 스타일을 먼저 정하라고 알려요 (이미 연재 중인 작품은 알리지 않아요)
+  const [anyManuscript] =
+    format === "novel" && !author
+      ? await db.select({ id: schema.artifacts.id }).from(schema.artifacts).where(and(eq(schema.artifacts.seriesId, id), eq(schema.artifacts.stage, "manuscript"))).limit(1)
+      : [];
   const toL = (st: Stage) => (latest[st] ? { id: latest[st]!.id, stage: st, status: latest[st]!.status } : undefined);
   const readyForEpisodes = isApproved(toL("story")) && isApproved(toL("characters"));
   const base = `/studio/series/${id}`;
@@ -162,6 +169,15 @@ export default async function SeriesPage({
         </Notice>
       ) : null}
 
+      {format === "novel" && !author && !anyManuscript && latest.concept && isApproved(toL("concept")) ? (
+        <Notice tone="indigo">
+          <span className="font-medium">1화를 쓰기 전에 작가 스타일을 정해 주세요.</span> 같은 장면을 세 가지 문체로 써 보고 이 작품의 목소리를 고를 수 있어요. 정하지 않으면 다른 작품들과 같은 공통 문체로 써요.{" "}
+          <Link href={`${base}/author`} className="font-medium underline underline-offset-4">
+            작가 스타일 정하기 →
+          </Link>
+        </Notice>
+      ) : null}
+
       {/* 작품 단계 막대: 누르면 '작품 단계' 탭에서 그 단계를 펼쳐요 */}
       <ol className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(128px,1fr))] overflow-hidden rounded-[var(--radius-card)] border border-line bg-paper-raised">
         {stages.map((st) => {
@@ -193,6 +209,11 @@ export default async function SeriesPage({
         <Link href={`${base}/credits`} className="text-indigo underline-offset-4 hover:underline">
           크레딧 관리
         </Link>
+        {format === "novel" ? (
+          <Link href={`${base}/author`} className="text-indigo underline-offset-4 hover:underline">
+            작가 스타일{author ? ` (${author.name})` : " 정하기"}
+          </Link>
+        ) : null}
         <Link href={`${base}/voice`} className="text-indigo underline-offset-4 hover:underline">
           문체·난이도{voice ? ` (${voiceSummary(voice)})` : " 정하기"}
         </Link>

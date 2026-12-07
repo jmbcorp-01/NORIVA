@@ -23,6 +23,7 @@ from .images import FalImage, ImageNotConfiguredError, NoImageError
 from .llm import RefusedError, TextModel, TruncatedError
 from .media import media_from_env
 from .scout import run_scout, run_source_fill
+from .author import run_author_style
 from .series_meta import run_episode_meta, run_series_meta
 from .cover import run_cover
 from .style_scout import run_style_scout
@@ -103,6 +104,16 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
             works, costs = run_style_scout(mctx, tools.writer)
             store.finish_style_scout(job, works, costs)
             log.info("화풍 참고작 %s: %d편", job["series_id"], len(works))
+        elif job["type"] == "author_style":
+            actx = store.author_style_context(job)
+            if actx is None:
+                raise StageInputError("작품을 찾지 못했어요 (지워졌을 수 있어요)")
+            if not actx["inputs"]:
+                raise StageInputError("승인한 기획안이 없어요. ① 기획안을 먼저 승인해 주세요.")
+            actx["progress"] = report
+            state, costs = run_author_style(actx, tools.writer, actx["saved"], lambda st: store.save_author_draft(job, st))
+            store.finish_author_style(job, state, costs)
+            log.info("작가 스타일 후보 %s: %d개", job["series_id"], len(state.get("candidates") or []))
         elif job["type"] == "cover":
             cctx = store.cover_context(job, tools.media)
             if cctx is None:

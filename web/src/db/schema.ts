@@ -133,6 +133,58 @@ export type SeriesBrief = {
   coverAI?: { jobId: string; prompt: string; idea: string; images: string[]; direction?: string; done?: boolean; at: string };
   /** 문체·난이도 설정. 없으면 예전처럼 작품 톤만 따라요 */
   voice?: VoiceProfile;
+  /** 웹소설 작가 스타일 설계서 (docs/08). 정하면 집필·다듬기·퇴고·점검·영어판이 이 목소리를 따라요. 없으면 예전과 같아요 */
+  authorStyle?: AuthorStyle;
+  /** 작가 스타일 후보 (작업기가 후보·시험 문단 하나마다 바로 저장해요). 대표가 하나를 고르면 authorStyle이 돼요 */
+  authorStyleDraft?: AuthorStyleDraft;
+};
+
+export type AuthorPov = "first" | "third" | "third_multi" | "omniscient";
+export type AuthorTense = "past" | "present";
+/** 서술 문장 리듬 목표값. 작업기가 결과 글을 재서 문체 일치도를 매겨요 */
+export type AuthorMetrics = {
+  avg_lo: number;
+  avg_hi: number;
+  short_max: number;
+  past_max: number;
+  dialogue_lo: number;
+  dialogue_hi: number;
+  para_lo: number;
+  para_hi: number;
+};
+export type AuthorStyle = {
+  name: string;
+  pitch: string;
+  pov: AuthorPov;
+  tense: AuthorTense;
+  narrator: string;
+  endings: string;
+  paragraph: string;
+  dialogue: string;
+  senses: string;
+  inner: string;
+  vocabulary: string;
+  humor: string;
+  structure: string;
+  signatures: string[];
+  avoid: string[];
+  metrics: AuthorMetrics;
+  /** 이 작가의 목소리로 쓴 예시 문단. 모든 회차가 이 문단을 목소리 기준으로 삼아요 */
+  exemplar: string;
+  /** 어디서 왔는지: 후보에서 고름(ai) / 직접 씀(custom) */
+  source?: "ai" | "custom";
+  at?: string;
+};
+export type AuthorMatch = { total: number; items: { key: string; label: string; score: number; max: number; note: string }[]; tics: Record<string, number>; author: string };
+export type AuthorCandidate = AuthorStyle & { passage?: string; passage_error?: string; match?: AuthorMatch | null };
+export type AuthorStyleDraft = {
+  jobId: string;
+  scene: { title: string; summary: string };
+  candidates: AuthorCandidate[];
+  direction?: string;
+  fromSample?: boolean;
+  done?: boolean;
+  at: string;
 };
 
 /** 작품 문체 프로필 (문체·난이도 설정). 모든 글 단계가 읽어요. 기준표는 lib/voice-data.json */
@@ -332,6 +384,7 @@ export const stage = pgEnum("stage", [
   "style_scout", // 승인한 기획·스토리·인물에 맞는 시장 웹툰을 찾아 화풍 특징 정리 (④ 화풍 참고)
   "cover", // 승인한 기획·스토리·인물로 표지 그림 후보 그리기 (웹툰·웹소설 공통)
   "ledger", // 줄거리 장부: 회차 플롯을 승인할 때마다 지금까지 줄거리·열린 떡밥·호칭·인물 상태를 정리
+  "author_style", // 웹소설 작가 스타일 후보 3개 + 같은 장면 시험 문단 (docs/08 작가 스타일)
   // 홍보 영상 (09번): 콘티 → (웹소설) 인물 카드 → 홍보 컷 정지 그림, 그다음 대표가 고른 컷만 영상으로
   "promo_shots",
   "promo_render",
