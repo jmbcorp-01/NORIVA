@@ -2,15 +2,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AppBuyButton, AppPurchaseRecovery } from "@/components/app/app-buy-button";
+import { AppGetCard } from "@/components/reader/app-get-card";
 import { LanternIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
 import { isAppRequest } from "@/lib/app-shell";
-import { creemConfigured } from "@/lib/creem";
 import { tossConfigured } from "@/lib/toss";
 import { activeProducts, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
+import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Lanterns" };
@@ -21,12 +22,12 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const locale = await getLocale();
   const t = DICT[locale];
   const sp = await searchParams;
-  const [w, products] = await Promise.all([wallet(reader.id), activeProducts()]);
-  // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제 안내는 하지 않아요)
-  // 웹: 토스 결제 → 시험 결제(개발·시험 서버만) → 웹 패스(Creem)가 켜졌으면 등불은 앱에서만 (판매 대행사는 등불 같은 충전식 화폐를 팔지 않아요)
+  const [w, products, webPay] = await Promise.all([wallet(reader.id), activeProducts(), webPaySettings()]);
+  // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
+  // 웹: 토스 결제 → 시험 결제(개발·시험 서버만) → 그 밖에는 등불은 앱에서 충전하도록 안내 (판매 대행사는 등불 같은 충전식 화폐를 팔지 않아요)
   const app = await isAppRequest();
-  const webPass = !app && creemConfigured();
-  const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : webPass ? "appOnly" : "off";
+  const webPass = !app && webPay.mode === "creem";
+  const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : "appOnly";
   const test = mode === "test";
   const next = sp.next && sp.next.startsWith("/series/") ? sp.next : "/coins";
 
@@ -53,7 +54,9 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
 
       <h2 className="mt-6 text-[16px] font-bold">{t.charge}</h2>
       <p className="mt-0.5 text-[12px] text-ink-faint">{t.coinRule}</p>
-      {mode === "appOnly" ? null : (
+      {mode === "appOnly" ? (
+        <AppGetCard t={t} iosUrl={webPay.iosUrl} androidUrl={webPay.androidUrl} className="mt-3" />
+      ) : (
       <ul className="mt-3 space-y-2">
         {products.map((p) => (
           <li key={p.id}>
@@ -69,7 +72,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
               {mode === "app" ? (
                 <AppBuyButton ios={p.appleProductId} android={p.googleProductId} readerId={reader.id} label={t.won(p.priceKrw)} msg={t.appPay} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`} />
               ) : (
-                <button type="submit" disabled={mode === "off"} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`}>
+                <button type="submit" className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk`}>
                   {t.won(p.priceKrw)}
                 </button>
               )}
@@ -80,10 +83,10 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       )}
       {mode === "app" ? <AppPurchaseRecovery readerId={reader.id} /> : null}
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
-      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "appOnly" ? t.coinPayAppOnly : mode === "off" ? t.coinPayOff : null}</p>
+      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "appOnly" && webPass ? t.coinPayAppOnly : null}</p>
 
-      {/* 패스: 웹은 Creem 키가 있을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
-      {webPass || testPaymentsEnabled() ? (
+      {/* 패스: 웹은 Creem 결제가 켜졌을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
+      {passOnSale({ app, mode: webPay.mode, testPayments: testPaymentsEnabled() }) ? (
       <Link href="/pass" className="mt-4 flex items-center gap-3 rounded-[8px] border border-[#d8c5bf] bg-seal-soft p-3.5">
         <div className="flex-1">
           <p className="text-[14.5px] font-bold text-seal">

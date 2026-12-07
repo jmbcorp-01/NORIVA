@@ -7,6 +7,9 @@ import { DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, todayKey } from 
 import { continueReading } from "@/lib/library";
 import { isFresh, listSeries, weeklyRanking } from "@/lib/reader";
 import { currentReader } from "@/lib/reader-auth";
+import { isAppRequest } from "@/lib/app-shell";
+import { testPaymentsEnabled } from "@/lib/commerce";
+import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 import { formatParam, parseFormat } from "@/lib/reader-format";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +33,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
 
   // 웹툰 | 웹소설: 고른 형식의 작품만 보여요. 이어 보기는 형식과 상관없이 다 보여요.
   const all = everything.filter((s) => s.format === format);
+  // 패스 안내는 패스를 팔고 있을 때만 (웹 Creem 결제가 켜졌거나 시험 결제)
+  const showPass = passOnSale({ app: await isAppRequest(), mode: (await webPaySettings()).mode, testPayments: testPaymentsEnabled() });
   if (all.length === 0) {
     return (
       <div className="px-4 pt-4">
@@ -128,6 +133,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
         </section>
 
         <div className="pt-8">
+          {showPass ? (
           <div className="flex items-center gap-4 rounded-[8px] bg-[#1f2830] p-5 text-[#efe9dd]">
             <div className="flex-1">
               <p className="text-[12px] opacity-70">{t.pass}</p>
@@ -140,6 +146,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
               {t.passLearn}
             </Link>
           </div>
+          ) : null}
           {categories.length ? (
             <section className="pt-8" aria-labelledby="by-root">
               <SectionHead id="by-root" title={t.byRoot} />

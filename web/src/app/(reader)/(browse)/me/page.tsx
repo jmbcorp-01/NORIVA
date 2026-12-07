@@ -6,7 +6,9 @@ import { MenuRow, PageTitle } from "@/components/reader/parts";
 import { logoutAction } from "@/app/reader-actions";
 import { ownedEpisodes, passInfo, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
+import { isAppRequest } from "@/lib/app-shell";
 import { currentReader, linkedProviders } from "@/lib/reader-auth";
+import { passOnSale as passSelling, webPaySettings } from "@/lib/web-pay-mode";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Me" };
@@ -16,10 +18,10 @@ export default async function Me() {
   if (!reader) redirect("/login?next=/me");
   const locale = await getLocale();
   const t = DICT[locale];
-  const [w, pass, owned, providers] = await Promise.all([wallet(reader.id), passInfo(reader.id), ownedEpisodes(reader.id), linkedProviders(reader.id)]);
+  const [w, pass, owned, providers, webPay, app] = await Promise.all([wallet(reader.id), passInfo(reader.id), ownedEpisodes(reader.id), linkedProviders(reader.id), webPaySettings(), isAppRequest()]);
   const fmt = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", month: "short", day: "numeric" });
-  // 패스는 출시 뒤에 열어요. 이미 쓰고 있는 사람(시험)에게는 계속 보여줘요.
-  const passOnSale = testPaymentsEnabled() || pass?.status === "active";
+  // 패스는 팔고 있을 때만 보여요 (웹 Creem 결제가 켜졌거나 시험 결제). 이미 쓰고 있는 사람에게는 계속 보여줘요.
+  const passOnSale = passSelling({ app, mode: webPay.mode, testPayments: testPaymentsEnabled() }) || pass?.status === "active";
 
   return (
     <div className="mx-auto max-w-[640px] pt-5">

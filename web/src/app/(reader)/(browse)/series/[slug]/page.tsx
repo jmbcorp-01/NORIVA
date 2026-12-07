@@ -7,7 +7,9 @@ import { Badge, btn, LinkTabs } from "@/components/reader/parts";
 import { UnlockSheet } from "@/components/reader/unlock-sheet";
 import { toggleBookmark, unlockAction } from "@/app/reader-actions";
 import { formatCountdown, type Access } from "@/lib/access-rules";
-import { accessMap, readerRights, wallet } from "@/lib/commerce";
+import { accessMap, readerRights, testPaymentsEnabled, wallet } from "@/lib/commerce";
+import { isAppRequest } from "@/lib/app-shell";
+import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 import { DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, type Dict } from "@/lib/i18n";
 import { isBookmarked, lastReadIn, readNumbers } from "@/lib/library";
 import { mediaUrl } from "@/lib/media";
@@ -273,6 +275,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           loggedIn={Boolean(reader)}
           closeHref={`/series/${s.slug}${sort === "old" ? "?sort=old" : ""}`}
           waitFreeExclude={s.sale.waitFreeExclude}
+          passOnSale={passOnSale({ app: await isAppRequest(), mode: (await webPaySettings()).mode, testPayments: testPaymentsEnabled() })}
           error={sp.error}
         />
       ) : null}

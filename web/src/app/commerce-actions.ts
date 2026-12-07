@@ -6,11 +6,12 @@ import { revalidatePath } from "next/cache";
 import { cancelPass, CommerceError, creditPurchase, startTestPass, testPaymentsEnabled } from "@/lib/commerce";
 import { rateLimit } from "@/lib/rate-limit";
 import { isAppRequest } from "@/lib/app-shell";
-import { createCheckout, creemConfigured } from "@/lib/creem";
+import { createCheckout } from "@/lib/creem";
 import { currentReader } from "@/lib/reader-auth";
 import { siteUrl } from "@/lib/site-url";
 import { tossConfigured } from "@/lib/toss";
 import { startWebOrder } from "@/lib/web-pay";
+import { webPaySettings } from "@/lib/web-pay-mode";
 
 function safeBack(v: FormDataEntryValue | null, fallback: string) {
   const s = String(v ?? "");
@@ -75,7 +76,8 @@ export async function startPassAction() {
 export async function startWebPassAction() {
   const r = await currentReader();
   if (!r) redirect(`/login?next=${encodeURIComponent("/pass")}`);
-  if ((await isAppRequest()) || !creemConfigured()) redirect("/pass");
+  // 판매 관리에서 웹 결제를 '앱으로 안내'로 두면 Creem 결제 창을 열지 않아요
+  if ((await isAppRequest()) || (await webPaySettings()).mode !== "creem") redirect("/pass");
   if (!(await rateLimit(`pass-checkout:${r.id}`, 10, 60))) redirect("/pass?error=too_many");
   let url: string | null = null;
   try {
