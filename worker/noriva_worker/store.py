@@ -590,6 +590,37 @@ class Store:
             (series_id, ep["episode_id"], ep["number"], ep["plot_artifact_id"], Jsonb({**entry, "_plot_key": ep["plot_id"]})),
         )
 
+    def add_glossary_terms(self, series_id: Any, terms: list[dict[str, Any]]) -> list[str]:
+        """집필 다듬기에서 찾은 용어 풀이를 작품 용어 풀이(brief.voice.glossary)에 더해요.
+        대표가 적은 말은 건드리지 않고, 한 번 자동으로 넣었던 말(glossaryAutoSeen)은 대표가 지웠어도 다시 넣지 않아요.
+        문체 프로필이 없는 작품은 넣지 않아요 (프로필이 생기면 난이도 규칙이 새로 붙어서요)."""
+        with self.conn.transaction():
+            row = self.conn.execute("select brief from series where id = %s for update", (series_id,)).fetchone()
+            brief = (row or {}).get("brief") or {}
+            voice = brief.get("voice")
+            if not isinstance(voice, dict):
+                return []
+            gloss = [g for g in voice.get("glossary") or [] if isinstance(g, dict)]
+            seen = [str(t) for t in voice.get("glossaryAutoSeen") or []]
+            have = {str(g.get("term") or "") for g in gloss} | set(seen)
+            added: list[str] = []
+            for t in terms or []:
+                term, meaning = str(t.get("term") or "").strip(), str(t.get("meaning") or "").strip()
+                if not term or not meaning or term in have or len(gloss) >= 60:
+                    continue
+                gloss.append({"term": term[:30], "meaning": meaning[:160]})
+                have.add(term)
+                seen.append(term)
+                added.append(term)
+            if not added:
+                return []
+            voice = {**voice, "glossary": gloss, "glossaryAutoSeen": seen[-300:]}
+            self.conn.execute(
+                "update series set brief = brief || jsonb_build_object('voice', %s::jsonb), updated_at = now() where id = %s",
+                (Jsonb(voice), series_id),
+            )
+            return added
+
     def trim_ledger(self, series_id: Any, after: int) -> None:
         """앞 회차를 새로 정리했는데 그 뒤가 끊겼으면, 옛 흐름으로 만든 뒤쪽 장부 줄은 지워요 (다시 승인하면 새로 쌓여요)."""
         self.conn.execute("delete from story_ledger where series_id = %s and number > %s", (series_id, after))
@@ -657,6 +688,20 @@ class Store:
             if prev:
                 text = body_text(prev["body"])
                 inputs.append((f"{prev['number']}화 본문 끝부분 (지난 회)", text[-3000:]))
+
+        # 웹소설 ⑥ 집필: 앞 회차 다듬기에서 찾은 버릇 표현(최근 3화)을 줘서 같은 표현을 되풀이하지 않게 해요
+        habits: list[str] = []
+        if episode and job["type"] == "manuscript":
+            rows = c.execute(
+                """select distinct on (e.number) e.number, a.body from artifacts a join episodes e on e.id = a.episode_id
+                   where a.series_id = %s and a.stage = 'manuscript' and a.status in ('approved','edited') and e.number < %s
+                   order by e.number desc, a.created_at desc limit 3""",
+                (job["series_id"], episode["number"]),
+            ).fetchall()
+            for r in rows:
+                for h in (r["body"] or {}).get("habits") or [] if isinstance(r["body"], dict) else []:
+                    if isinstance(h, str) and h.strip() and h not in habits:
+                        habits.append(h.strip())
 
         # ⑧ 영어판(웹소설)·말풍선(웹툰): 지난 회 영어판의 용어집을 줘서 이름·호칭·용어를 회차마다 같게 옮겨요
         prev_glossary: list[dict[str, Any]] = []
@@ -738,6 +783,7 @@ class Store:
             "input_bodies": input_bodies,
             "prev_glossary": prev_glossary,
             "ledger_musts": ledger_must,
+            "habits": habits[:12],
             "payload": payload,
             "artifact_id": str(artifact["id"]),
             "attempt": artifact["attempt"],

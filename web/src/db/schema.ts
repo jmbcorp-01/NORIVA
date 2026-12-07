@@ -161,6 +161,8 @@ export type VoiceProfile = {
   speech?: SpeechCard[];
   /** 작품 용어 풀이. 독자가 길게 누르면 뜻이 보여요 */
   glossary?: { term: string; meaning: string }[];
+  /** 작업기가 집필 다듬기에서 자동으로 넣은 적 있는 용어. 대표가 지운 말을 다시 넣지 않으려고 기억해요 */
+  glossaryAutoSeen?: string[];
 };
 
 export type StyleWork = {

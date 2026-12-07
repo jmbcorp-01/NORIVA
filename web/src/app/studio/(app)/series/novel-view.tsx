@@ -47,6 +47,66 @@ export function StatsLine({ stats, fixed }: { stats: Stats; fixed?: boolean }) {
   );
 }
 
+type ProseMetrics = { avg_sentence: number; short_ratio: number; da_ratio: number; max_short_run: number; max_da_run: number };
+type ProseFix = { find: string; replace: string; reason: string; kind?: string };
+export type ProsePolish = { applied?: ProseFix[]; skipped?: ProseFix[]; summary?: string; before?: ProseMetrics; after?: ProseMetrics; error?: string };
+const PROSE_KIND: Record<string, string> = { rhythm: "리듬", explain: "설명 문장", repeat: "반복", seam: "이음매", subject: "주어·화자", other: "기타" };
+
+export function isProsePolish(p: unknown): p is ProsePolish {
+  return !!p && typeof p === "object" && ("before" in p || "error" in p) && !("verdict" in p);
+}
+
+/** ⑥ 집필 문장 다듬기 (소리 내어 읽기): 리듬 지표 전후, 고친 곳, 새로 넣은 용어 풀이, 다음 회에 피할 버릇 표현 */
+export function ProsePolishView({ p, terms, habits }: { p: ProsePolish; terms?: { term: string; meaning: string }[]; habits?: string[] }) {
+  if (p.error) return <p className="mb-2 text-[12px] text-plum">{p.error}</p>;
+  const applied = p.applied ?? [];
+  const skipped = p.skipped ?? [];
+  const b = p.before;
+  const a = p.after;
+  return (
+    <details className="mb-3 rounded-[5px] border border-line px-4 py-3 text-[13px]">
+      <summary className="cursor-pointer font-medium">
+        문장 다듬기: 고친 곳 {applied.length}개
+        {b && a ? ` · 짧은 문장 최대 ${b.max_short_run}→${a.max_short_run}개 연속 · 평균 문장 ${b.avg_sentence}→${a.avg_sentence}자` : ""}
+        {terms?.length ? ` · 용어 풀이 ${terms.length}개 추가` : ""}
+      </summary>
+      {p.summary ? <p className="mt-2 text-ink-soft">{p.summary}</p> : null}
+      {a ? (
+        <p className="mt-1 text-[12px] text-ink-soft">
+          20자 이하 짧은 문장 {b?.short_ratio ?? "-"}% → {a.short_ratio}% · &lsquo;~다.&rsquo;로 끝나는 문장 {b?.da_ratio ?? "-"}% → {a.da_ratio}%
+        </p>
+      ) : null}
+      <ul className="mt-2 space-y-1.5 text-[12.5px]">
+        {applied.map((f, i) => (
+          <li key={i} className="border-t border-line pt-1.5">
+            <span className="mr-1 rounded-[3px] bg-paper-sunk px-1 text-[11px] text-ink-soft">{PROSE_KIND[f.kind ?? "other"] ?? f.kind}</span>
+            <span className="text-ink-faint line-through">{f.find}</span> → <span className="font-medium">{f.replace || "(뺌)"}</span>
+            <span className="block text-ink-soft">{f.reason}</span>
+          </li>
+        ))}
+        {skipped.map((f, i) => (
+          <li key={`s${i}`} className="border-t border-line pt-1.5 text-ink-soft">
+            제안만 (원고에서 그 구절을 한 곳으로 찾지 못함): <q>{f.find}</q> → <q>{f.replace}</q>
+          </li>
+        ))}
+      </ul>
+      {terms?.length ? (
+        <div className="mt-3 border-t border-line pt-2">
+          <p className="font-medium">작품 용어 풀이에 넣은 말 (문체·난이도 화면에서 고치거나 지울 수 있어요)</p>
+          <ul className="mt-1 space-y-1 text-[12.5px]">
+            {terms.map((t) => (
+              <li key={t.term}>
+                <b>{t.term}</b>: {t.meaning}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {habits?.length ? <p className="mt-2 text-[12px] text-ink-soft">다음 회에 피할 버릇 표현: {habits.join(", ")}</p> : null}
+    </details>
+  );
+}
+
 /** ⑦ 퇴고·교정 검수: 경고 → 고친 곳(색 표시) → 고친 곳 목록 */
 export function CopyeditView({ body }: { body: CopyeditBody }) {
   const diff = diffParagraphs(body.original, body.markdown);

@@ -79,7 +79,7 @@ def _level_lines(lv: int) -> list[str]:
     L = LEVELS[lv]
     return [
         f"- 어휘 난이도: {L['label']} ({L['reader']})",
-        f"  - 문장 길이: 평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자를 넘기지 않는다",
+        f"  - 문장 길이: 평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자를 넘기지 않는다. 짧은 문장과 긴 문장을 섞고, 문장을 잘게 잘라서 쉽게 만들지 않는다",
         f"  - 한자어: {L['hanja']}",
         f"  - 전문용어·고어: {L['jargon']}",
     ]
@@ -167,6 +167,28 @@ def render_voice(
     return "\n".join(out)
 
 
+# 웹소설 문장 리듬 (대표 요청 2026-12-07): 난이도 1단계 작품이 '했다. 했다. 했다.'로 뚝뚝 끊기고,
+# 용어를 사전처럼 풀어 쓰는 문장이 끼어들었어요. 난이도는 쉬운 말로 맞추고 문장은 자연스럽게 잇게 해요.
+NOVEL_RHYTHM = [
+    "난이도는 쉬운 말로 맞춘다. 문장을 잘게 잘라서 맞추지 않는다. 같은 사람이 이어서 하는 동작은 '-고, -며, -자, -다가, -는데'로 한 문장에 잇는다",
+    "문장 길이를 섞는다. 20자 이하 짧은 문장을 4개 넘게 연달아 쓰지 않는다 (긴장이 가장 높은 한순간만 예외)",
+    "끝맺음을 바꿔 가며 쓴다. '~었다./~였다.'로 끝나는 문장이 4개 넘게 이어지지 않게 한다",
+    "낱말 뜻을 설명하는 문장('○○는 ~하는 모임이었다/사람이었다/칼이었다')을 따로 쓰지 않는다. 뜻은 대사·행동·상황으로 드러내고, 작품 용어는 독자가 눌러서 뜻을 본다",
+    "'그래도·그런데·그리고' 같은 이음말은 바로 앞 문장과 이어질 때만 쓴다",
+    "주어가 바뀌면 주어를 쓰고, 누가 한 말인지 헷갈리는 대사에는 말한 사람을 밝힌다",
+    "인물의 버릇(시선, 손동작, 말버릇)은 한 회에 한 번까지, 나올 때마다 표현을 바꿔 쓴다",
+]
+
+
+def rhythm_block(habits: list[str] | None = None) -> str:
+    """웹소설 집필·다시 쓰기·퇴고 과제에 붙이는 '문장 리듬' 절. habits는 앞 회차와 이번 원고에서 되풀이된 표현."""
+    out = ["", "## 문장 리듬 (소리 내어 읽었을 때 매끄럽게)"] + [f"- {r}" for r in NOVEL_RHYTHM]
+    if habits:
+        out += ["", "### 이 작품에서 이미 여러 번 쓴 표현 (이번 회에는 쓰지 않거나 한 번만, 다른 말로)"]
+        out += [f"- {h}" for h in habits[:12]]
+    return "\n".join(out)
+
+
 # 글 점검(textcheck)에 더하는 난이도·말투 규칙. 지침에 없어도 늘 주요(major)로 봐요.
 def stage_rules(voice: dict[str, Any] | None, stage: str, fmt: str) -> list[tuple[str, str]]:
     if not voice or stage not in ("plot", "storyboard", "manuscript"):
@@ -186,8 +208,8 @@ def stage_rules(voice: dict[str, Any] | None, stage: str, fmt: str) -> list[tupl
         rules.append(
             (
                 "VC-1",
-                f"문장이 {L['label']} 기준(평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자 이하)에 맞고, "
-                f"'문체·난이도' 절에서 피하라고 한 말이 뜻풀이 없이 쓰이지 않았다. 어긴 문장을 note에 적는다.",
+                f"문장이 {L['label']} 기준(한 문장 {L['maxSentence']}자 이하)에 맞고, "
+                f"'문체·난이도' 절에서 피하라고 한 말이 앞뒤 문장에서 뜻이 드러나지 않은 채 쓰이지 않았다. 어긴 문장을 note에 적는다.",
             )
         )
     if voice.get("style") or (voice.get("sample") or "").strip():
