@@ -122,3 +122,34 @@ def test_series_meta_keeps_first_result_when_polish_fails():
 def test_series_meta_ignores_polish_that_drops_meaning():
     values, _ = run_series_meta(meta_ctx(), Meta(polish={"logline": "", "rootNote": "짧다.", "changes": ""}))
     assert values["rootNote"] == META["rootNote"] and values["logline"] == "소개 글이다"
+
+
+def test_romance_and_comic_get_a_genre_core_question_not_a_thriller_engine():
+    # 2026-12-08: 로맨스·코믹이 '저주 풀기, 목숨 구하기'를 중심으로 스릴러처럼 흘렀어요
+    r = genre_block(series())
+    assert "중심 질문" in r and "마음을 확인" in r
+    assert "미스터리·스릴러다" in r and "목숨이 걸린 위협" in r
+    assert "설렘" in r.split("회차 끝(절단)")[1]
+    c = genre_block(series("코믹", tone="유쾌하게"))
+    assert "중심 질문" in c and "수습" in c and "펀치라인" in c and "목숨이 걸린 위협" in c
+    # 대표가 적은 장르 이름도 가까운 장르로 맞춰요
+    assert "마음을 확인" in genre_block(series("현대 로맨스"))
+    # 스릴러·무협은 사건과 위협이 장르의 재미라 막지 않아요
+    for g in ("미스터리·스릴러", "무협·액션", "오컬트·호러"):
+        assert "목숨이 걸린 위협" not in genre_block(series(g)), g
+
+
+def test_genre_core_rule_gn2_is_checked_for_romance_and_comic_only():
+    assert [c for c, _ in genre_rule(series())] == ["GN-1", "GN-2"]
+    assert [c for c, _ in genre_rule(series("코믹"))] == ["GN-1", "GN-2"]
+    assert "스릴러" in genre_rule(series())[0][1]
+    assert [c for c, _ in genre_rule(series("미스터리·스릴러"))] == ["GN-1"]
+    assert "스릴러" not in genre_rule(series("무협·액션"))[0][1]
+    # 다음 부 설계도 장르 점검을 받아요
+    assert "GN-2" in [c for c, _ in rules_for("part", ctx())]
+
+
+def test_concept_task_asks_for_a_core_question_from_the_genre():
+    for fmt in ("novel", "webtoon"):
+        t = render_task("concept", ctx(series=series(fmt=fmt)))
+        assert "중심 질문" in t and "두 사람을 엮는 장치" in t
