@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { creditPurchase, refundPayment } from "./commerce";
 import { appleTransaction, consumeGoogle, googleVoidedOrder, purchaseOwner, StoreVerifyError, verifyGoogle, type VerifiedPurchase } from "./store-verify";
-import type { AppleNote, GoogleNote } from "./iap-notify-core";
+import { googleRefundKeys, type AppleNote, type GoogleNote } from "./iap-notify-core";
 
 type Store = "app_store" | "play";
 
@@ -44,7 +44,10 @@ export async function handleApple(note: AppleNote): Promise<NotifyResult> {
 export async function handleGoogle(note: GoogleNote): Promise<NotifyResult> {
   if (note.kind === "voided") {
     const orderId = await googleVoidedOrder(note.purchaseToken);
-    return orderId && (await refundPayment("play", orderId)) ? "refunded" : "nothing";
+    if (orderId === null) return "nothing"; // 구글 목록에 없는 취소: 믿지 않아요
+    // 결제 기록은 주문 번호로 적지만, 주문 번호가 없던 구매(일부 테스트 결제)는 구매 토큰으로 적혀 있어요
+    for (const id of googleRefundKeys(orderId, note.purchaseToken)) if (await refundPayment("play", id)) return "refunded";
+    return "nothing";
   }
   if (note.kind !== "purchased") return "nothing";
   let v: VerifiedPurchase;
