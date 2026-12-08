@@ -6,7 +6,7 @@ import { platform, plugin } from "@/lib/native";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Msg = { failed: string; canceled: string; unavailable: string };
 
-async function verify(body: object): Promise<{ credited?: number; error?: string }> {
+async function verify(body: object): Promise<{ credited?: number; amount?: number; error?: string }> {
   const res = await fetch("/api/iap/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return res.json().catch(() => ({ error: "failed" }));
 }
@@ -31,7 +31,8 @@ export function AppBuyButton({ ios, android, readerId, label, msg, className }: 
       const r =
         os === "ios" ? await verify({ store: "app_store", transactionId: String(t.transactionId) }) : await verify({ store: "play", productId, purchaseToken: String(t.purchaseToken ?? "") });
       if (r.error) throw new Error(r.error);
-      window.location.href = `/coins?charged=${r.credited ?? 0}`;
+      // 스토어 알림이 먼저 도착해 이미 넣었으면 credited는 0이에요. 방금 산 상품의 등불 수(amount)를 보여 줘요.
+      window.location.href = `/coins?charged=${r.credited || r.amount || 0}`;
     } catch (e: any) {
       setError(/cancel/i.test(String(e?.message ?? e?.code ?? "")) ? msg.canceled : msg.failed);
       setBusy(false);

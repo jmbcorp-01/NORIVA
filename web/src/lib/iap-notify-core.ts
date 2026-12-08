@@ -6,6 +6,17 @@ import { decodeJwt } from "jose";
  */
 export type AppleNote = { type: string; transactionId: string };
 
+/**
+ * 애플 거래를 물어볼 서버 순서. 애플 안내대로 실제 서버에 먼저 묻고, 없는 거래(404)면 테스트(샌드박스) 서버에 다시 물어요.
+ * 심사관은 출시용 앱으로 테스트 결제를 하고, TestFlight도 테스트 결제라서 한 서버만 보면 둘 중 하나가 실패해요.
+ * APPLE_IAP_SANDBOX=1이면 테스트 서버를 먼저 물어요 (출시 전에는 거의 테스트 결제뿐이라 한 번 덜 물어요).
+ */
+export const APPLE_PROD_HOST = "api.storekit.itunes.apple.com";
+export const APPLE_SANDBOX_HOST = "api.storekit-sandbox.itunes.apple.com";
+export function appleHostOrder(sandboxFirst: string | undefined): string[] {
+  return sandboxFirst === "1" ? [APPLE_SANDBOX_HOST, APPLE_PROD_HOST] : [APPLE_PROD_HOST, APPLE_SANDBOX_HOST];
+}
+
 export function parseAppleNotification(signedPayload: unknown): AppleNote | null {
   if (typeof signedPayload !== "string" || signedPayload.length > 100_000) return null;
   try {
@@ -46,4 +57,9 @@ export function parseGoogleRtdn(body: unknown, packageName: string): GoogleNote 
   const v = n.voidedPurchaseNotification;
   if (v?.purchaseToken && v.productType !== 1) return { kind: "voided", purchaseToken: v.purchaseToken };
   return { kind: "other" };
+}
+
+/** 구글 환불 때 결제 기록을 찾을 열쇠: 주문 번호, 없으면 구매 토큰 (verifyGoogle이 주문 번호 없을 때 토큰으로 적어요) */
+export function googleRefundKeys(orderId: string, purchaseToken: string): string[] {
+  return [...new Set([orderId, purchaseToken].filter(Boolean))];
 }

@@ -189,7 +189,7 @@ export async function creditPurchase(input: {
       })
       .onConflictDoNothing()
       .returning({ id: payments.id });
-    if (ins.length === 0) return { credited: 0, duplicate: true };
+    if (ins.length === 0) return { credited: 0, duplicate: true, amount: p.coins + p.bonusCoins };
     await tx.insert(coinWallets).values({ readerId: input.readerId }).onConflictDoNothing();
     const [w] = await tx.execute<{ paid: number; free: number }>(sql`select paid, free from ${coinWallets} where reader_id = ${input.readerId} for update`).then((r) => r.rows);
     const paid = w.paid + p.coins;
@@ -204,7 +204,7 @@ export async function creditPurchase(input: {
       balanceAfter: paid + free,
       idempotencyKey: `charge:${input.store}:${input.storeTransactionId}`,
     });
-    return { credited: p.coins + p.bonusCoins, duplicate: false };
+    return { credited: p.coins + p.bonusCoins, duplicate: false, amount: p.coins + p.bonusCoins };
   });
 }
 

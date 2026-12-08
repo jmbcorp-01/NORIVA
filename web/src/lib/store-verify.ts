@@ -1,5 +1,6 @@
 import "server-only";
 import { decodeJwt, importPKCS8, SignJWT } from "jose";
+import { appleHostOrder } from "./iap-notify-core";
 
 /**
  * 인앱결제 영수증 확인 (3단계 앱 출시 때 켜요).
@@ -7,7 +8,8 @@ import { decodeJwt, importPKCS8, SignJWT } from "jose";
  * 서버는 애플·구글 서버에 직접 물어본 뒤에만 등불을 넣어요. 앱이 보낸 내용만 믿지 않아요.
  *
  * 필요한 설정 (AWS Secrets Manager):
- *  - iOS: APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_PRIVATE_KEY(.p8 내용), APPLE_BUNDLE_ID, APPLE_IAP_SANDBOX=1(심사·시험 중)
+ *  - iOS: APPLE_IAP_ISSUER_ID, APPLE_IAP_KEY_ID, APPLE_IAP_PRIVATE_KEY(.p8 내용), APPLE_BUNDLE_ID
+ *    (실제·테스트 거래 모두 받아요. APPLE_IAP_SANDBOX=1은 테스트 서버를 먼저 묻는 것뿐이라 출시 때 꺼도 되고 켜 둬도 돼요)
  *  - Android: GOOGLE_PLAY_PACKAGE, GOOGLE_PLAY_SERVICE_ACCOUNT(서비스 계정 JSON)
  */
 
@@ -35,11 +37,15 @@ export async function appleTransaction(transactionId: string): Promise<Record<st
     .setExpirationTime("10m")
     .setAudience("appstoreconnect-v1")
     .sign(key);
-  const host = e.APPLE_IAP_SANDBOX === "1" ? "api.storekit-sandbox.itunes.apple.com" : "api.storekit.itunes.apple.com";
-  const res = await fetch(`https://${host}/inApps/v1/transactions/${transactionId}`, { headers: { authorization: `Bearer ${token}` } });
-  if (res.status === 404) throw new StoreVerifyError("App Store에 없는 거래예요");
-  if (!res.ok) throw new Error(`App Store 확인 실패 (${res.status})`); // 일시적 오류: 다시 시도할 수 있게 일반 오류로
-  const body = (await res.json()) as { signedTransactionInfo?: string };
+  let body: { signedTransactionInfo?: string } | null = null;
+  for (const host of appleHostOrder(e.APPLE_IAP_SANDBOX)) {
+    const res = await fetch(`https://${host}/inApps/v1/transactions/${transactionId}`, { headers: { authorization: `Bearer ${token}` } });
+    if (res.status === 404) continue; // 이 서버에는 없는 거래: 다른 서버에 물어요
+    if (!res.ok) throw new Error(`App Store 확인 실패 (${res.status})`); // 일시적 오류: 다시 시도할 수 있게 일반 오류로
+    body = (await res.json()) as { signedTransactionInfo?: string };
+    break;
+  }
+  if (!body) throw new StoreVerifyError("App Store에 없는 거래예요");
   if (!body.signedTransactionInfo) throw new StoreVerifyError("App Store 응답에 거래 정보가 없어요");
   const info = decodeJwt(body.signedTransactionInfo) as Record<string, unknown>;
   if (info.bundleId !== e.APPLE_BUNDLE_ID) throw new StoreVerifyError("다른 앱의 거래예요");
@@ -92,7 +98,10 @@ export async function verifyGoogle(productId: string, purchaseToken: string): Pr
   return { productId, transactionId: String(info.orderId ?? purchaseToken), raw: { ...info, purchaseToken } };
 }
 
-/** Android 환불 확인: 구글의 '취소된 구매' 목록(최근 30일)에 이 구매 토큰이 있으면 주문 번호를 돌려줘요. */
+/**
+ * Android 환불 확인: 구글의 '취소된 구매' 목록(최근 30일)에 이 구매 토큰이 있으면 주문 번호를 돌려줘요.
+ * 목록에 있는데 주문 번호가 없으면 ""(빈 값), 목록에 없으면 null이에요.
+ */
 export async function googleVoidedOrder(purchaseToken: string): Promise<string | null> {
   if (!storeConfigured("play")) throw new StoreVerifyError("Google Play 결제 설정이 없어요");
   const pkg = process.env.GOOGLE_PLAY_PACKAGE!;
@@ -105,7 +114,7 @@ export async function googleVoidedOrder(purchaseToken: string): Promise<string |
     if (!res.ok) throw new Error(`Google Play 취소 목록 확인 실패 (${res.status})`);
     const body = (await res.json()) as { voidedPurchases?: { purchaseToken?: string; orderId?: string }[]; tokenPagination?: { nextPageToken?: string } };
     const hit = body.voidedPurchases?.find((v) => v.purchaseToken === purchaseToken);
-    if (hit?.orderId) return hit.orderId;
+    if (hit) return hit.orderId ?? "";
     page = body.tokenPagination?.nextPageToken;
     if (!page) return null;
   }
@@ -115,8 +124,10 @@ export async function googleVoidedOrder(purchaseToken: string): Promise<string |
 export async function consumeGoogle(productId: string, purchaseToken: string) {
   const pkg = process.env.GOOGLE_PLAY_PACKAGE!;
   const token = await googleAccessToken();
-  await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${pkg}/purchases/products/${productId}/tokens/${purchaseToken}:consume`, {
+  const res = await fetch(`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${pkg}/purchases/products/${productId}/tokens/${purchaseToken}:consume`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
   });
+  // 실패해도 등불은 이미 들어갔어요. 다음에 앱의 등불 화면을 열면 다시 '사용 처리'해요. 기록만 남겨요.
+  if (!res.ok) console.error("google consume failed", productId, res.status);
 }
