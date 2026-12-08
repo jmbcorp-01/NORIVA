@@ -7,7 +7,7 @@ export type LedgerEntry = {
   summary?: string;
   /** 1화부터 지금까지의 압축 줄거리 */
   story_so_far?: string;
-  /** 이번 회차 절단 유형: 폭로, 위기, 대사, 등장, 선택, 기타 */
+  /** 이번 회차 절단 유형: 폭로, 위기, 대사, 등장, 선택, 설렘, 웃음, 기타 */
   cut?: string;
   /** 고구마(주인공이 답답하게 당함), 사이다(통쾌한 반격), 보통 */
   flow?: string;

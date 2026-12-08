@@ -280,3 +280,14 @@ def test_flow_score_on_plot_and_manuscript_only():
     w2 = FakeFlowWriter()
     body2, _ = write_checked("story", {"series": series, "inputs": [], "guidelines": []}, w2, "sys", "task")
     assert "flow" not in body2 and "flow" not in w2.schemas[0]["properties"]
+
+
+def test_romance_and_comic_cut_types_are_kept_and_counted():
+    from noriva_worker.story_ledger import clean_entry, ledger_musts
+
+    assert clean_entry({"cut": "설렘"})["cut"] == "설렘"
+    assert clean_entry({"cut": "웃음"})["cut"] == "웃음"
+    rows = [{"number": n, "entry": {"cut": "설렘"}} for n in (1, 2)]
+    assert any("설렘" in m for m in ledger_musts(rows, 3))
+    rows = [{"number": n, "entry": {"cut": "기타"}} for n in (1, 2)]
+    assert not any("절단" in m for m in ledger_musts(rows, 3))

@@ -108,7 +108,7 @@ STAGE_RULES = {
 LEDGER_RULE = ("PL-4", "과제의 '이번 회차에 꼭 지킬 것'(절단 유형, 고구마·사이다, 회수할 떡밥, 큰 사건)을 모두 지켰다. 떡밥을 미뤘다면 새 회수 화와 이유가 설계표에 있다.")
 
 # 장르 분위기(GN-1)를 늘 점검하는 글 단계. 화풍·콘티는 그림 연출이라 장르 작화 지침이 따로 있어요
-GENRE_STAGES = {"concept", "story", "characters", "plot", "manuscript"}
+GENRE_STAGES = {"concept", "story", "part", "characters", "plot", "manuscript"}
 
 REVISE_NOTE = """
 
