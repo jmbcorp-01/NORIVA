@@ -153,3 +153,12 @@ def test_concept_task_asks_for_a_core_question_from_the_genre():
     for fmt in ("novel", "webtoon"):
         t = render_task("concept", ctx(series=series(fmt=fmt)))
         assert "중심 질문" in t and "두 사람을 엮는 장치" in t
+
+
+def test_every_listed_genre_has_a_core_question():
+    # 모든 장르가 뿌리를 장르에 맞게 각색하도록 중심 질문을 가져요
+    from noriva_worker.genre import GENRE_CORE, GENRE_MOOD
+
+    assert set(GENRE_CORE) == set(GENRE_MOOD)
+    for g in GENRE_MOOD:
+        assert "이 작품의 중심 질문" in genre_block(series(g)), g
