@@ -25,6 +25,7 @@ import { parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, 
 import { cookies } from "next/headers";
 import { GlossText } from "@/components/reader/gloss";
 import { GlossLayer } from "@/components/reader/gloss-layer";
+import { ListenBar, ListenButton } from "@/components/reader/listen-player";
 import { glossaryFor, splitGlossOnce, type GlossEntry } from "@/lib/voice";
 
 export const dynamic = "force-dynamic";
@@ -98,6 +99,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
               <span className="font-bold">{s.title}</span>
               <span className="ml-1.5 text-ink-faint">{t.episodes(episode.number)}</span>
             </p>
+            {novel ? <ListenButton slug={s.slug} ep={episode.number} label={t.listen} /> : null}
             {textSettings ? (
               <TextSettingsButton
                 rootId="viewer-root"
@@ -174,6 +176,29 @@ export default async function Viewer({ params, searchParams }: { params: Promise
           ) : (
             panels.map((p, i) => <Panel key={p.index} p={p} first={i === 0} n={i + 1} gloss={gloss} />)
           )}
+          {novel ? (
+            <Suspense>
+              <ListenBar
+                slug={s.slug}
+                ep={episode.number}
+                labels={{
+                  listen: t.listen,
+                  listenNow: t.listenNow,
+                  listenLoading: t.listenLoading,
+                  listenPlay: t.listenPlay,
+                  listenPause: t.listenPause,
+                  listenBack: t.listenBack,
+                  listenFwd: t.listenFwd,
+                  listenRate: t.listenRate,
+                  listenClose: t.listenClose,
+                  listenGo: t.listenGo,
+                  listenEp: t.listenEp,
+                  listenLocked: t.listenLocked,
+                  listenFailed: t.listenFailed,
+                }}
+              />
+            </Suspense>
+          ) : null}
           <ProgressTracker slug={s.slug} ep={episode.number} panelCount={novel ? paragraphs.length : panels.length} />
 
           <div className="px-4 pb-28 pt-14 text-center">
