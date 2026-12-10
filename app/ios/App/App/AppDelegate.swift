@@ -72,6 +72,8 @@ class MainViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         webView?.allowsBackForwardNavigationGestures = true
+        // 앱 안에 직접 만든 기능: 웹소설 듣기 (ListenPlugin.swift)
+        bridge?.registerPluginInstance(ListenPlugin())
     }
 
     override func viewSafeAreaInsetsDidChange() {

@@ -61,6 +61,8 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<!-- 웹소설 듣기: 화면을 꺼도 계속 읽어요 (ListenPlugin.swift) -->
+		<string>audio</string>
 	</array>
 	<!-- 표준 HTTPS만 써서 수출 규정 암호화 신고가 필요 없어요 (TestFlight 질문 생략) -->
 	<key>ITSAppUsesNonExemptEncryption</key>

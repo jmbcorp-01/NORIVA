@@ -120,3 +120,11 @@ body {
   background-image: radial-gradient(color-mix(in oklab, var(--ink) 4%, transparent) 0.6px, transparent 0.6px);
   background-size: 5px 5px;
 }
+
+/* 웹소설 듣기: 지금 읽어 주는 문단 */
+[data-listen-now] {
+  background: color-mix(in oklab, var(--seal) 10%, transparent);
+  box-shadow: 0 0 0 0.4em color-mix(in oklab, var(--seal) 10%, transparent);
+  border-radius: 4px;
+  transition: background 0.3s;
+}
