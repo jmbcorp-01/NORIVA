@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { creemApiBase, creemConfigured, creemEnv, passChangeFrom, paymentFrom, readerFromTag, readerTag, refundFrom, subscriptionReader, verifyCreemSignature } from "./creem";
+import { coinOrderFrom, creemApiBase, creemConfigured, creemEnv, passChangeFrom, paymentFrom, readerFromTag, readerTag, refundFrom, subscriptionReader, verifyCreemSignature } from "./creem";
 
 const SECRET = "whsec_" + Buffer.from("creem-test-secret-key").toString("base64");
 const LEGACY = "creem_legacy_secret";
@@ -96,10 +96,40 @@ describe("결제 기록", () => {
 
 describe("환불 알림", () => {
   it("끝난 환불만 반영하고, 일부 환불을 구분해요", () => {
-    expect(refundFrom({ status: "succeeded", refund_amount: 499, transaction: { id: "tran_1", amount_paid: 499 } })).toEqual({ transactionId: "tran_1", status: "refunded" });
-    expect(refundFrom({ status: "succeeded", refund_amount: 200, transaction: { id: "tran_1", amount_paid: 499 } })).toEqual({ transactionId: "tran_1", status: "partial_refunded" });
+    expect(refundFrom({ status: "succeeded", refund_amount: 499, transaction: { id: "tran_1", amount_paid: 499 } })).toEqual({ transactionId: "tran_1", keys: ["tran_1"], status: "refunded" });
+    expect(refundFrom({ status: "succeeded", refund_amount: 200, transaction: { id: "tran_1", amount_paid: 499 } })).toEqual({ transactionId: "tran_1", keys: ["tran_1"], status: "partial_refunded" });
     expect(refundFrom({ status: "pending", refund_amount: 499, transaction: { id: "tran_1", amount_paid: 499 } })).toBeNull();
     expect(refundFrom({ status: "succeeded", refund_amount: 499 })).toBeNull();
+  });
+
+  it("등불 결제는 주문 번호로도 찾을 수 있게 번호를 함께 넘겨요", () => {
+    expect(refundFrom({ status: "succeeded", refund_amount: 399, transaction: { id: "tran_9", amount_paid: 399 }, order: { id: "ord_9" } })?.keys).toEqual(["tran_9", "ord_9"]);
+    expect(refundFrom({ status: "succeeded", refund_amount: 399, transaction: { id: "tran_9", amount_paid: 399, order: "ord_8" } })?.keys).toEqual(["tran_9", "ord_8"]);
+    expect(refundFrom({ status: "succeeded", refund_amount: 399, transaction: "tran_9", order: "tran_9" })?.keys).toEqual(["tran_9"]);
+  });
+});
+
+describe("등불 결제 완료 알림", () => {
+  const meta = readerTag(READER, SECRET);
+  const order = { id: "ord_1", transaction: "tran_1", product: "prod_coins55", amount: 399, currency: "USD", status: "paid", type: "onetime" };
+
+  it("일회성 주문이면 회원·상품·거래 번호·금액을 꺼내요", () => {
+    expect(coinOrderFrom({ order, metadata: meta }, SECRET)).toEqual({ readerId: READER, creemProductId: "prod_coins55", transactionId: "tran_1", orderId: "ord_1", currency: "USD", amountMinor: 399 });
+  });
+
+  it("거래 번호가 없으면 주문 번호를, 주문에 상품이 없으면 알림의 상품을 써요", () => {
+    const o = coinOrderFrom({ order: { ...order, transaction: null, product: null }, product: { id: "prod_x" }, metadata: meta }, SECRET);
+    expect(o?.transactionId).toBe("ord_1");
+    expect(o?.creemProductId).toBe("prod_x");
+  });
+
+  it("패스(구독), 결제 안 된 주문, 서명이 틀린 회원 표시는 넘기지 않아요", () => {
+    expect(coinOrderFrom({ order, metadata: meta, subscription: { id: "sub_1" } }, SECRET)).toBeNull();
+    expect(coinOrderFrom({ order: { ...order, type: "recurring" }, metadata: meta }, SECRET)).toBeNull();
+    expect(coinOrderFrom({ order: { ...order, status: "pending" }, metadata: meta }, SECRET)).toBeNull();
+    expect(coinOrderFrom({ order, metadata: { readerId: READER, sig: "x".repeat(32) } }, SECRET)).toBeNull();
+    expect(coinOrderFrom({ order, metadata: meta }, "whsec_other")).toBeNull();
+    expect(coinOrderFrom({ metadata: meta }, SECRET)).toBeNull();
   });
 });
 
