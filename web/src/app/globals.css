@@ -128,3 +128,14 @@ body {
   border-radius: 4px;
   transition: background 0.3s;
 }
+
+/* Tailwind 4는 버튼 커서를 화살표로 둬요. 누를 수 있는 건 손가락 모양으로 보여 줘요 */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  label[for],
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
