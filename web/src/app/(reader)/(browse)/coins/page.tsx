@@ -13,6 +13,7 @@ import { activeProducts, testPaymentsEnabled, wallet, webCoinProducts } from "@/
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
+import { webPassOffer } from "@/lib/web-pass-offer";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Lanterns" };
@@ -23,7 +24,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const locale = await getLocale();
   const t = DICT[locale];
   const sp = await searchParams;
-  const [w, allProducts, webProducts, webPay] = await Promise.all([wallet(reader.id), activeProducts(), webCoinProducts(), webPaySettings()]);
+  const [w, allProducts, webProducts, webPay, offer] = await Promise.all([wallet(reader.id), activeProducts(), webCoinProducts(), webPaySettings(), webPassOffer()]);
   // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
   // 웹: 토스 결제 → Creem 결제(판매 관리에서 켜고, Creem 상품 ID·달러 가격을 적은 묶음만) → 시험 결제(개발·시험 서버만) → 그 밖에는 앱에서 충전하도록 안내
   const app = await isAppRequest();
@@ -98,7 +99,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       <Link href="/pass" className="mt-4 flex items-center gap-3 rounded-[8px] border border-[#d8c5bf] bg-seal-soft p-3.5">
         <div className="flex-1">
           <p className="text-[14.5px] font-bold text-seal">
-            {t.pass} · {webPass ? t.passPriceWeb : t.passPrice}
+            {t.pass} · {webPass ? t.passPriceWeb(offer.usd) : t.passPrice}
           </p>
           <p className="mt-0.5 text-[12px] text-seal/80">{t.passPerks[0]}</p>
         </div>

@@ -24,6 +24,8 @@ export function UnlockSheet(p: {
   waitFreeExclude?: number;
   /** 패스를 팔고 있을 때만 패스 안내를 보여요 (lib/web-pay-mode-rules.ts passOnSale) */
   passOnSale: boolean;
+  /** 패스 무료 체험 일수 (Creem 패스 상품에서 읽은 값) */
+  passTrialDays: number;
 }) {
   const { t, access: a } = p;
   const canWait = a.waitFree === "ready";
@@ -97,9 +99,9 @@ export function UnlockSheet(p: {
               <Link href="/pass" className={`${opt} border-line bg-paper hover:border-line-strong`}>
                 <div className="flex-1">
                   <p className="text-[14.5px] font-semibold">{t.optPass}</p>
-                  <p className="mt-0.5 text-[12px] text-ink-faint">{t.optPassSub}</p>
+                  <p className="mt-0.5 text-[12px] text-ink-faint">{t.optPassSub(p.passTrialDays)}</p>
                 </div>
-                <span className="rounded-[4px] bg-seal-soft px-1.5 py-1 text-[11px] font-bold text-seal">{t.passTrial}</span>
+                <span className="rounded-[4px] bg-seal-soft px-1.5 py-1 text-[11px] font-bold text-seal">{t.passTrial(p.passTrialDays)}</span>
               </Link>
             ) : null}
 

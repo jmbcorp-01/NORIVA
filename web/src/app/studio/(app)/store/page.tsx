@@ -4,6 +4,7 @@ import { Badge, Button, Card, Input, Label, Notice, PageHeader } from "@/compone
 import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale, updateWebPay } from "@/app/studio/store-actions";
 import { creemConfigured, creemEnv } from "@/lib/creem";
 import { webPaySettings } from "@/lib/web-pay-mode";
+import { livePassOffer, savedPassOffer } from "@/lib/web-pass-offer";
 import { defaultFreeEpisodes } from "@/lib/sale-defaults";
 import { freeCta } from "@/lib/free-episodes";
 import { storeConfigured } from "@/lib/store-verify";
@@ -38,6 +39,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
     defaultFreeEpisodes(),
   ]);
   const webPay = await webPaySettings();
+  const [passSaved, passLive] = await Promise.all([savedPassOffer(), livePassOffer()]);
   const creem = creemConfigured();
   const apple = storeConfigured("app_store");
   const google = storeConfigured("play");
@@ -79,7 +81,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
           <label className={`flex items-start gap-2 text-[13.5px] ${creem ? "" : "opacity-60"}`}>
             <input type="radio" name="mode" value="creem" defaultChecked={webPay.saved === "creem"} disabled={!creem} className="mt-1" />
             <span>
-              <b>Creem으로 패스·등불 판매</b> · 웹에서 NORIVA 패스(월 US$4.99)와, 아래 등불 상품 가운데 &lsquo;웹 Creem 상품 ID&rsquo;와 &lsquo;웹 가격&rsquo;을 적은 묶음을 Creem 결제 창으로 팔아요. 두 칸이 빈 묶음은 웹에서 팔지 않아요.{" "}
+              <b>Creem으로 패스·등불 판매</b> · 웹에서 NORIVA 패스와, 아래 등불 상품 가운데 &lsquo;웹 Creem 상품 ID&rsquo;와 &lsquo;웹 가격&rsquo;을 적은 묶음을 Creem 결제 창으로 팔아요. 두 칸이 빈 묶음은 웹에서 팔지 않아요.{" "}
               {creem ? <Badge tone={creemEnv() === "live" ? "pine" : "ochre"}>{creemEnv() === "live" ? "실제 결제" : "시험 모드"}</Badge> : <Badge tone="neutral">Creem 키 설정 전</Badge>}
             </span>
           </label>
@@ -92,6 +94,28 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
               <Label>Google Play 주소 (출시 후)</Label>
               <Input name="androidUrl" type="url" placeholder="https://play.google.com/store/apps/details?id=kr.noriva.app" defaultValue={webPay.androidUrl} />
             </label>
+          </div>
+          <div className="rounded-[6px] border border-line p-3 text-[12.5px] leading-relaxed">
+            <p>
+              <b>웹 패스 가격·무료 체험</b> · Creem 대시보드의 패스 상품에서 자동으로 읽어요 (10분마다). Creem에서 바꾸면 사이트도 따라 바뀌어요.
+            </p>
+            <p className="mt-1">
+              지금 Creem 값:{" "}
+              <b>
+                {passLive.usd ? `월 US$${passLive.usd}` : "가격 못 읽음"} · {passLive.trialDays !== null ? `체험 ${passLive.trialDays}일` : "체험 기간 못 읽음"}
+              </b>
+            </p>
+            <p className="mt-1 text-ink-faint">못 읽은 값은 아래 예비 값을 보여 줘요. 예비 값은 Creem 설정과 같게 적어 두세요.</p>
+            <div className="mt-2 grid gap-3 md:grid-cols-2">
+              <label>
+                <Label>예비 가격 (US$)</Label>
+                <Input name="passUsd" inputMode="decimal" defaultValue={passSaved.usd} />
+              </label>
+              <label>
+                <Label>예비 무료 체험 (일)</Label>
+                <Input name="passTrialDays" type="number" min={0} max={90} defaultValue={passSaved.trialDays} />
+              </label>
+            </div>
           </div>
           <p className="text-[12px] text-ink-faint">스토어 주소가 비어 있으면 버튼 대신 &lsquo;App Store나 Google Play에서 NORIVA를 검색해 주세요&rsquo;라고 안내해요.</p>
           <Button variant="primary">저장</Button>

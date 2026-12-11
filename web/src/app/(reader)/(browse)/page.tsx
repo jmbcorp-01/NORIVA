@@ -10,6 +10,7 @@ import { currentReader } from "@/lib/reader-auth";
 import { isAppRequest } from "@/lib/app-shell";
 import { testPaymentsEnabled } from "@/lib/commerce";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
+import { webPassOffer } from "@/lib/web-pass-offer";
 import { formatParam, parseFormat } from "@/lib/reader-format";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   // 웹툰 | 웹소설: 고른 형식의 작품만 보여요. 이어 보기는 형식과 상관없이 다 보여요.
   const all = everything.filter((s) => s.format === format);
   // 패스 안내는 패스를 팔고 있을 때만 (웹 Creem 결제가 켜졌거나 시험 결제)
-  const showPass = passOnSale({ app: await isAppRequest(), mode: (await webPaySettings()).mode, testPayments: testPaymentsEnabled() });
+  const homeApp = await isAppRequest();
+  const homeMode = (await webPaySettings()).mode;
+  const showPass = passOnSale({ app: homeApp, mode: homeMode, testPayments: testPaymentsEnabled() });
+  const offer = showPass ? await webPassOffer() : null;
+  const webPassPrice = !homeApp && homeMode === "creem";
   if (all.length === 0) {
     return (
       <div className="px-4 pt-4">
@@ -139,7 +144,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
               <p className="text-[12px] opacity-70">{t.pass}</p>
               <p className="mt-1 text-[16px] font-bold">{t.passPitch}</p>
               <p className="mt-1 text-[12.5px] opacity-75">
-                {t.passPrice} · {t.passTrial}
+                {webPassPrice && offer ? t.passPriceWeb(offer.usd) : t.passPrice} · {t.passTrial(offer?.trialDays ?? 0)}
               </p>
             </div>
             <Link href="/pass" className={`${btn.small} bg-[#efe9dd] text-[#211f1c]`}>

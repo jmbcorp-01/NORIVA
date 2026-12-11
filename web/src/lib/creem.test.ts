@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { coinOrderFrom, creemApiBase, creemConfigured, creemEnv, passChangeFrom, paymentFrom, readerFromTag, readerTag, refundFrom, subscriptionReader, verifyCreemSignature } from "./creem";
+import { coinOrderFrom, creemApiBase, offerFromProduct, creemConfigured, creemEnv, passChangeFrom, paymentFrom, readerFromTag, readerTag, refundFrom, subscriptionReader, verifyCreemSignature } from "./creem";
 
 const SECRET = "whsec_" + Buffer.from("creem-test-secret-key").toString("base64");
 const LEGACY = "creem_legacy_secret";
@@ -144,5 +144,20 @@ describe("설정", () => {
     expect(creemEnv({} as unknown as NodeJS.ProcessEnv)).toBe("test");
     expect(creemApiBase({} as unknown as NodeJS.ProcessEnv)).toBe("https://test-api.creem.io");
     expect(creemApiBase({ CREEM_ENV: "live" } as unknown as NodeJS.ProcessEnv)).toBe("https://api.creem.io");
+  });
+});
+
+describe("패스 가격·체험 읽기 (Creem 상품)", () => {
+  it("달러 가격(센트)과 체험 일수를 읽어요", () => {
+    expect(offerFromProduct({ id: "prod_1", price: 999, currency: "USD", trial_period_days: 3 })).toEqual({ usd: "9.99", trialDays: 3 });
+    expect(offerFromProduct({ price: 499, currency: "usd", free_trial: { length: 1, unit: "week" } })).toEqual({ usd: "4.99", trialDays: 7 });
+    expect(offerFromProduct({ price: 999, currency: "USD", trial: { interval_count: 3, interval: "days" } })).toEqual({ usd: "9.99", trialDays: 3 });
+    expect(offerFromProduct({ price: 999, currency: "USD", trial_days: "0" })).toEqual({ usd: "9.99", trialDays: 0 });
+  });
+  it("못 읽은 값은 null (화면은 판매 관리 예비 값을 써요)", () => {
+    expect(offerFromProduct({ price: 999, currency: "USD" })).toEqual({ usd: "9.99", trialDays: null });
+    expect(offerFromProduct({ price: 9900, currency: "KRW", trial_period_days: 3 })).toEqual({ usd: null, trialDays: 3 });
+    expect(offerFromProduct(null)).toEqual({ usd: null, trialDays: null });
+    expect(offerFromProduct({ price: 999, trial_enabled: true })).toEqual({ usd: "9.99", trialDays: null });
   });
 });

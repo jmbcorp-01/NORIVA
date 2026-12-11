@@ -243,3 +243,49 @@ export async function createCheckout(
 export async function cancelAtPeriodEnd(subscriptionId: string, env = process.env): Promise<void> {
   await call(`/v1/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, { mode: "scheduled", onExecute: "cancel" }, env);
 }
+
+/** 웹 패스 가격과 무료 체험 (화면에 보여 줄 값) */
+export type PassOffer = { usd: string; trialDays: number };
+
+/**
+ * Creem 상품(GET /v1/products) → 패스 가격·체험 일수. 달러가 아니거나 가격을 모르면 null이에요.
+ * 체험 기간은 Creem이 쓰는 이름이 바뀌어도 읽히도록 trial이 들어간 숫자 필드(일 단위)나 { 길이, 단위 } 꼴을 찾아요. 못 찾으면 trialDays는 null.
+ */
+export function offerFromProduct(p: Record<string, unknown> | null | undefined): { usd: string | null; trialDays: number | null } {
+  if (!p || typeof p !== "object") return { usd: null, trialDays: null };
+  const price = Number(p.price);
+  const currency = String(p.currency ?? "USD").toUpperCase();
+  const usd = Number.isFinite(price) && price > 0 && currency === "USD" ? (price / 100).toFixed(2) : null;
+  const days = (v: unknown, unit?: unknown): number | null => {
+    const n = typeof v === "string" ? Number.parseInt(v, 10) : Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 365) return null;
+    const u = String(unit ?? "day").toLowerCase();
+    return u.startsWith("week") ? n * 7 : u.startsWith("month") ? n * 30 : u.startsWith("day") ? n : null;
+  };
+  let trialDays: number | null = null;
+  for (const [k, v] of Object.entries(p)) {
+    if (!/trial/i.test(k) || trialDays !== null) continue;
+    if (v && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      trialDays = days(o.days ?? o.length ?? o.interval_count ?? o.duration ?? o.value, o.unit ?? o.interval ?? o.period);
+    } else if (typeof v === "number" || (typeof v === "string" && /^\d+$/.test(v))) {
+      trialDays = days(v, /week/i.test(k) ? "week" : /month/i.test(k) ? "month" : "day");
+    }
+  }
+  return { usd, trialDays };
+}
+
+/** Creem에 등록된 상품 읽기 (가격·체험 확인용). 실패하면 null */
+export async function fetchCreemProduct(productId: string, env = process.env): Promise<Record<string, unknown> | null> {
+  if (!env.CREEM_API_KEY || !productId) return null;
+  try {
+    const res = await fetch(`${creemApiBase(env)}/v1/products?product_id=${encodeURIComponent(productId)}`, {
+      headers: { "x-api-key": env.CREEM_API_KEY },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}

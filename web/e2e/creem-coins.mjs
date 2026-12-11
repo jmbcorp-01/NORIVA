@@ -5,7 +5,7 @@
  *   2) 시험: DATABASE_URL=... CREEM_WEBHOOK_SECRET=whsec_dGVzdC1zZWNyZXQ= node e2e/creem-coins.mjs
  * 확인: 판매 관리에 Creem 상품 ID·달러 가격을 적은 묶음만 웹에서 달러로 보임 / 금액을 누르면 그 상품의 Creem 결제 창으로 감 /
  *       결제 완료 알림이 오면 등불이 한 번만 들어감 / 서명이 틀린 알림은 거절 / 모르는 상품은 500(다시 보내기) /
- *       전액 환불 알림이 오면 등불을 거둠 / 앱 안에서는 웹 결제를 보여 주지 않음
+ *       전액 환불 알림이 오면 등불을 거둠 / 패스 가격·체험을 Creem 상품에서 읽음 / 앱 안에서는 웹 결제를 보여 주지 않음
  */
 import http from "node:http";
 import { createHmac, randomUUID } from "node:crypto";
@@ -36,6 +36,10 @@ const creem = http.createServer((req, res) => {
       checkouts.push(b);
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ id: `ch_${checkouts.length}`, checkout_url: `https://checkout.creem.test/${b.product_id}` }));
+    }
+    if (req.url.startsWith("/v1/products?product_id=prod_pass")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ id: "prod_pass", price: 999, currency: "USD", billing_type: "recurring", trial_period_days: 3 }));
     }
     res.writeHead(404);
     res.end("{}");
@@ -113,6 +117,11 @@ async function main() {
     const [w2] = await q(`select paid, free from coin_wallets where reader_id = $1`, [readerId]);
     const [pay2] = await q(`select status from payments where store_transaction_id = $1`, [`tran_a${run}`]);
     check(w2.paid === 0 && w2.free === 0 && pay2.status === "refunded", "전액 환불되면 그 등불을 거둠");
+
+    // 패스 가격·체험은 Creem 패스 상품에서 읽어 옴 (가짜 Creem: $9.99, 3일)
+    await page.goto(`${BASE}/pass`);
+    check(await visible(page.getByText("월 US$9.99")), "패스 화면 가격을 Creem 상품에서 읽음");
+    check(await visible(page.getByText("첫 3일 무료").first()), "무료 체험 일수도 Creem 상품에서 읽음");
 
     // 앱 안에서는 웹 결제를 보여 주지 않음
     const app = await browser.newPage({ locale: "ko-KR", userAgent: "Mozilla/5.0 (Linux; Android 14) NORIVAApp/1.0" });
