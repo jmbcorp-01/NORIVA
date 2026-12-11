@@ -12,7 +12,8 @@ import { FORMAT_LABEL, isApproved, seriesStagesShown, STAGE_INFO, stageStates, t
 import { defaultSeriesTab, SERIES_TAB_LABEL, SERIES_TABS, stagesNeedingAttention, type SeriesTab } from "@/lib/series-tabs";
 import { seriesCreditsOf } from "@/lib/credits-store";
 import { creditBlockers, headlineCredits } from "@/lib/credits";
-import { AGE_RATING, SERIES_STATUS, SOURCE_CATEGORY } from "@/lib/labels";
+import { AGE_RATING, SERIES_STATUS, SOURCE_CATEGORY, TAGS } from "@/lib/labels";
+import { TagPicker } from "../tag-picker";
 import { voiceOf, voiceSummary } from "@/lib/voice";
 import { authorOf } from "@/lib/author";
 import { PROMO_STATUS_LABEL } from "@/lib/promo";
@@ -31,6 +32,8 @@ const DAYS = [
 import { StageBoard } from "../stage-board";
 import { LedgerPanel, LedgerSummary } from "../ledger-view";
 import { episodeFlow, flowTone } from "@/lib/flow-score";
+
+const TAG_KO: Record<string, string> = Object.fromEntries(TAGS.map((t) => [t.key, t.ko]));
 
 const EP_STATUS: Record<string, string> = { draft: "제작 중", review: "검수", approved: "승인", scheduled: "예약", published: "공개" };
 
@@ -147,6 +150,7 @@ export default async function SeriesPage({
             {s.titleEn ? <span className="mr-1">{s.titleEn}</span> : null}
             <Badge tone={format === "novel" ? "pine" : "neutral"}>{FORMAT_LABEL[format]}</Badge>
             <Badge>{s.genre}</Badge>
+            {s.tags.map((k) => (TAG_KO[k] ? <Badge key={k}>#{TAG_KO[k]}</Badge> : null))}
             <Badge>{AGE_RATING[s.brief.ageRating]}</Badge>
             <Badge tone="indigo">{SERIES_STATUS[s.status]}</Badge>
           </span>
@@ -413,6 +417,13 @@ export default async function SeriesPage({
                 <Textarea name="rootNoteEn" rows={5} defaultValue={s.rootNoteEn} />
               </label>
             </div>
+            <fieldset>
+              <input type="hidden" name="tagsShown" value="1" />
+              <legend className="mb-1.5 text-[12px] font-medium text-ink-soft">
+                태그 <span className="font-normal text-ink-faint">3개까지 · 바꾸면 다음에 만드는 단계와 회차부터 따라요</span>
+              </legend>
+              <TagPicker defaultTags={s.tags} />
+            </fieldset>
             <fieldset>
               <input type="hidden" name="scheduleDaysShown" value="1" />
               <legend className="mb-1.5 text-[12px] font-medium text-ink-soft">연재 요일</legend>

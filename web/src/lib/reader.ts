@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { Locale } from "./publish";
 import type { Credit } from "./credits";
 import { voiceOf } from "./voice";
+import { TAGS } from "./labels";
 
 const { series, episodes, episodeAssets, episodeTexts, seriesSources, sources, viewEvents, bookmarks, seriesCredits } = schema;
 
@@ -15,6 +16,8 @@ export type ReaderSeries = {
   slug: string;
   title: string;
   genre: string;
+  /** 태그 key (lib/labels TAGS) */
+  tags: string[];
   logline: string;
   rootNote: string;
   cover: string;
@@ -69,6 +72,7 @@ export async function listSeries(locale: Locale): Promise<ReaderSeries[]> {
     slug: s.slug,
     title: pick(s.title, s.titleEn, locale),
     genre: s.genre,
+    tags: s.tags,
     logline: pick(s.logline, s.loglineEn, locale),
     rootNote: pick(s.rootNote, s.rootNoteEn, locale),
     cover: s.coverUrl,
@@ -109,12 +113,20 @@ export async function recordView(seriesId: string, episodeId: string, readerId: 
   await db.insert(viewEvents).values({ seriesId, episodeId, readerId }).catch(() => {});
 }
 
-/** 제목·한 줄 소개·뿌리 이름으로 찾아요. 작품 수가 적어서 화면 서버에서 걸러요. */
+/** 태그는 한국어·영어 이름 둘 다로 찾을 수 있어요 */
+function tagWords(keys: string[] | undefined): string[] {
+  return (keys ?? []).flatMap((k) => {
+    const t = TAGS.find((x) => x.key === k);
+    return t ? [t.ko, t.en] : [];
+  });
+}
+
+/** 제목·한 줄 소개·태그·뿌리 이름으로 찾아요. 작품 수가 적어서 화면 서버에서 걸러요. */
 export function searchSeries(all: ReaderSeries[], q: string): ReaderSeries[] {
   const needle = q.trim().toLowerCase().normalize("NFC");
   if (!needle) return [];
   return all.filter((s) =>
-    [s.title, s.altTitle, s.logline, s.genre, ...s.roots.map((r) => r.name)].some((f) => f.toLowerCase().normalize("NFC").includes(needle)),
+    [s.title, s.altTitle, s.logline, s.genre, ...tagWords(s.tags), ...s.roots.map((r) => r.name)].some((f) => f.toLowerCase().normalize("NFC").includes(needle)),
   );
 }
 
@@ -160,6 +172,7 @@ export async function getSeries(slug: string, locale: Locale) {
     title: pick(s.title, s.titleEn, locale),
     altTitle: locale === "en" ? s.title : s.titleEn,
     genre: s.genre,
+    tags: s.tags,
     ageRating: s.brief.ageRating,
     level: voiceOf(s.brief)?.level ?? null,
     glossary: voiceOf(s.brief)?.glossary ?? [],

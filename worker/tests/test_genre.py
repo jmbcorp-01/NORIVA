@@ -162,3 +162,102 @@ def test_every_listed_genre_has_a_core_question():
     assert set(GENRE_CORE) == set(GENRE_MOOD)
     for g in GENRE_MOOD:
         assert "이 작품의 중심 질문" in genre_block(series(g)), g
+
+
+# ── 2026-12-12: 장르 8개 추가와 태그 ──
+import re
+from pathlib import Path
+
+from noriva_worker.genre import GENRE_CORE, GENRE_MOOD, TAG_RULES, core_of, not_thriller, tags_of
+from noriva_worker.promo import GENRE_MOODS
+from noriva_worker.scout import _organize_task
+
+_WEB = Path(__file__).resolve().parents[2] / "web" / "src" / "lib"
+
+
+def _web_genres() -> list[str]:
+    body = re.search(r"export const GENRES = \[(.*?)\];", (_WEB / "labels.ts").read_text(encoding="utf-8"), re.S).group(1)
+    return re.findall(r'"([^"]+)"', body)
+
+
+def _web_tags() -> list[str]:
+    body = re.search(r"export const TAGS[^=]*= \[(.*?)\n\];", (_WEB / "labels.ts").read_text(encoding="utf-8"), re.S).group(1)
+    return re.findall(r'key: "([^"]+)"', body)
+
+
+def test_every_studio_genre_has_mood_core_and_promo_mood():
+    genres = _web_genres()
+    assert len(genres) == 15 and "로맨틱 코미디" in genres and "일상·힐링" in genres
+    for g in genres:
+        assert GENRE_MOOD[g][0], g
+        assert GENRE_CORE[g][0] and GENRE_CORE[g][1], g
+        assert GENRE_MOODS[g], g
+    # 웹 promo.ts와 작업기 promo.py의 장르별 예고편 분위기가 같아요
+    web = (_WEB / "promo.ts").read_text(encoding="utf-8")
+    for g, moods in GENRE_MOODS.items():
+        line = re.search(rf'^\s*(?:"{re.escape(g)}"|{re.escape(g)}): \[(.*?)\],', web, re.M)
+        assert line, g
+        assert re.findall(r'"(\w+)"', line.group(1)) == moods, g
+
+
+def test_web_tags_match_worker_tag_rules():
+    assert _web_tags() == list(TAG_RULES)
+
+
+def test_new_romance_like_genres_are_kept_away_from_thriller():
+    for g in ("로맨스", "로맨틱 코미디", "로맨스 판타지", "일상·힐링"):
+        assert not_thriller(g), g
+        assert "GN-2" in [c for c, _ in genre_rule(series(g))], g
+        assert "목숨이 걸린 위협" in genre_block(series(g)), g
+    for g in ("드라마", "판타지·신화", "헌터·성장 판타지", "대체역사"):
+        assert not not_thriller(g), g
+        assert "GN-1" in [c for c, _ in genre_rule(series(g))]
+        assert core_of(g)[0] in genre_block(series(g))
+
+
+def test_owner_typed_genre_names_map_to_new_genres():
+    assert core_of("로판") == GENRE_CORE["로맨스 판타지"]
+    assert core_of("오피스 로코") == GENRE_CORE["로맨틱 코미디"]
+    assert core_of("현대 로맨스") == GENRE_CORE["로맨스"]
+    assert core_of("궁중 사극 로맨스") == GENRE_CORE["사극 로맨스"]
+    assert core_of("힐링물") == GENRE_CORE["일상·힐링"]
+    assert core_of("헌터물") == GENRE_CORE["헌터·성장 판타지"]
+    assert "웃음" in mood_of("일상 개그")[0]  # 개그가 먼저
+
+
+def _tagged(tags, genre="로맨틱 코미디"):
+    s = series(genre)
+    s["tags"] = tags
+    return s
+
+
+def test_tags_add_story_setup_to_every_text_stage():
+    s = _tagged(["contract_marriage", "revenge"])
+    t = genre_block(s)
+    assert "## 태그 (이야기 설정)" in t and "계약결혼" in t and "복수" in t
+    # 태그가 장르를 바꾸지 않는다고 분명히 적어요
+    assert "분위기와 중심 질문은 위 장르를 따르고" in t
+    for stage in ("concept", "story", "characters", "plot", "manuscript"):
+        assert "## 태그 (이야기 설정)" in render_task(stage, ctx(series=s)), stage
+    assert "## 태그 (이야기 설정)" in render_task("plot", ctx(series={**s, "format": "webtoon"}))
+
+
+def test_no_tags_keeps_old_prompts_unchanged():
+    # 태그가 없는 예전 작품은 과제 문장이 그대로예요 (태그 열이 없던 행도)
+    assert "## 태그" not in genre_block(series("사극 로맨스"))
+    assert "## 태그" not in genre_block(_tagged([]))
+    assert genre_block(_tagged([])) == genre_block(series("로맨틱 코미디"))
+
+
+def test_unknown_or_too_many_tags_are_dropped():
+    assert tags_of(_tagged(["hack", "regression", "regression", "school", "academy", "system"])) == ["regression", "school", "academy"]
+    assert tags_of(_tagged("regression")) == []
+    assert tags_of(None) == []
+
+
+def test_scout_candidates_use_studio_genre_names():
+    from noriva_worker.llm import ResearchResult
+
+    task = _organize_task(ResearchResult(text="조사 글", links=[], searches=0, results=[]), 8)
+    for g in _web_genres():
+        assert g in task, g

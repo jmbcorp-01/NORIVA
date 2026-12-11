@@ -50,6 +50,14 @@ export const GENRE_MOODS: Record<string, PromoMood[]> = {
   "현대 판타지": ["mystic", "action", "bright", "comedy", "romance"],
   "미스터리·스릴러": ["dark", "mystic", "action"],
   코믹: ["comedy", "bright"],
+  로맨스: ["romance", "bright"],
+  "로맨틱 코미디": ["comedy", "romance", "bright"],
+  "로맨스 판타지": ["romance", "bright"],
+  "판타지·신화": ["mystic", "action", "bright"],
+  "헌터·성장 판타지": ["action", "mystic"],
+  대체역사: ["action", "mystic"],
+  드라마: ["mystic", "romance", "bright"],
+  "일상·힐링": ["bright", "comedy", "romance"],
 };
 const GENRE_WORDS: [string[], PromoMood[]][] = [
   [["로맨스", "로맨틱", "연애", "romance", "romantic", "love"], ["romance"]],

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Chip, FormatTabs, LinkTabs, PageTitle, SeriesGrid } from "@/components/reader/parts";
 import { SearchBox } from "@/components/reader/search-box";
-import { DAY_KEYS, DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, todayKey } from "@/lib/i18n";
+import { DAY_KEYS, DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, tagLabel, todayKey } from "@/lib/i18n";
+import { TAG_KEYS } from "@/lib/labels";
 import { LEVEL_GROUPS, levelGroup, listSeries, weeklyRanking, type LevelGroup } from "@/lib/reader";
 import { formatParam, parseFormat } from "@/lib/reader-format";
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = { title: "Explore" };
 const TABS = ["day", "popular", "new", "done"] as const;
 type Tab = (typeof TABS)[number];
 
-export default async function Explore({ searchParams }: { searchParams: Promise<{ genre?: string; root?: string; tab?: string; day?: string; f?: string; lv?: string }> }) {
+export default async function Explore({ searchParams }: { searchParams: Promise<{ genre?: string; root?: string; tag?: string; tab?: string; day?: string; f?: string; lv?: string }> }) {
   const locale = await getLocale();
   const t = DICT[locale];
   const sp = await searchParams;
@@ -21,11 +22,14 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
   const all = (await listSeries(locale)).filter((s) => s.format === format);
   const genres = [...new Set(all.map((s) => s.genre))];
   const roots = [...new Set(all.flatMap((s) => s.roots.map((r) => r.category)))];
+  // 태그: 작품에 붙은 것만, 정해 둔 순서대로 보여요
+  const tag = sp.tag && TAG_KEYS.includes(sp.tag) ? sp.tag : undefined;
+  const tags = TAG_KEYS.filter((k) => all.some((s) => s.tags.includes(k)));
   // 읽기 난이도: 작품 문체 프로필을 정한 작품만 묶음에 들어가요
   const lv = LEVEL_GROUPS.includes(sp.lv as LevelGroup) ? (sp.lv as LevelGroup) : undefined;
   const levels = LEVEL_GROUPS.filter((g) => all.some((s) => levelGroup(s.level) === g));
   const filtered = all.filter(
-    (s) => (!sp.genre || s.genre === sp.genre) && (!sp.root || s.roots.some((r) => r.category === sp.root)) && (!lv || levelGroup(s.level) === lv),
+    (s) => (!sp.genre || s.genre === sp.genre) && (!sp.root || s.roots.some((r) => r.category === sp.root)) && (!tag || s.tags.includes(tag)) && (!lv || levelGroup(s.level) === lv),
   );
 
   let items = filtered;
@@ -34,9 +38,9 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
   else if (tab === "new") items = [...filtered].sort((a, b) => (b.latestAt?.getTime() ?? 0) - (a.latestAt?.getTime() ?? 0));
   else items = filtered.filter((s) => s.status === "completed");
 
-  const href = (p: Partial<{ genre: string; root: string; tab: string; day: string; f: string; lv: string }>) => {
+  const href = (p: Partial<{ genre: string; root: string; tag: string; tab: string; day: string; f: string; lv: string }>) => {
     const q = new URLSearchParams();
-    const v = { f: formatParam(format), genre: sp.genre, root: sp.root, lv, tab: tab === "day" ? undefined : tab, day: sp.day, ...p };
+    const v = { f: formatParam(format), genre: sp.genre, root: sp.root, tag, lv, tab: tab === "day" ? undefined : tab, day: sp.day, ...p };
     for (const [k, x] of Object.entries(v)) if (x) q.set(k, x);
     const s = q.toString();
     return s ? `/explore?${s}` : "/explore";
@@ -66,6 +70,15 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
           {roots.map((r) => (
             <Chip key={r} href={href({ root: sp.root === r ? "" : r })} active={sp.root === r}>
               {ROOT_CATEGORY[locale][r]}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+      {tags.length ? (
+        <div role="group" aria-label={t.tags} className="-mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
+          {tags.map((k) => (
+            <Chip key={k} href={href({ tag: tag === k ? "" : k })} active={tag === k}>
+              #{tagLabel(k, locale)}
             </Chip>
           ))}
         </div>

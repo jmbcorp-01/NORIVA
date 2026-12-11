@@ -234,6 +234,8 @@ export const series = pgTable("series", {
   title: text("title").notNull(),
   titleEn: text("title_en").notNull().default(""),
   genre: text("genre").notNull(),
+  // 태그: 장르 위에 얹는 이야기 설정 key 목록 (lib/labels TAGS, 3개까지). 글 단계가 태그 규칙을 따르고 독자 탐색에서 고를 수 있어요
+  tags: jsonb("tags").$type<string[]>().notNull().default([]),
   // 작품 형식: webtoon | novel (07번). 형식마다 제작 단계가 달라요
   format: text("format").$type<"webtoon" | "novel">().notNull().default("webtoon"),
   status: seriesStatus("status").notNull().default("planning"),
