@@ -2,8 +2,9 @@ import { ErrorNotice } from "@/components/error-notice";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Button, Card, Input, Label, Notice, PageHeader, Select, Textarea } from "@/components/ui";
-import { GENRES, SOURCE_CATEGORY } from "@/lib/labels";
+import { GENRES, MAX_TAGS, matchGenre, SOURCE_CATEGORY } from "@/lib/labels";
 import { LevelPicker, StylePicker } from "../level-picker";
+import { TagPicker } from "../tag-picker";
 import { createSeries } from "../../../actions";
 import { defaultFreeEpisodes } from "@/lib/sale-defaults";
 
@@ -23,7 +24,7 @@ export default async function NewSeriesPage({
       ? await db.select().from(schema.sourceCandidates).where(eq(schema.sourceCandidates.id, candidateId))
       : [];
   const pre = cand?.body;
-  const preGenre = pre ? GENRES.find((g) => pre.genre.includes(g) || g.split("·").some((w) => pre.genre.includes(w))) : undefined;
+  const preGenre = pre ? matchGenre(pre.genre) : undefined;
   const preMemo = pre
     ? [
         `소재 발굴함 후보 "${pre.name}"에서 시작해요.`,
@@ -89,6 +90,15 @@ export default async function NewSeriesPage({
               ))}
             </Select>
           </label>
+          <fieldset className="md:col-span-2">
+            <legend className="mb-1.5 text-[12px] font-medium text-ink-soft">
+              태그 <span className="font-normal text-ink-faint">고르지 않아도 돼요, {MAX_TAGS}개까지</span>
+            </legend>
+            <TagPicker />
+            <span className="mt-1 block text-[11.5px] text-ink-faint">
+              장르 위에 얹는 이야기 설정이에요. 장르가 분위기를, 뿌리 소재가 장치를, 태그가 설정을 정해요. 예: 로맨틱 코미디 + 도깨비 + 계약결혼
+            </span>
+          </fieldset>
           <label>
             <Label>톤</Label>
             <Input name="tone" placeholder="예: 설레고 애틋하게, 가끔 웃기게 (이야기 전체의 분위기)" />

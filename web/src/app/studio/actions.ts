@@ -35,6 +35,7 @@ import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
 import { cleanVoice, clampLevel, type VoiceStyle } from "@/lib/voice";
 import { cleanAuthor } from "@/lib/author";
+import { cleanTags } from "@/lib/labels";
 
 /** 새 작품 판매 기본값. 무료 회차는 새 작품 화면에서 적은 값 > 판매 관리의 기본값 > 정책표 기본값 */
 const seriesSale = async (format: "webtoon" | "novel", freeInput: FormDataEntryValue | null) => {
@@ -256,9 +257,10 @@ export async function createSeries(formData: FormData) {
       // 문체·난이도: 모든 글 단계가 읽어요 (lib/voice.ts)
       voice: cleanVoice({ style: String(formData.get("style") ?? "") as VoiceStyle, level: Number(formData.get("level") ?? 3) }),
     };
+    const tags = cleanTags(formData.getAll("tags"));
     const [row] = await db
       .insert(schema.series)
-      .values({ title, titleEn, genre, brief, format, ...(await seriesSale(format, formData.get("freeEpisodes"))), slug: `${slugify(titleEn || title)}-${Date.now().toString(36).slice(-4)}` })
+      .values({ title, titleEn, genre, tags, brief, format, ...(await seriesSale(format, formData.get("freeEpisodes"))), slug: `${slugify(titleEn || title)}-${Date.now().toString(36).slice(-4)}` })
       .returning({ id: schema.series.id });
     seriesId = row.id;
     await seriesCreditsOf(seriesId, owner.email); // 크레딧 필수 항목 기본값 (docs/07 4절)
@@ -954,6 +956,7 @@ export async function saveSeriesPublic(formData: FormData) {
   if (has("loglineEn")) set.loglineEn = str("loglineEn");
   if (has("rootNote")) set.rootNote = str("rootNote");
   if (has("rootNoteEn")) set.rootNoteEn = str("rootNoteEn");
+  if (has("tagsShown")) set.tags = cleanTags(formData.getAll("tags"));
   if (has("scheduleDaysShown")) set.scheduleDays = formData.getAll("scheduleDays").map(String).filter((d) => DAYS.includes(d));
   if (cover) set.coverUrl = cover;
   await db.update(schema.series).set(set).where(eq(schema.series.id, id));

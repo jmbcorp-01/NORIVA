@@ -11,7 +11,7 @@ import { accessMap, readerRights, testPaymentsEnabled, wallet } from "@/lib/comm
 import { isAppRequest } from "@/lib/app-shell";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 import { webPassOffer } from "@/lib/web-pass-offer";
-import { DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, type Dict } from "@/lib/i18n";
+import { DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, tagLabel, type Dict } from "@/lib/i18n";
 import { isBookmarked, lastReadIn, readNumbers } from "@/lib/library";
 import { mediaUrl } from "@/lib/media";
 import { bookmarkCount, episodeThumbs, getSeries, readerCredits } from "@/lib/reader";
@@ -50,6 +50,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
   ]);
   const trailer = await publishedPromo(s.id, locale);
   const novel = s.format === "novel";
+  const shownTags = s.tags.map((k) => [k, tagLabel(k, locale)] as const).filter(([, label]) => label);
   const headline = headlineCredits(credits, locale);
   const fullCredits = creditsForEpisode(credits, null);
   const access = accessMap(s.sale, s.episodes, rights);
@@ -128,11 +129,16 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
               </p>
             ) : null}
             {s.logline ? <p className="mt-3 text-[14.5px] leading-relaxed text-ink-soft">{s.logline}</p> : null}
-            {s.roots.length ? (
+            {s.roots.length || shownTags.length ? (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {s.roots.map((r) => (
                   <Link key={r.name} href={withFormat(`/explore?root=${r.category}`, novel ? "novel" : "webtoon")} className="inline-flex h-7 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-soft">
                     {locale === "ko" ? r.name : ROOT_CATEGORY.en[r.category]}
+                  </Link>
+                ))}
+                {shownTags.map(([k, label]) => (
+                  <Link key={k} href={withFormat(`/explore?tag=${k}`, novel ? "novel" : "webtoon")} className="inline-flex h-7 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-soft">
+                    #{label}
                   </Link>
                 ))}
               </div>

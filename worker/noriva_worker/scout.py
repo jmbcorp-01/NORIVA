@@ -10,8 +10,12 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from .genre import GENRE_MOOD
 from .llm import JSONResult, ResearchResult
 from .visual import _INT, _STR, _arr, _obj
+
+# 소재 발굴 후보의 장르를 스튜디오 장르 이름 그대로 받아야 "이 소재로 작품 기획"에서 장르가 바로 골라져요
+GENRE_LIST = ", ".join(GENRE_MOOD)
 
 CATEGORIES = ["folktale", "history_event", "history_person", "folk_belief", "creature", "place", "custom"]
 CATEGORY_KO = {
@@ -163,6 +167,7 @@ def _organize_task(research: ResearchResult, count: int) -> str:
 - globalAppeal은 해외 독자 매력 0~100, score는 NORIVA에 맞는 정도(시장 흐름, 뿌리 원칙, 차별성) 0~100이에요.
 - factCheck에는 R-4(실존 인물 명예, 실제 비극 소비)나 R-5(일본·중국 요소 혼동)에 걸릴 수 있는 점과 확인할 고증을 적어요. 없으면 비워요.
 - combo는 "소재 × 시대·배경 × 장르" 꼴의 조합 한 줄이에요.
+- genre는 스튜디오 장르 중 하나를 그대로 써요: {GENRE_LIST}.
 - report.changes는 지난 리포트 대비 바뀐 점이에요. 지난 리포트가 없으면 "첫 리포트"라고 써요.
 
 ## 인용된 링크

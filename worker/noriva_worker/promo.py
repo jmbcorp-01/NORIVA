@@ -68,6 +68,14 @@ GENRE_MOODS: dict[str, list[str]] = {
     "현대 판타지": ["mystic", "action", "bright", "comedy", "romance"],
     "미스터리·스릴러": ["dark", "mystic", "action"],
     "코믹": ["comedy", "bright"],
+    "로맨스": ["romance", "bright"],
+    "로맨틱 코미디": ["comedy", "romance", "bright"],
+    "로맨스 판타지": ["romance", "bright"],
+    "판타지·신화": ["mystic", "action", "bright"],
+    "헌터·성장 판타지": ["action", "mystic"],
+    "대체역사": ["action", "mystic"],
+    "드라마": ["mystic", "romance", "bright"],
+    "일상·힐링": ["bright", "comedy", "romance"],
 }
 # 목록에 없는 장르 이름(직접 쓴 장르)은 낱말로 찾아요. 앞에 있는 것이 먼저예요.
 _GENRE_WORDS: list[tuple[tuple[str, ...], list[str]]] = [

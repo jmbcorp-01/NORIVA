@@ -3,7 +3,7 @@ import { similarSeries, sortFreshFirst } from "./reader-picks";
 import type { ReaderSeries } from "./reader";
 
 const base: ReaderSeries = {
-  id: "x", slug: "x", title: "x", genre: "fantasy", logline: "", rootNote: "", cover: "", days: [], status: "ongoing",
+  id: "x", slug: "x", title: "x", genre: "fantasy", tags: [], logline: "", rootNote: "", cover: "", days: [], status: "ongoing",
   episodeCount: 1, latestAt: null, roots: [], altTitle: "", paid: false, waitFree: false, isDummy: false, latestNumber: 1, format: "webtoon", level: null,
 };
 const mk = (o: Partial<ReaderSeries>): ReaderSeries => ({ ...base, ...o });
@@ -19,6 +19,15 @@ describe("회차 끝 추천", () => {
     ];
     const got = similarSeries(all, all[0]).map((s) => s.id);
     expect(got).toEqual(["root", "genre"]);
+  });
+  it("같은 태그도 추천 이유가 되고, 겹치는 태그가 많을수록 앞에", () => {
+    const all = [
+      mk({ id: "me", genre: "로맨스", tags: ["regression", "contract_marriage"] }),
+      mk({ id: "one", genre: "판타지·신화", tags: ["regression"] }),
+      mk({ id: "two", genre: "드라마", tags: ["regression", "contract_marriage"] }),
+      mk({ id: "none", genre: "코믹", tags: ["school"] }),
+    ];
+    expect(similarSeries(all, all[0]).map((s) => s.id)).toEqual(["two", "one"]);
   });
   it("샘플 작품을 보는 중이면 샘플도 추천해요", () => {
     const all = [mk({ id: "me", isDummy: true }), mk({ id: "d2", isDummy: true })];

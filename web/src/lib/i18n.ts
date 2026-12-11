@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import type { Locale } from "./publish";
+import { TAGS } from "./labels";
 
 export type { Locale };
 
@@ -46,6 +47,7 @@ const ko = {
   endOfEpisode: "이번 화는 여기까지예요",
   nextComing: "다음 화를 기다려 주세요",
   genre: "장르",
+  tags: "태그",
   all: "전체",
   noMatch: "조건에 맞는 작품이 없어요.",
   back: "뒤로",
@@ -380,6 +382,7 @@ const en: typeof ko = {
   endOfEpisode: "That's the end of this episode",
   nextComing: "The next episode is on its way",
   genre: "Genre",
+  tags: "Tags",
   all: "All",
   noMatch: "No series match these filters.",
   back: "Back",
@@ -696,6 +699,14 @@ export const GENRE_EN: Record<string, string> = {
   "현대 판타지": "Modern Fantasy",
   "미스터리·스릴러": "Mystery · Thriller",
   코믹: "Comedy",
+  로맨스: "Romance",
+  "로맨틱 코미디": "Romantic Comedy",
+  "로맨스 판타지": "Romance Fantasy",
+  "판타지·신화": "Fantasy · Myth",
+  "헌터·성장 판타지": "Progression Fantasy",
+  대체역사: "Alternate History",
+  드라마: "Drama",
+  "일상·힐링": "Slice of Life",
 };
 
 export const ROOT_CATEGORY: Record<Locale, Record<string, string>> = {
@@ -705,6 +716,12 @@ export const ROOT_CATEGORY: Record<Locale, Record<string, string>> = {
 
 export function genreLabel(genre: string, locale: Locale) {
   return locale === "en" ? (GENRE_EN[genre] ?? genre) : genre;
+}
+
+/** 태그 이름 (lib/labels TAGS). 모르는 key는 빈 문자열이라 화면에 나오지 않아요 */
+export function tagLabel(key: string, locale: Locale) {
+  const t = TAGS.find((x) => x.key === key);
+  return t ? (locale === "en" ? t.en : t.ko) : "";
 }
 
 /** 오늘 요일 키 (한국 시간 기준) */

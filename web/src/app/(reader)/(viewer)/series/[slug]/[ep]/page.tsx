@@ -69,7 +69,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
   const [thumbs, all] = await Promise.all([next ? episodeThumbs(s.id, locale) : Promise.resolve(new Map<number, string>()), listSeries(locale)]);
   const nextEp = next ? s.episodes.find((e) => e.number === next) : null;
   const nextThumb = next ? thumbs.get(next) : undefined;
-  const picks = similarSeries(all, { id: s.id, genre: s.genre, roots: s.roots, isDummy: s.sale.isDummy, format: s.format });
+  const picks = similarSeries(all, { id: s.id, genre: s.genre, tags: s.tags, roots: s.roots, isDummy: s.sale.isDummy, format: s.format });
   // 웹소설 보기 설정(이 기기 쿠키)과 이어 읽기 위치
   const textSettings = novel ? parseTextSettings((await cookies()).get(TEXT_SETTINGS_COOKIE)?.value) : null;
   const paragraphs = data.kind === "novel" ? data.paragraphs : [];
