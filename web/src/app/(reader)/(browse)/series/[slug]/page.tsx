@@ -10,6 +10,7 @@ import { formatCountdown, type Access } from "@/lib/access-rules";
 import { accessMap, readerRights, testPaymentsEnabled, wallet } from "@/lib/commerce";
 import { isAppRequest } from "@/lib/app-shell";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
+import { webPassOffer } from "@/lib/web-pass-offer";
 import { DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, type Dict } from "@/lib/i18n";
 import { isBookmarked, lastReadIn, readNumbers } from "@/lib/library";
 import { mediaUrl } from "@/lib/media";
@@ -276,6 +277,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           closeHref={`/series/${s.slug}${sort === "old" ? "?sort=old" : ""}`}
           waitFreeExclude={s.sale.waitFreeExclude}
           passOnSale={passOnSale({ app: await isAppRequest(), mode: (await webPaySettings()).mode, testPayments: testPaymentsEnabled() })}
+          passTrialDays={(await webPassOffer()).trialDays}
           error={sp.error}
         />
       ) : null}

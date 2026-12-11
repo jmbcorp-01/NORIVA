@@ -9,6 +9,7 @@ import { DICT, getLocale } from "@/lib/i18n";
 import { isAppRequest } from "@/lib/app-shell";
 import { currentReader, linkedProviders } from "@/lib/reader-auth";
 import { passOnSale as passSelling, webPaySettings } from "@/lib/web-pay-mode";
+import { webPassOffer } from "@/lib/web-pass-offer";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Me" };
@@ -18,7 +19,7 @@ export default async function Me() {
   if (!reader) redirect("/login?next=/me");
   const locale = await getLocale();
   const t = DICT[locale];
-  const [w, pass, owned, providers, webPay, app] = await Promise.all([wallet(reader.id), passInfo(reader.id), ownedEpisodes(reader.id), linkedProviders(reader.id), webPaySettings(), isAppRequest()]);
+  const [w, pass, owned, providers, webPay, app, offer] = await Promise.all([wallet(reader.id), passInfo(reader.id), ownedEpisodes(reader.id), linkedProviders(reader.id), webPaySettings(), isAppRequest(), webPassOffer()]);
   const fmt = new Intl.DateTimeFormat(locale === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", month: "short", day: "numeric" });
   // 패스는 팔고 있을 때만 보여요 (웹 Creem 결제가 켜졌거나 시험 결제). 이미 쓰고 있는 사람에게는 계속 보여줘요.
   const passOnSale = passSelling({ app, mode: webPay.mode, testPayments: testPaymentsEnabled() }) || pass?.status === "active";
@@ -50,7 +51,7 @@ export default async function Me() {
         <Link href="/pass" className="rounded-[8px] border border-line bg-paper-raised p-3.5 hover:border-line-strong">
           <span className="text-[12px] text-ink-faint">{t.pass}</span>
           <span className="mt-2 block text-[16px] font-bold">{pass?.status === "active" ? t.passActive(fmt.format(pass.expiresAt)) : t.passNone}</span>
-          <span className="mt-2 block text-[12.5px] font-bold text-seal">{pass?.status === "active" ? `${t.pass} ›` : `${t.passTrial} ›`}</span>
+          <span className="mt-2 block text-[12.5px] font-bold text-seal">{pass?.status === "active" ? `${t.pass} ›` : `${t.passTrial(offer.trialDays)} ›`}</span>
         </Link>
         ) : null}
       </div>

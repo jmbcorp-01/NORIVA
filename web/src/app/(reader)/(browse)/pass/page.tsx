@@ -9,6 +9,7 @@ import { passInfo, testPaymentsEnabled } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
 import { webPaySettings } from "@/lib/web-pay-mode";
+import { webPassOffer } from "@/lib/web-pass-offer";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "NORIVA Pass" };
@@ -22,6 +23,7 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
   const p = reader ? await passInfo(reader.id) : null;
   const app = await isAppRequest();
   const webPay = await webPaySettings();
+  const offer = await webPassOffer();
   // 웹: Creem 결제 (판매 관리에서 켜고 키가 다 있을 때만) → 시험 결제 → 그 밖에는 '앱에서 등불 충전' 안내
   // 앱: 스토어 구독을 붙이기 전까지는 시험 결제만 (애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
   const mode = !app && webPay.mode === "creem" ? "web" : testPaymentsEnabled() ? "test" : app ? "off" : "appOnly";
@@ -42,7 +44,7 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
         </p>
       ) : null}
       <div className="mt-4 rounded-[10px] bg-[#1f2830] p-6 text-[#efe9dd]">
-        <p className="text-[13px] opacity-70">{mode === "web" ? t.passPriceWeb : t.passPrice}</p>
+        <p className="text-[13px] opacity-70">{mode === "web" ? t.passPriceWeb(offer.usd) : t.passPrice}</p>
         <p className="mt-1 font-serif text-[24px] font-semibold">{t.passPitch}</p>
         <ul className="mt-4 space-y-2 text-[14px]">
           {t.passPerks.map((x) => (
@@ -72,24 +74,24 @@ export default async function Pass({ searchParams }: { searchParams: Promise<{ p
         </div>
       ) : !reader ? (
         <Link href="/login?next=/pass" className={`${btn.seal} mt-4 flex w-full items-center justify-center`}>
-          {t.passStart} · {t.passTrial}
+          {t.passStart} · {t.passTrial(offer.trialDays)}
         </Link>
       ) : mode === "web" ? (
         <form action={startWebPassAction} className="mt-4">
           <button type="submit" className={`${btn.seal} w-full`}>
-            {t.passStart} · {t.passTrial}
+            {t.passStart} · {t.passTrial(offer.trialDays)}
           </button>
           <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{t.passWebNote}</p>
         </form>
       ) : (
         <form action={startPassAction} className="mt-4">
           <button type="submit" disabled={mode === "off"} className={`${btn.seal} w-full disabled:opacity-50`}>
-            {t.passStart} · {t.passTrial}
+            {t.passStart} · {t.passTrial(offer.trialDays)}
           </button>
           {mode === "test" ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
         </form>
       )}
-      {mode === "appOnly" ? null : <p className="mt-4 text-[11.5px] leading-relaxed text-ink-faint">{mode === "web" ? t.passFootWeb : t.passFoot}</p>}
+      {mode === "appOnly" ? null : <p className="mt-4 text-[11.5px] leading-relaxed text-ink-faint">{mode === "web" ? t.passFootWeb(offer.usd, offer.trialDays) : t.passFoot}</p>}
       <p className="mt-2 flex gap-3 text-[11.5px] text-ink-faint">
         <Link href="/legal/terms" className="underline">
           {t.terms}

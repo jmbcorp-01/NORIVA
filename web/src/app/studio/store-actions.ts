@@ -10,6 +10,7 @@ import { protectSeriesPanels } from "@/lib/panel-media";
 import { setDefaultFreeEpisodes } from "@/lib/sale-defaults";
 import { setWebPaySettings } from "@/lib/web-pay-mode";
 import { usdCents } from "@/lib/usd";
+import { PASS_OFFER_KEYS } from "@/lib/web-pass-offer";
 
 const Product = z
   .object({
@@ -116,6 +117,18 @@ export async function updateWebPay(fd: FormData) {
     .object({ mode: z.enum(["creem", "app"]), iosUrl: z.string().trim().max(300), androidUrl: z.string().trim().max(300) })
     .parse({ mode: fd.get("mode"), iosUrl: String(fd.get("iosUrl") ?? ""), androidUrl: String(fd.get("androidUrl") ?? "") });
   await setWebPaySettings(v);
+  // 웹 패스 예비 값 (Creem에서 가격·체험을 못 읽을 때만 화면에 써요)
+  const cents = usdCents(fd.get("passUsd"));
+  const days = Number.parseInt(String(fd.get("passTrialDays") ?? ""), 10);
+  const extra: [string, string][] = [];
+  if (cents > 0) extra.push([PASS_OFFER_KEYS.usd, (cents / 100).toFixed(2)]);
+  if (Number.isFinite(days) && days >= 0 && days <= 90) extra.push([PASS_OFFER_KEYS.trialDays, String(days)]);
+  for (const [key, value] of extra) {
+    await db
+      .insert(schema.studioSettings)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: schema.studioSettings.key, set: { value, updatedAt: new Date() } });
+  }
   revalidatePath("/", "layout");
   done();
 }
