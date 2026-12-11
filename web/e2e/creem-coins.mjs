@@ -82,9 +82,11 @@ async function main() {
     check((await page.getByRole("button", { name: "1,200원" }).count()) === 0, "Creem 상품 ID가 없는 10개 묶음은 웹에서 안 보임");
     check(await visible(page.getByText("Creem이 달러(USD)로 처리해요")), "달러 결제 안내가 보임");
 
-    // 금액 버튼 → 그 상품의 Creem 결제 창
+    // 줄의 글자(금액 칸이 아닌 곳)를 눌러도 그 상품의 Creem 결제 창
     await page.route("https://checkout.creem.test/**", (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<p>fake creem checkout</p>" }));
-    await page.getByRole("button", { name: "US$3.99" }).click();
+    const row = page.getByRole("button", { name: "US$3.99" });
+    check((await row.evaluate((el) => getComputedStyle(el).cursor)) === "pointer", "등불 줄 위에서 손가락 커서");
+    await row.getByText("보너스 +5").click();
     await page.waitForURL(/checkout\.creem\.test/);
     const ch = checkouts.at(-1);
     check(ch.product_id === `prod_c50${run}` && ch.metadata?.readerId === readerId && ch.success_url.endsWith("/coins?webpaid=1"), "고른 묶음의 Creem 상품으로 결제 창을 만듦");

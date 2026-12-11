@@ -7,6 +7,7 @@ import { LanternIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebCoinAction, startWebPayAction, testChargeAction } from "@/app/commerce-actions";
 import { PassPendingRefresh } from "@/components/reader/pass-pending";
+import { RowSubmit } from "@/components/reader/row-submit";
 import { isAppRequest } from "@/lib/app-shell";
 import { tossConfigured } from "@/lib/toss";
 import { activeProducts, testPaymentsEnabled, wallet, webCoinProducts } from "@/lib/commerce";
@@ -69,21 +70,23 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       <ul className="mt-3 space-y-2">
         {products.map((p) => (
           <li key={p.id}>
-            <form action={mode === "toss" ? startWebPayAction : mode === "creem" ? startWebCoinAction : testChargeAction} className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}`}>
+            <form action={mode === "toss" ? startWebPayAction : mode === "creem" ? startWebCoinAction : testChargeAction} className={mode === "app" ? `flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}` : ""}>
               <input type="hidden" name="productId" value={p.id} />
               <input type="hidden" name="next" value={next} />
-              <LanternIcon size={24} />
-              <div className="flex flex-1 flex-wrap items-center gap-x-2 text-[16px] font-bold">
-                {t.coinUnit(p.coins)}
-                {p.bonusCoins ? <span className="text-[13px] text-seal">{t.bonus(p.bonusCoins)}</span> : null}
-                {p.badge ? <span className="rounded-[3px] bg-ink px-1.5 py-0.5 text-[10.5px] text-paper">{p.badge}</span> : null}
-              </div>
               {mode === "app" ? (
-                <AppBuyButton ios={p.appleProductId} android={p.googleProductId} readerId={reader.id} label={t.won(p.priceKrw)} msg={t.appPay} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`} />
+                <>
+                  <CoinRowLabel p={p} t={t} />
+                  <AppBuyButton ios={p.appleProductId} android={p.googleProductId} readerId={reader.id} label={t.won(p.priceKrw)} msg={t.appPay} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`} />
+                </>
               ) : (
-                <button type="submit" className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk`}>
-                  {mode === "creem" ? t.usd(p.priceUsdCents) : t.won(p.priceKrw)}
-                </button>
+                // 줄 어디를 눌러도 결제 창이 열려요 (금액 칸만 누를 수 있으면 독자가 알아채지 못해요)
+                <RowSubmit
+                  price={mode === "creem" ? t.usd(p.priceUsdCents) : t.won(p.priceKrw)}
+                  pendingLabel={t.payOpening}
+                  className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 transition-colors hover:bg-paper-sunk ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line hover:border-line-strong"}`}
+                >
+                  <CoinRowLabel p={p} t={t} />
+                </RowSubmit>
               )}
             </form>
           </li>
@@ -113,5 +116,19 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
         </Link>
       </p>
     </div>
+  );
+}
+
+/** 등불 묶음 줄의 왼쪽 (등불 아이콘, 개수, 보너스, 배지) */
+function CoinRowLabel({ p, t }: { p: { coins: number; bonusCoins: number; badge: string | null }; t: (typeof DICT)[keyof typeof DICT] }) {
+  return (
+    <>
+      <LanternIcon size={24} />
+      <span className="flex flex-1 flex-wrap items-center gap-x-2 text-[16px] font-bold">
+        {t.coinUnit(p.coins)}
+        {p.bonusCoins ? <span className="text-[13px] text-seal">{t.bonus(p.bonusCoins)}</span> : null}
+        {p.badge ? <span className="rounded-[3px] bg-ink px-1.5 py-0.5 text-[10.5px] text-paper">{p.badge}</span> : null}
+      </span>
+    </>
   );
 }
