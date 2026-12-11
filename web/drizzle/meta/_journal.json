@@ -183,6 +183,13 @@
       "when": 1796651658499,
       "tag": "0025_author_style",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796958133738,
+      "tag": "0026_web_coin_products",
+      "breakpoints": true
     }
   ]
 }

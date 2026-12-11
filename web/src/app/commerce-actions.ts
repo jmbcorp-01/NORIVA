@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { cancelPass, CommerceError, creditPurchase, startTestPass, testPaymentsEnabled } from "@/lib/commerce";
+import { cancelPass, CommerceError, creditPurchase, passActive, startTestPass, testPaymentsEnabled, webCoinProducts } from "@/lib/commerce";
 import { rateLimit } from "@/lib/rate-limit";
 import { isAppRequest } from "@/lib/app-shell";
 import { createCheckout } from "@/lib/creem";
@@ -59,6 +59,27 @@ export async function startWebPayAction(formData: FormData) {
   redirect(`/coins/checkout/${orderId}?next=${encodeURIComponent(next)}`);
 }
 
+/**
+ * 웹 등불 충전 (Creem): 고른 묶음의 Creem 결제 창을 만들고 그 주소로 보내요. 등불은 Creem 결제 완료 알림으로만 넣어요.
+ * 앱 안에서는 열지 않아요 (스토어 규정). 결제마다 새 요청 번호를 써요.
+ */
+export async function startWebCoinAction(formData: FormData) {
+  const r = await currentReader();
+  if (!r) redirect(`/login?next=${encodeURIComponent("/coins")}`);
+  if ((await isAppRequest()) || (await webPaySettings()).mode !== "creem") redirect("/coins");
+  if (!(await rateLimit(`coin-checkout:${r.id}`, 10, 60))) redirect("/coins?error=too_many");
+  const productId = String(formData.get("productId") ?? "");
+  const p = (await webCoinProducts()).find((x) => x.id === productId);
+  if (!p) redirect("/coins");
+  let url: string | null = null;
+  try {
+    url = await createCheckout({ readerId: r.id, email: r.email, successUrl: `${siteUrl()}/coins?webpaid=1`, productId: p.creemProductId, requestId: randomUUID() });
+  } catch (e) {
+    console.error("coin checkout failed", e instanceof Error ? e.message : e);
+  }
+  redirect(url ?? "/coins?error=checkout_failed");
+}
+
 export async function startPassAction() {
   const r = await currentReader();
   if (!r) redirect(`/login?next=${encodeURIComponent("/pass")}`);
@@ -78,6 +99,8 @@ export async function startWebPassAction() {
   if (!r) redirect(`/login?next=${encodeURIComponent("/pass")}`);
   // 판매 관리에서 웹 결제를 '앱으로 안내'로 두면 Creem 결제 창을 열지 않아요
   if ((await isAppRequest()) || (await webPaySettings()).mode !== "creem") redirect("/pass");
+  // 이미 패스가 켜져 있으면 결제 창을 또 열지 않아요 (두 번 구독되지 않게)
+  if (await passActive(r.id)) redirect("/pass");
   if (!(await rateLimit(`pass-checkout:${r.id}`, 10, 60))) redirect("/pass?error=too_many");
   let url: string | null = null;
   try {

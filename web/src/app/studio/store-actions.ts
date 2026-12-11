@@ -9,17 +9,23 @@ import { requireOwner } from "@/lib/auth";
 import { protectSeriesPanels } from "@/lib/panel-media";
 import { setDefaultFreeEpisodes } from "@/lib/sale-defaults";
 import { setWebPaySettings } from "@/lib/web-pay-mode";
+import { usdCents } from "@/lib/usd";
 
-const Product = z.object({
+const Product = z
+  .object({
   coins: z.coerce.number().int().min(1).max(100000),
   bonusCoins: z.coerce.number().int().min(0).max(100000),
   priceKrw: z.coerce.number().int().min(100).max(10_000_000),
   appleProductId: z.string().trim().max(100).regex(/^[\w.]*$/),
   googleProductId: z.string().trim().max(100).regex(/^[a-z0-9_.]*$/),
+  creemProductId: z.string().trim().max(100).regex(/^(prod_[A-Za-z0-9]+)?$/),
+  priceUsdCents: z.number().int().min(0).max(100_000),
   badge: z.string().trim().max(12),
   sort: z.coerce.number().int().min(0).max(999),
   active: z.boolean(),
-});
+  })
+  // 웹(Creem) 판매는 상품 ID와 달러 가격이 함께 있어야 해요
+  .refine((p) => Boolean(p.creemProductId) === p.priceUsdCents > 0);
 
 function read(fd: FormData) {
   return Product.parse({
@@ -28,6 +34,8 @@ function read(fd: FormData) {
     priceKrw: fd.get("priceKrw"),
     appleProductId: String(fd.get("appleProductId") ?? ""),
     googleProductId: String(fd.get("googleProductId") ?? ""),
+    creemProductId: String(fd.get("creemProductId") ?? ""),
+    priceUsdCents: usdCents(fd.get("priceUsd")),
     badge: String(fd.get("badge") ?? ""),
     sort: fd.get("sort") || 0,
     active: fd.get("active") === "on",
@@ -47,7 +55,7 @@ export async function createProduct(fd: FormData) {
   try {
     p = read(fd);
   } catch {
-    done("입력값을 확인해 주세요 (스토어 상품 ID는 영문·숫자·점·밑줄만)");
+    done("입력값을 확인해 주세요 (스토어 상품 ID는 영문·숫자·점·밑줄만, 웹 판매는 Creem 상품 ID(prod_…)와 달러 가격을 함께)");
   }
   await db.insert(schema.coinProducts).values(p);
   done();
@@ -61,7 +69,7 @@ export async function updateProduct(fd: FormData) {
   try {
     p = read(fd);
   } catch {
-    done("입력값을 확인해 주세요 (스토어 상품 ID는 영문·숫자·점·밑줄만)");
+    done("입력값을 확인해 주세요 (스토어 상품 ID는 영문·숫자·점·밑줄만, 웹 판매는 Creem 상품 ID(prod_…)와 달러 가격을 함께)");
   }
   await db.update(schema.coinProducts).set({ ...p, updatedAt: new Date() }).where(eq(schema.coinProducts.id, id));
   done();

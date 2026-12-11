@@ -79,7 +79,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
           <label className={`flex items-start gap-2 text-[13.5px] ${creem ? "" : "opacity-60"}`}>
             <input type="radio" name="mode" value="creem" defaultChecked={webPay.saved === "creem"} disabled={!creem} className="mt-1" />
             <span>
-              <b>Creem으로 패스 판매</b> · 웹에서 NORIVA 패스(월 US$4.99)를 Creem 결제 창으로 팔아요.{" "}
+              <b>Creem으로 패스·등불 판매</b> · 웹에서 NORIVA 패스(월 US$4.99)와, 아래 등불 상품 가운데 &lsquo;웹 Creem 상품 ID&rsquo;와 &lsquo;웹 가격&rsquo;을 적은 묶음을 Creem 결제 창으로 팔아요. 두 칸이 빈 묶음은 웹에서 팔지 않아요.{" "}
               {creem ? <Badge tone={creemEnv() === "live" ? "pine" : "ochre"}>{creemEnv() === "live" ? "실제 결제" : "시험 모드"}</Badge> : <Badge tone="neutral">Creem 키 설정 전</Badge>}
             </span>
           </label>
@@ -97,7 +97,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
           <Button variant="primary">저장</Button>
         </form>
         <p className="mt-3 text-[12.5px] text-ink-soft">
-          지금 웹 결제: <b>{webPay.mode === "creem" ? "Creem 패스 판매" : "앱에서 충전하도록 안내"}</b>
+          지금 웹 결제: <b>{webPay.mode === "creem" ? "Creem 패스·등불 판매" : "앱에서 충전하도록 안내"}</b>
           {webPay.saved === "creem" && !creem ? " (Creem을 골랐지만 키가 없어서 앱 안내로 보여요)" : ""}
         </p>
       </Card>
@@ -106,10 +106,10 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
       <div className="space-y-3">
         {products.map((p) => (
           <Card key={p.id} className="p-4">
-            <form action={updateProduct} className="grid grid-cols-2 gap-3 md:grid-cols-[90px_90px_110px_1fr_1fr_100px_70px]">
+            <form action={updateProduct} className="grid grid-cols-2 gap-3 md:grid-cols-[80px_80px_100px_1fr_1fr_1fr_90px_90px_60px]">
               <input type="hidden" name="id" value={p.id} />
               <ProductFields p={p} />
-              <div className="col-span-2 flex items-center gap-3 md:col-span-7">
+              <div className="col-span-2 flex items-center gap-3 md:col-span-9">
                 <label className="flex items-center gap-1.5 text-[13px]">
                   <input type="checkbox" name="active" defaultChecked={p.active} /> 판매 중
                 </label>
@@ -123,9 +123,9 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
         ))}
         <Card className="border-dashed p-4">
           <p className="mb-3 text-[13px] font-semibold">새 상품 추가</p>
-          <form action={createProduct} className="grid grid-cols-2 gap-3 md:grid-cols-[90px_90px_110px_1fr_1fr_100px_70px]">
+          <form action={createProduct} className="grid grid-cols-2 gap-3 md:grid-cols-[80px_80px_100px_1fr_1fr_1fr_90px_90px_60px]">
             <ProductFields />
-            <div className="col-span-2 flex items-center gap-3 md:col-span-7">
+            <div className="col-span-2 flex items-center gap-3 md:col-span-9">
               <label className="flex items-center gap-1.5 text-[13px]">
                 <input type="checkbox" name="active" defaultChecked /> 판매 중
               </label>
@@ -231,6 +231,14 @@ function ProductFields({ p }: { p?: typeof schema.coinProducts.$inferSelect }) {
       <label>
         <Label>Android 상품 ID</Label>
         <Input name="googleProductId" placeholder="coins_10" defaultValue={p?.googleProductId} />
+      </label>
+      <label>
+        <Label>웹 Creem 상품 ID</Label>
+        <Input name="creemProductId" placeholder="prod_… (웹 판매 안 하면 비움)" defaultValue={p?.creemProductId} />
+      </label>
+      <label>
+        <Label>웹 가격(US$)</Label>
+        <Input name="priceUsd" inputMode="decimal" placeholder="3.99" defaultValue={p?.priceUsdCents ? (p.priceUsdCents / 100).toFixed(2) : ""} />
       </label>
       <label>
         <Label>배지</Label>

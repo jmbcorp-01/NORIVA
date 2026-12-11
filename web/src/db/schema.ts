@@ -764,6 +764,9 @@ export const coinProducts = pgTable("coin_products", {
   priceKrw: integer("price_krw").notNull(),
   appleProductId: text("apple_product_id").notNull().default(""),
   googleProductId: text("google_product_id").notNull().default(""),
+  // 웹(Creem) 판매: Creem 일회성 상품 ID(prod_…)와 달러 가격(센트). 비어 있으면 웹에서 팔지 않아요
+  creemProductId: text("creem_product_id").notNull().default(""),
+  priceUsdCents: integer("price_usd_cents").notNull().default(0),
   badge: text("badge").notNull().default(""),
   sort: integer("sort").notNull().default(0),
   active: boolean("active").notNull().default(true),

@@ -1,9 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Creem (웹 결제, 판매 대행). 웹에서는 NORIVA 패스 월 구독만 팔아요.
- *  - 결제 창: 서버가 Creem API로 결제 창을 만들고(CREEM_PRODUCT_ID) 그 주소로 보내요 (Creem이 호스팅하는 결제 페이지)
- *  - 결과: Creem이 보내는 알림(webhook)만 믿어요. 서명(CREEM_WEBHOOK_SECRET)을 확인한 뒤 패스를 켜고 끄고 결제 기록을 남겨요.
+ * Creem (웹 결제, 판매 대행). 웹에서는 NORIVA 패스 월 구독과 등불 묶음(일회성 상품)을 팔아요.
+ *  - 결제 창: 서버가 Creem API로 결제 창을 만들고 그 주소로 보내요 (Creem이 호스팅하는 결제 페이지).
+ *    패스는 CREEM_PRODUCT_ID, 등불 묶음은 판매 관리의 상품마다 적은 Creem 상품 ID(coin_products.creem_product_id)를 써요.
+ *  - 결과: Creem이 보내는 알림(webhook)만 믿어요. 서명(CREEM_WEBHOOK_SECRET)을 확인한 뒤 패스를 켜고 끄거나 등불을 넣고, 결제 기록을 남겨요.
  *  - 해지: 서버가 Creem API(CREEM_API_KEY)로 '이번 기간 끝에 해지'를 요청해요.
  * 키는 AWS Secrets Manager의 앱 비밀 값 묶음에 '행 추가'로 넣어요. 하나라도 없으면 웹 패스 결제는 꺼져 있어요.
  * CREEM_ENV=live 일 때만 실제 결제 주소를 써요 (그 밖에는 시험 모드).
@@ -144,14 +145,62 @@ export function paymentFrom(sub: CreemSubscription): { transactionId: string; cu
   return { transactionId, currency, amountMinor, amountKrw: currency === "KRW" ? amountMinor : 0 };
 }
 
-/** 환불 알림(refund.created) → 결제 기록 상태. 끝난(succeeded) 환불만 반영해요. 전액이면 refunded, 일부면 partial_refunded */
-export function refundFrom(r: { status?: string; refund_amount?: number; transaction?: CreemTransaction | string | null }): { transactionId: string; status: "refunded" | "partial_refunded" } | null {
+/**
+ * 환불 알림(refund.created) → 결제 기록 상태. 끝난(succeeded) 환불만 반영해요. 전액이면 refunded, 일부면 partial_refunded.
+ * keys: 결제 기록을 찾을 번호들 (거래 번호가 먼저, 등불 결제는 주문 번호로 적힌 경우도 있어서 함께 봐요).
+ */
+export function refundFrom(r: {
+  status?: string;
+  refund_amount?: number;
+  transaction?: (CreemTransaction & { order?: string | null }) | string | null;
+  order?: { id?: string } | string | null;
+}): { transactionId: string; keys: string[]; status: "refunded" | "partial_refunded" } | null {
   if (r.status !== "succeeded" || !r.transaction) return null;
   const tx = typeof r.transaction === "string" ? { id: r.transaction } : r.transaction;
   if (!tx.id) return null;
   const paid = Number(tx.amount_paid ?? tx.amount ?? 0);
   const partial = paid > 0 && Number(r.refund_amount ?? 0) < paid;
-  return { transactionId: tx.id, status: partial ? "partial_refunded" : "refunded" };
+  const orderId = typeof r.order === "string" ? r.order : (r.order?.id ?? ("order" in tx && typeof tx.order === "string" ? tx.order : ""));
+  const keys = [...new Set([tx.id, orderId].filter((k): k is string => Boolean(k)))];
+  return { transactionId: tx.id, keys, status: partial ? "partial_refunded" : "refunded" };
+}
+
+/** 결제 완료 알림(checkout.completed)의 주문. 등불 같은 일회성 상품이면 order.type이 onetime이에요 */
+export type CreemOrder = {
+  id?: string;
+  transaction?: string | null;
+  product?: string | { id?: string } | null;
+  amount?: number;
+  amount_paid?: number | null;
+  currency?: string;
+  status?: string;
+  type?: string;
+};
+
+export type CoinOrder = { readerId: string; creemProductId: string; transactionId: string; orderId: string; currency: string; amountMinor: number };
+
+/**
+ * 결제 완료 알림 → 등불 결제. 구독이 붙은 결제(패스)나 결제가 끝나지 않은 주문은 null이에요.
+ * 회원은 우리가 결제 창에 실어 보낸 서명된 회원 표시로만 찾아요. 결제 기록 번호는 거래 번호(환불 알림과 같은 번호), 없으면 주문 번호예요.
+ */
+export function coinOrderFrom(obj: { subscription?: unknown; order?: CreemOrder | null; product?: string | { id?: string } | null; metadata?: unknown }, secret: string): CoinOrder | null {
+  if (obj.subscription) return null;
+  const o = obj.order;
+  if (!o || !o.id || o.type === "recurring") return null;
+  if (o.status && o.status !== "paid" && o.status !== "completed") return null;
+  const readerId = readerFromTag(obj.metadata, secret);
+  if (!readerId) return null;
+  const pid = (x: string | { id?: string } | null | undefined) => (typeof x === "string" ? x : (x?.id ?? ""));
+  const creemProductId = pid(o.product) || pid(obj.product);
+  if (!creemProductId) return null;
+  return {
+    readerId,
+    creemProductId,
+    transactionId: o.transaction || o.id,
+    orderId: o.id,
+    currency: (o.currency || "USD").toUpperCase(),
+    amountMinor: Number(o.amount_paid ?? o.amount ?? 0) || 0,
+  };
 }
 
 async function call(path: string, body: unknown, env = process.env): Promise<Record<string, unknown>> {
@@ -164,14 +213,20 @@ async function call(path: string, body: unknown, env = process.env): Promise<Rec
   return (await res.json()) as Record<string, unknown>;
 }
 
-/** 결제 창 만들기 → Creem 결제 페이지 주소 */
-export async function createCheckout(o: { readerId: string; email?: string | null; successUrl: string }, env = process.env): Promise<string> {
+/**
+ * 결제 창 만들기 → Creem 결제 페이지 주소.
+ * productId를 주지 않으면 패스(CREEM_PRODUCT_ID)예요. 등불 묶음은 상품마다의 Creem 상품 ID와 결제마다 새 requestId를 줘요.
+ */
+export async function createCheckout(
+  o: { readerId: string; email?: string | null; successUrl: string; productId?: string; requestId?: string },
+  env = process.env,
+): Promise<string> {
   const secret = env.CREEM_WEBHOOK_SECRET ?? "";
   const out = await call(
     "/v1/checkouts",
     {
-      product_id: env.CREEM_PRODUCT_ID,
-      request_id: o.readerId,
+      product_id: o.productId || env.CREEM_PRODUCT_ID,
+      request_id: o.requestId || o.readerId,
       units: 1,
       success_url: o.successUrl,
       metadata: readerTag(o.readerId, secret),

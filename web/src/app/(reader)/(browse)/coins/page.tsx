@@ -5,10 +5,11 @@ import { AppBuyButton, AppPurchaseRecovery } from "@/components/app/app-buy-butt
 import { AppGetCard } from "@/components/reader/app-get-card";
 import { LanternIcon } from "@/components/reader/icons";
 import { btn, PageTitle } from "@/components/reader/parts";
-import { startWebPayAction, testChargeAction } from "@/app/commerce-actions";
+import { startWebCoinAction, startWebPayAction, testChargeAction } from "@/app/commerce-actions";
+import { PassPendingRefresh } from "@/components/reader/pass-pending";
 import { isAppRequest } from "@/lib/app-shell";
 import { tossConfigured } from "@/lib/toss";
-import { activeProducts, testPaymentsEnabled, wallet } from "@/lib/commerce";
+import { activeProducts, testPaymentsEnabled, wallet, webCoinProducts } from "@/lib/commerce";
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
@@ -16,18 +17,19 @@ import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Lanterns" };
 
-export default async function Coins({ searchParams }: { searchParams: Promise<{ charged?: string; next?: string; error?: string }> }) {
+export default async function Coins({ searchParams }: { searchParams: Promise<{ charged?: string; next?: string; error?: string; webpaid?: string }> }) {
   const reader = await currentReader();
   if (!reader) redirect("/login?next=/coins");
   const locale = await getLocale();
   const t = DICT[locale];
   const sp = await searchParams;
-  const [w, products, webPay] = await Promise.all([wallet(reader.id), activeProducts(), webPaySettings()]);
+  const [w, allProducts, webProducts, webPay] = await Promise.all([wallet(reader.id), activeProducts(), webCoinProducts(), webPaySettings()]);
   // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
-  // 웹: 토스 결제 → 시험 결제(개발·시험 서버만) → 그 밖에는 등불은 앱에서 충전하도록 안내 (판매 대행사는 등불 같은 충전식 화폐를 팔지 않아요)
+  // 웹: 토스 결제 → Creem 결제(판매 관리에서 켜고, Creem 상품 ID·달러 가격을 적은 묶음만) → 시험 결제(개발·시험 서버만) → 그 밖에는 앱에서 충전하도록 안내
   const app = await isAppRequest();
   const webPass = !app && webPay.mode === "creem";
-  const mode = app ? "app" : tossConfigured() ? "toss" : testPaymentsEnabled() ? "test" : "appOnly";
+  const mode = app ? "app" : tossConfigured() ? "toss" : webPass && webProducts.length > 0 ? "creem" : testPaymentsEnabled() ? "test" : "appOnly";
+  const products = mode === "creem" ? webProducts : allProducts;
   const test = mode === "test";
   const next = sp.next && sp.next.startsWith("/series/") ? sp.next : "/coins";
 
@@ -37,6 +39,12 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       {sp.charged ? (
         <p role="status" className="mt-4 rounded-[6px] bg-pine-soft px-3 py-2.5 text-[13px] text-pine">
           {t.charged(Number(sp.charged) || 0)}
+        </p>
+      ) : null}
+      {sp.webpaid ? (
+        <p role="status" className="mt-4 rounded-[6px] bg-pine-soft px-3 py-2.5 text-[13px] text-pine">
+          {t.coinPending}
+          <PassPendingRefresh />
         </p>
       ) : null}
       {sp.error ? (
@@ -60,7 +68,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       <ul className="mt-3 space-y-2">
         {products.map((p) => (
           <li key={p.id}>
-            <form action={mode === "toss" ? startWebPayAction : testChargeAction} className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}`}>
+            <form action={mode === "toss" ? startWebPayAction : mode === "creem" ? startWebCoinAction : testChargeAction} className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}`}>
               <input type="hidden" name="productId" value={p.id} />
               <input type="hidden" name="next" value={next} />
               <LanternIcon size={24} />
@@ -73,7 +81,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
                 <AppBuyButton ios={p.appleProductId} android={p.googleProductId} readerId={reader.id} label={t.won(p.priceKrw)} msg={t.appPay} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`} />
               ) : (
                 <button type="submit" className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk`}>
-                  {t.won(p.priceKrw)}
+                  {mode === "creem" ? t.usd(p.priceUsdCents) : t.won(p.priceKrw)}
                 </button>
               )}
             </form>
@@ -83,14 +91,14 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       )}
       {mode === "app" ? <AppPurchaseRecovery readerId={reader.id} /> : null}
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
-      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "app" ? t.coinPayApp : mode === "appOnly" && webPass ? t.coinPayAppOnly : null}</p>
+      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "creem" ? t.coinPayCreem : mode === "app" ? t.coinPayApp : mode === "appOnly" && webPass ? t.coinPayAppOnly : null}</p>
 
       {/* 패스: 웹은 Creem 결제가 켜졌을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
       {passOnSale({ app, mode: webPay.mode, testPayments: testPaymentsEnabled() }) ? (
       <Link href="/pass" className="mt-4 flex items-center gap-3 rounded-[8px] border border-[#d8c5bf] bg-seal-soft p-3.5">
         <div className="flex-1">
           <p className="text-[14.5px] font-bold text-seal">
-            {t.pass} · {t.passPrice}
+            {t.pass} · {webPass ? t.passPriceWeb : t.passPrice}
           </p>
           <p className="mt-0.5 text-[12px] text-seal/80">{t.passPerks[0]}</p>
         </div>

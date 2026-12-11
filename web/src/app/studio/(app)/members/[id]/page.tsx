@@ -88,7 +88,7 @@ export default async function Member({ params, searchParams }: { params: Promise
                     </Button>
                   </form>
                 ) : p.status === "paid" && p.store === "creem" ? (
-                  <p className="mt-1 text-[12px] text-ink-faint">웹 패스(Creem) 결제는 Creem 관리 화면(Transactions)에서 환불해요. 환불되면 여기 상태가 자동으로 바뀌어요. 패스를 바로 끄려면 Creem에서 구독도 해지해 주세요.</p>
+                  <p className="mt-1 text-[12px] text-ink-faint">웹(Creem) 결제는 Creem 관리 화면(Transactions)에서 환불해요. 환불되면 여기 상태가 자동으로 바뀌고, 등불 결제를 전액 환불하면 그 등불도 자동으로 회수돼요 (일부 환불은 등불을 직접 회수해 주세요). 패스를 바로 끄려면 Creem에서 구독도 해지해 주세요.</p>
                 ) : p.status === "paid" && (p.store === "app_store" || p.store === "play") ? (
                   <p className="mt-1 text-[12px] text-ink-faint">앱스토어 결제는 회원이 스토어에 환불을 요청해요. 스토어에서 환불되면 등불은 자동으로 회수돼요.</p>
                 ) : null}

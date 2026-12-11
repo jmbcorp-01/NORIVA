@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { episodeAccess, latestRegularNumber, splitSpend, WAIT_FREE_HOURS, type Access, type ReaderRights } from "./access-rules";
 
@@ -8,7 +8,7 @@ const { coinWallets, coinTransactions, coinProducts, episodeUnlocks, episodes, s
 /** 독자에게 보이는 회차 조건 (reader.ts와 같아요) */
 const visible = sql`${episodes.status} in ('published','scheduled') and ${episodes.publishAt} <= now()`;
 
-/** 웹 패스를 파는 판매 대행사 (구독·결제 기록의 store 값) */
+/** 웹 패스·등불을 파는 판매 대행사 (구독·결제 기록의 store 값) */
 export const WEB_STORE = "creem";
 
 export class CommerceError extends Error {
@@ -168,12 +168,15 @@ async function readerRightsTx(tx: Tx, readerId: string, seriesId: string): Promi
 export async function creditPurchase(input: {
   readerId: string;
   productId: string;
-  store: "test" | "app_store" | "play" | "web";
+  store: "test" | "app_store" | "play" | "web" | "creem";
   storeTransactionId: string;
   raw?: Record<string, unknown>;
+  /** 원화가 아닌 결제(Creem 달러)면 실제 결제 통화와 최소 단위 금액(센트). 없으면 상품의 원화 가격으로 적어요 */
+  paid?: { currency: string; amountMinor: number };
 }) {
   const [p] = await db.select().from(coinProducts).where(eq(coinProducts.id, input.productId));
   if (!p) throw new CommerceError("not_found");
+  const krw = !input.paid || input.paid.currency === "KRW";
   return db.transaction(async (tx) => {
     const ins = await tx
       .insert(payments)
@@ -181,7 +184,9 @@ export async function creditPurchase(input: {
         readerId: input.readerId,
         kind: "coin",
         productId: p.id,
-        amountKrw: p.priceKrw,
+        amountKrw: krw ? (input.paid?.amountMinor ?? p.priceKrw) : 0,
+        currency: input.paid?.currency ?? "KRW",
+        amountMinor: input.paid?.amountMinor ?? p.priceKrw,
         store: input.store,
         storeTransactionId: input.storeTransactionId,
         status: "paid",
@@ -339,12 +344,53 @@ export async function readerByWebSubscription(externalId: string): Promise<strin
   return s?.readerId ?? null;
 }
 
-/** 웹 결제 환불·지불 거절 반영. 결제 기록만 바꿔요 (패스는 구독 해지 알림으로 꺼져요). */
-export async function markWebRefund(r: { transactionId: string; status: "refunded" | "partial_refunded" }) {
-  await db
-    .update(payments)
-    .set({ status: r.status, updatedAt: new Date() })
-    .where(and(eq(payments.store, WEB_STORE), eq(payments.storeTransactionId, r.transactionId)));
+/**
+ * 웹 결제 환불 반영. keys 가운데 결제 기록이 있는 번호를 찾아요.
+ *  - 등불 결제 전액 환불: 그 결제로 넣은 등불을 거둬요 (이미 쓴 만큼은 남은 것만, refundPayment)
+ *  - 일부 환불이나 패스 결제: 결제 기록 상태만 바꿔요 (패스는 구독 해지 알림으로 꺼지고, 일부 환불 등불은 운영자가 판단해요)
+ * 찾은 결제가 없으면 false예요.
+ */
+export async function markWebRefund(r: { keys: string[]; status: "refunded" | "partial_refunded" }): Promise<boolean> {
+  if (r.keys.length === 0) return false;
+  const [pay] = await db
+    .select({ id: payments.id, kind: payments.kind, storeTransactionId: payments.storeTransactionId })
+    .from(payments)
+    .where(and(eq(payments.store, WEB_STORE), inArray(payments.storeTransactionId, r.keys)))
+    .limit(1);
+  if (!pay) return false;
+  if (pay.kind === "coin" && r.status === "refunded") {
+    await refundPayment(WEB_STORE, pay.storeTransactionId);
+    return true;
+  }
+  await db.update(payments).set({ status: r.status, updatedAt: new Date() }).where(eq(payments.id, pay.id));
+  return true;
+}
+
+/** 웹에서 파는 등불 묶음 (Creem 상품 ID와 달러 가격이 둘 다 있는 판매 중 상품) */
+export async function webCoinProducts() {
+  const all = await activeProducts();
+  return all.filter((p) => p.creemProductId && p.priceUsdCents > 0);
+}
+
+/**
+ * Creem 등불 결제 완료 → 등불 넣기. 같은 거래는 한 번만 들어가요 (creditPurchase).
+ * 상품은 알림의 Creem 상품 ID로 찾아요 (판매를 멈춘 상품이어도 이미 결제됐으면 넣어요).
+ * 'unknown_product'면 판매 관리의 Creem 상품 ID 설정이 틀린 거라 운영자가 봐야 해요.
+ */
+export async function creditWebCoins(o: { readerId: string; creemProductId: string; transactionId: string; orderId: string; currency: string; amountMinor: number; raw: Record<string, unknown> }) {
+  const [r] = await db.select({ id: schema.readers.id }).from(schema.readers).where(eq(schema.readers.id, o.readerId));
+  if (!r) return { result: "no_reader" as const };
+  const [p] = await db.select({ id: coinProducts.id }).from(coinProducts).where(eq(coinProducts.creemProductId, o.creemProductId)).limit(1);
+  if (!p) return { result: "unknown_product" as const };
+  const res = await creditPurchase({
+    readerId: o.readerId,
+    productId: p.id,
+    store: WEB_STORE,
+    storeTransactionId: o.transactionId,
+    paid: { currency: o.currency, amountMinor: o.amountMinor },
+    raw: { ...o.raw, creemOrderId: o.orderId },
+  });
+  return { result: res.duplicate ? ("duplicate" as const) : ("ok" as const), credited: res.credited };
 }
 
 /** 웹 결제 완료 기록 (결제 내역 화면·법정 보관용). 같은 거래는 한 번만 적어요. */
