@@ -3,7 +3,10 @@
 import pytest
 
 from noriva_worker.author import (
+    MAX_DRAFT,
+    PRESETS,
     author_block,
+    presets_for,
     author_of,
     clean_author,
     fingerprint,
@@ -140,7 +143,8 @@ class Writer:
     def json(self, system, task, schema, effort=None, max_tokens=32000):
         self.jsons.append(task)
         if "candidates" in schema["properties"]:
-            cands = [{**AUTHOR, "name": f"후보{i}"} for i in range(3)]
+            m = __import__("re").search(r"후보 (\d+)개", task)
+            cands = [{**AUTHOR, "preset": "", "name": f"후보{len(self.jsons)}-{i}"} for i in range(int(m.group(1)) if m else 3)]
             return JSONResult(data={"scene": {"title": "문 앞", "summary": "주인공이 빈집에 들어간다."}, "candidates": cands}, result=res())
         if "revised" in schema["properties"]:
             return JSONResult(data={"revised": PRESENT, "changes": [], "warnings": [], "summary": "ok"}, result=res())
@@ -263,3 +267,84 @@ def test_author_style_job_saves_draft_and_resumes_after_crash(store):
     assert row["brief"]["voice"]["level"] == 3  # 다른 설정은 그대로
     n = c.execute("select count(*) as n from cost_ledger where job_id=%s", (job["id"],)).fetchone()["n"]
     assert n >= 2
+
+
+# ── 장르별 개성 카드 (대표 요청 2026-12-12) ──
+
+
+def test_presets_same_file_as_web_and_cover_every_genre():
+    from pathlib import Path
+
+    from noriva_worker.genre import GENRE_MOOD
+
+    web = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "author-presets.json"
+    mine = Path(__file__).resolve().parents[1] / "noriva_worker" / "author_presets.json"
+    assert web.read_text(encoding="utf-8") == mine.read_text(encoding="utf-8")
+    assert set(PRESETS["genres"]) == set(GENRE_MOOD)
+    keys = [c["key"] for cards in [*PRESETS["genres"].values(), PRESETS["fallback"]] for c in cards]
+    assert len(keys) == len(set(keys))
+    for cards in PRESETS["genres"].values():
+        assert len(cards) >= 5 and all(c["name"] and c["pitch"] and c["hint"] for c in cards)
+    assert presets_for("로판")[0]["key"].startswith("rf-") and presets_for("우주 SF") == PRESETS["fallback"]
+
+
+def test_picked_cards_make_that_many_candidates_in_order():
+    keys = [c["key"] for c in presets_for("코믹")[:5]]
+    w = Writer()
+    state, costs = run_author_style(actx(presets=keys), w, None, lambda st: None)
+    assert [c["preset"] for c in state["candidates"]] == keys
+    assert len(w.writes) == 5 and len(costs) == 6  # 설계 1 + 시험 문단 5
+    assert "대표가 고른 개성 카드" in w.jsons[0] and presets_for("코믹")[0]["name"] in w.jsons[0]
+
+
+def test_no_cards_picks_three_from_genre_and_sample_counts_as_one():
+    w = Writer()
+    state, _ = run_author_style(actx(), w, None, lambda st: None)
+    assert len(state["candidates"]) == 3 and "이 장르의 개성 카드" in w.jsons[0] and "서로 가장 다른 3개" in w.jsons[0]
+    w2 = Writer()
+    keys = [c["key"] for c in presets_for("코믹")]
+    state2, _ = run_author_style(actx(presets=keys, sample="내 글이다."), w2, None, lambda st: None)
+    assert len(state2["candidates"]) == 5  # 대표의 글 1 + 카드 4 (한 번에 5개까지)
+    assert state2["candidates"][0]["preset"] == "sample" and [c["preset"] for c in state2["candidates"][1:]] == keys[:4]
+
+
+def test_append_keeps_old_candidates_and_scene_and_writes_only_new():
+    old = [{**AUTHOR, "name": f"예전{i}", "passage": "예전 문단", "match": None} for i in range(3)]
+    keep = {"scene": {"title": "문 앞", "summary": "빈집"}, "candidates": old}
+    keys = [c["key"] for c in presets_for("코믹")[:2]]
+    w = Writer()
+    state, costs = run_author_style(actx(presets=keys, keep=keep), w, None, lambda st: None)
+    assert state["candidates"][:3] == old and len(state["candidates"]) == 5
+    assert state["scene"] == {"title": "문 앞", "summary": "빈집"}
+    assert len(w.writes) == 2 and len(costs) == 3
+    assert "이미 만든 후보" in w.jsons[0] and "예전0" in w.jsons[0]
+    # 카드 없이 더 만들면 이미 쓴 카드는 빼고 골라요
+    used = [{**AUTHOR, "name": "쓴 카드", "passage": "p", "preset": presets_for("코믹")[0]["key"]}]
+    w3 = Writer()
+    run_author_style(actx(keep={"scene": keep["scene"], "candidates": used}), w3, None, lambda st: None)
+    assert presets_for("코믹")[0]["name"] not in w3.jsons[0].split("## 이 장르의 개성 카드")[1].split("## 이미")[0]
+    # 쌓인 후보가 상한에 가까우면 남은 자리만큼만 만들어요
+    many = {"scene": keep["scene"], "candidates": [{**AUTHOR, "name": f"x{i}", "passage": "p"} for i in range(MAX_DRAFT - 1)]}
+    w2 = Writer()
+    state2, _ = run_author_style(actx(presets=keys, keep=many), w2, None, lambda st: None)
+    assert len(state2["candidates"]) == MAX_DRAFT and len(w2.writes) == 1
+
+
+def test_author_style_append_job_keeps_previous_draft(store):
+    c = store.conn
+    prev = {"jobId": "old", "scene": {"title": "문 앞", "summary": "빈집"}, "candidates": [{**AUTHOR, "name": "예전", "passage": "예전 문단"}], "done": True, "at": "x"}
+    sid = c.execute(
+        "insert into series (slug, title, genre, format, brief) values (%s, '시험', '코믹', 'novel', %s) returning id",
+        (f"a-{uuid.uuid4().hex[:8]}", Jsonb({"ageRating": "15", "authorStyleDraft": prev})),
+    ).fetchone()["id"]
+    c.execute("insert into artifacts (series_id, stage, status, body) values (%s, 'concept', 'approved', %s)", (sid, Jsonb({"markdown": "# 빈집"})))
+    key = presets_for("코믹")[0]["key"]
+    job = c.execute(
+        "insert into jobs (type, series_id, status, attempts, payload) values ('author_style', %s, 'running', 1, %s) returning *",
+        (sid, Jsonb({"presets": [key], "append": True})),
+    ).fetchone()
+    w = Writer()
+    process(store, job, Tools(writer=w), cfg())
+    d = c.execute("select brief->'authorStyleDraft' as d from series where id=%s", (sid,)).fetchone()["d"]
+    assert [x["name"] for x in d["candidates"]][0] == "예전" and len(d["candidates"]) == 2
+    assert d["candidates"][1]["preset"] == key and d["scene"]["title"] == "문 앞" and len(w.writes) == 1

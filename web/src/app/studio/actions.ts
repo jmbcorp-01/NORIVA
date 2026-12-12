@@ -35,7 +35,7 @@ import { setScoutAuto } from "@/lib/scout-auto";
 import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
 import { cleanVoice, clampLevel, type VoiceStyle } from "@/lib/voice";
-import { cleanAuthor } from "@/lib/author";
+import { AUTHOR_MAX_DRAFT, AUTHOR_MAX_PER_RUN, cleanAuthor, presetByKey } from "@/lib/author";
 import { cleanTags } from "@/lib/labels";
 
 /** 새 작품 판매 기본값. 무료 회차는 새 작품 화면에서 적은 값 > 판매 관리의 기본값 > 정책표 기본값 */
@@ -1433,13 +1433,14 @@ export async function publishEasyVersion(formData: FormData) {
 
 const authorPath = (seriesId: string) => `/studio/series/${seriesId}/author`;
 
-/** 작가 스타일 후보 3개와 같은 장면 시험 문단을 만들어요 (약 $0.2~0.3). 기획안이 승인돼 있어야 해요 */
+/** 작가 스타일 후보와 같은 장면 시험 문단을 만들어요. 장르별 개성 카드를 1~5개 고르면 그만큼, 안 고르면 3개 (3개면 약 $0.2~0.3).
+ * append=1이면 지난 후보는 남기고 새 후보만 더해요. 기획안이 승인돼 있어야 해요 */
 export async function startAuthorStyle(formData: FormData) {
   await requireOwner();
   const seriesId = String(formData.get("seriesId"));
   const path = authorPath(seriesId);
   try {
-    const [s] = await db.select({ format: schema.series.format }).from(schema.series).where(eq(schema.series.id, seriesId));
+    const [s] = await db.select({ format: schema.series.format, brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId));
     if (!s) throw new StudioError("작품을 찾을 수 없어요");
     if (s.format !== "novel") throw new StudioError("작가 스타일은 웹소설 작품에서 정해요");
     const [concept] = await db
@@ -1462,7 +1463,16 @@ export async function startAuthorStyle(formData: FormData) {
     if (busy.length) throw new StudioError("후보를 만드는 중이에요. 1~3분 뒤 이 화면이 저절로 바뀌어요");
     const direction = String(formData.get("direction") ?? "").trim().slice(0, 500);
     const sample = String(formData.get("sample") ?? "").trim().slice(0, 3000);
-    await enqueueJob({ type: "author_style", seriesId, payload: { direction, sample } });
+    const presets = [...new Set(formData.getAll("presets").map(String))].filter((k) => presetByKey(k));
+    if (presets.length + (sample ? 1 : 0) > AUTHOR_MAX_PER_RUN) {
+      throw new StudioError(`한 번에 후보 ${AUTHOR_MAX_PER_RUN}개까지 만들 수 있어요${sample ? " (내 글 후보 1개 포함)" : ""}. 카드를 줄여 주세요`);
+    }
+    const kept = s.brief.authorStyleDraft?.candidates?.length ?? 0;
+    const append = formData.get("append") === "1" && kept > 0;
+    if (append && kept >= AUTHOR_MAX_DRAFT) {
+      throw new StudioError(`후보는 ${AUTHOR_MAX_DRAFT}개까지 쌓을 수 있어요. '지금 후보에 더하기'를 끄고 새로 만들어 주세요`);
+    }
+    await enqueueJob({ type: "author_style", seriesId, payload: { direction, sample, presets, append } });
   } catch (e) {
     back(path, e);
   }

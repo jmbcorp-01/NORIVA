@@ -7,6 +7,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { ErrorNotice } from "@/components/error-notice";
 import { JobProgressBar } from "@/components/job-progress";
 import { Badge, Button, Card, Input, Label, LinkButton, Notice, PageHeader, Textarea, cx } from "@/components/ui";
+import { AuthorMakeForm } from "./make-form";
 import {
   AUTHOR_JOB_COST,
   AUTHOR_TEXT_FIELDS,
@@ -18,11 +19,13 @@ import {
   POV_HINT,
   POV_LABEL,
   POV_SHORT,
+  presetByKey,
+  presetsFor,
   TENSE_LABEL,
 } from "@/lib/author";
 import { AGE_RATING } from "@/lib/labels";
 import { typicalSeconds, type JobView } from "@/lib/progress";
-import { clearAuthorStyle, pickAuthorStyle, saveAuthorStyle, startAuthorStyle } from "../../../../actions";
+import { clearAuthorStyle, pickAuthorStyle, saveAuthorStyle } from "../../../../actions";
 import { AuthorMatchCard } from "../../author-views";
 
 const SAVED: Record<string, string> = {
@@ -31,7 +34,7 @@ const SAVED: Record<string, string> = {
   cleared: "작가 스타일을 뺐어요. 다음 회차부터 예전처럼 공통 문체 규칙으로 써요.",
 };
 
-/** 웹소설 작가 스타일: 후보 3개를 같은 장면으로 비교해 고르고, 설계서를 직접 고쳐요 (docs/08). */
+/** 웹소설 작가 스타일: 장르별 개성 카드로 후보를 만들어 같은 장면으로 비교해 고르고, 설계서를 직접 고쳐요 (docs/08). */
 export default async function AuthorPage({
   params,
   searchParams,
@@ -74,8 +77,9 @@ export default async function AuthorPage({
     .where(and(eq(schema.artifacts.seriesId, id), eq(schema.artifacts.stage, "manuscript")))
     .limit(1);
   const candidates = (draft?.candidates ?? []) as AuthorCandidate[];
-  // 새 후보를 만드는 동안에는 예전 후보를 숨겨요 (새 후보가 저장되면 바로 보여요)
-  const showDraft = candidates.length > 0 && (!busy || draft?.jobId === job?.id);
+  // 새로 만드는 동안에는 예전 후보를 숨겨요 (새 후보가 저장되면 바로 보여요). '지금 후보에 더하기'면 그대로 보여요
+  const appending = busy && !!(job?.payload as { append?: boolean } | null)?.append;
+  const showDraft = candidates.length > 0 && (!busy || draft?.jobId === job?.id || appending);
 
   return (
     <>
@@ -109,8 +113,8 @@ export default async function AuthorPage({
           </p>
           <ol className="mt-4 grid gap-2 text-[13px] sm:grid-cols-3">
             {[
-              ["1", "후보 만들기", `서로 다른 문체 후보 3개를 만들어요 (${AUTHOR_JOB_COST})`],
-              ["2", "같은 장면 읽고 고르기", "세 후보가 같은 장면을 써요. 읽어 보고 마음에 드는 목소리를 골라요"],
+              ["1", "개성 카드 고르기", `${s.genre ? `${s.genre} ` : ""}장르에 맞춘 카드 중 1~5개를 골라요. 안 고르면 서로 다른 3개 (${AUTHOR_JOB_COST})`],
+              ["2", "같은 장면 읽고 고르기", "후보들이 같은 장면을 써요. 읽어 보고 마음에 드는 목소리를 골라요. 모자라면 후보를 더 만들어요"],
               ["3", "필요하면 고치기", "고른 설계서의 시점, 리듬, 예시 문단을 직접 다듬어요"],
             ].map(([n, t, d]) => (
               <li key={n} className="rounded-[5px] border border-line px-3.5 py-3">
@@ -131,7 +135,7 @@ export default async function AuthorPage({
         <Card className="mb-6 px-5 py-4">
           <p className="mb-2 text-[13.5px] font-medium">작가 스타일 후보 만드는 중</p>
           <JobProgressBar job={job as JobView} typical={typical.author_style} />
-          <p className="mt-2 text-[12px] text-ink-faint">후보 설계 → 시험 문단 세 편 순서로 써요. 다 쓴 후보부터 아래에 바로 보여요.</p>
+          <p className="mt-2 text-[12px] text-ink-faint">후보 설계 → 후보마다 시험 문단 순서로 써요. 다 쓴 후보부터 아래에 바로 보여요.</p>
         </Card>
       ) : null}
       {job?.status === "failed" ? <Notice tone="plum">후보 만들기가 멈췄어요: {job.error}. 이미 쓴 후보는 아래에 남아 있어요.</Notice> : null}
@@ -151,7 +155,7 @@ export default async function AuthorPage({
               참고: 지금 작품들은 {HOUSE_STYLE.pov} · {HOUSE_STYLE.tense} · 문장 {HOUSE_STYLE.avg}
             </p>
           </div>
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {candidates.map((c, i) => (
               <CandidateCard key={i} c={c} i={i} seriesId={id} chosen={!!author && author.name === c.name} pending={busy && !c.passage && !c.passage_error} />
             ))}
@@ -164,32 +168,25 @@ export default async function AuthorPage({
           <Card id="make" className="h-fit px-5 py-5">
             <h2 className="text-[14px] font-semibold">{candidates.length ? "새 후보 만들기" : "후보 만들기"}</h2>
             <p className="mb-4 mt-1 text-[12px] text-ink-soft">
-              승인한 기획·스토리·인물을 읽고 서로 다른 후보 3개를 설계한 뒤, 같은 장면을 세 문체로 700~900자씩 써요. {AUTHOR_JOB_COST}.
-              {candidates.length ? " 새로 만들면 지금 후보는 사라져요 (정한 작가 스타일은 그대로)." : ""}
+              승인한 기획·스토리·인물을 읽고, 고른 개성 카드마다 후보를 설계한 뒤 같은 장면을 후보마다 700~900자씩 써요. 후보 하나에 시험 문단 값 약 $0.05~0.07이 더 들어요.
             </p>
             {!has("concept") ? (
               <p className="text-[12.5px] text-plum">① 기획안을 먼저 승인해 주세요.</p>
             ) : (
-              <form action={startAuthorStyle} className="space-y-4">
-                <input type="hidden" name="seriesId" value={id} />
+              <>
                 {!has("story") || !has("characters") ? (
                   <p className="text-[12px] text-ochre">② 스토리와 ③ 인물까지 승인한 뒤에 만들면 시험 장면에 실제 인물과 사건이 들어가 비교하기 좋아요.</p>
                 ) : null}
-                <label className="block">
-                  <Label hint="비워도 돼요">바라는 방향</Label>
-                  <Input name="direction" className="w-full" placeholder="예: 1인칭으로 가볍게 / 사극 말맛을 살려서 / 건조하고 서늘하게" />
-                </label>
-                <details className="rounded-[5px] border border-line px-3 py-2.5">
-                  <summary className="cursor-pointer text-[13px] font-medium">내 글에서 뽑기 (선택)</summary>
-                  <p className="mt-2 text-[12px] text-ink-soft">
-                    대표가 직접 쓴 글을 붙이면 첫 번째 후보를 그 글의 시점·리듬·말투로 만들어요. 내용은 쓰지 않아요. 다른 작가의 글(특히 살아 있는 작가의 작품)은 넣지 마세요.
-                  </p>
-                  <Textarea name="sample" rows={6} className="mt-2" placeholder="3,000자까지" />
-                </details>
-                <Button type="submit" variant={author ? "quiet" : "seal"} disabled={busy}>
-                  {busy ? "만드는 중…" : `후보 3개 만들기 · ${AUTHOR_JOB_COST}`}
-                </Button>
-              </form>
+                <AuthorMakeForm
+                  seriesId={id}
+                  genre={s.genre ?? ""}
+                  presets={presetsFor(s.genre)}
+                  existing={candidates.length}
+                  used={candidates.map((c) => c.preset ?? "").filter(Boolean)}
+                  busy={busy}
+                  quiet={!!author}
+                />
+              </>
             )}
           </Card>
 
@@ -257,6 +254,9 @@ function CandidateCard({ c, i, seriesId, chosen, pending }: { c: AuthorCandidate
           {chosen ? <Badge tone="pine">지금 쓰는 스타일</Badge> : null}
         </div>
         {c.pitch ? <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">{c.pitch}</p> : null}
+        {c.preset ? (
+          <p className="mt-1 text-[11.5px] text-ink-faint">출발 카드: {c.preset === "sample" ? "내 글에서 뽑음" : (presetByKey(c.preset)?.name ?? c.preset)}</p>
+        ) : null}
         <div className="mt-2 flex flex-wrap gap-1">
           <Badge tone="indigo">{POV_SHORT[c.pov] ?? c.pov}</Badge>
           <Badge tone="indigo">{c.tense === "present" ? "현재형" : "과거형"}</Badge>
