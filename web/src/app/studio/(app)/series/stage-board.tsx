@@ -33,6 +33,8 @@ import { voiceOf, type Analysis } from "@/lib/voice";
 import { type FlowScore, flowTone, isFlowScore } from "@/lib/flow-score";
 import { isAuthorMatch } from "@/lib/author";
 import { AuthorMatchCard } from "./author-views";
+import { ConceptChosen, ConceptPicker, chosenOf } from "./concept-view";
+import { splitConcept } from "@/lib/concept-options";
 
 type Props = {
   stages: Stage[];
@@ -109,6 +111,9 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
         const editable = a && a.status !== "generating";
         const markdown = typeof a?.body?.markdown === "string" ? (a.body.markdown as string) : null;
         const open = stage === openStage || state === "pending_review" || state === "stale" || state === "failed";
+        // ① 장르·소재: 기획안이 안별로 나뉘면 카드로 보여 주고 하나를 골라 확정해요
+        const concept = stage === "concept" && reviewable && markdown !== null ? splitConcept(markdown) : null;
+        const chosen = stage === "concept" ? chosenOf(a?.body) : null;
         return (
           <li key={stage} id={`stage-${stage}`} className="scroll-mt-4">
             <Card className={state === "locked" ? "opacity-60" : ""}>
@@ -214,7 +219,8 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
                         {isFlowScore(field(a.body, "flow")) ? <FlowCard f={field(a.body, "flow") as FlowScore} /> : null}
                         {isAuthorMatch(field(a.body, "author_match")) ? <AuthorMatchCard m={field(a.body, "author_match") as AuthorMatch} /> : null}
                         <TextChecks checks={a.body.checks as TextCheck | undefined} />
-                        <ArtifactView body={a.body} markdown={markdown} />
+                        {chosen ? <ConceptChosen chosen={chosen} all={typeof a.body.all_options === "string" ? a.body.all_options : undefined} /> : null}
+                        {concept ? <ConceptPicker parsed={concept} artifactId={a.id} back={back} /> : <ArtifactView body={a.body} markdown={markdown} />}
                       </>
                     )
                   ) : null}
@@ -230,13 +236,15 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
 
                   {reviewable ? (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                      <form action={decideArtifact}>
-                        <Hidden back={back} artifactId={a.id} />
-                        <input type="hidden" name="decision" value="approve" />
-                        <Button variant="seal" type="submit">
-                          승인
-                        </Button>
-                      </form>
+                      {concept ? null : (
+                        <form action={decideArtifact}>
+                          <Hidden back={back} artifactId={a.id} />
+                          <input type="hidden" name="decision" value="approve" />
+                          <Button variant="seal" type="submit">
+                            승인
+                          </Button>
+                        </form>
+                      )}
                       <form action={decideArtifact} className="flex min-w-[260px] flex-1 items-center gap-2">
                         <Hidden back={back} artifactId={a.id} />
                         <input type="hidden" name="decision" value="reject" />

@@ -2,6 +2,7 @@
 
 import { seriesTabHref } from "@/lib/series-tabs";
 import { applyFields } from "@/lib/artifact-fields";
+import { chosenMarkdown, splitConcept } from "@/lib/concept-options";
 
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
@@ -891,6 +892,35 @@ export async function decideArtifact(formData: FormData) {
       }
       await editArtifact(id, owner.email, body, note);
     } else throw new StudioError("알 수 없는 결정이에요");
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(path);
+}
+
+/** ① 장르·소재: 에이전트가 쓴 기획안 중 하나를 골라 그 안만 남겨 승인해요. 처음 받은 글 전체는 결과에 같이 남겨요. */
+export async function pickConcept(formData: FormData) {
+  const owner = await requireOwner();
+  const path = String(formData.get("back"));
+  const id = String(formData.get("artifactId"));
+  const key = String(formData.get("key") ?? "");
+  try {
+    const [a] = await db.select().from(schema.artifacts).where(eq(schema.artifacts.id, id));
+    if (!a || a.stage !== "concept") throw new StudioError("기획안을 찾을 수 없어요");
+    if (a.status !== "pending_review" && a.status !== "stale") throw new StudioError("이미 확정했거나 아직 만들고 있는 기획안이에요");
+    const body = a.body as Record<string, unknown>;
+    const all = typeof body.markdown === "string" ? body.markdown : "";
+    const parsed = splitConcept(all);
+    const md = parsed ? chosenMarkdown(parsed, key) : null;
+    const option = parsed?.options.find((o) => o.key === key);
+    if (!md || !option) throw new StudioError("고른 기획안을 찾지 못했어요. '직접 고치기'로 정해 주세요");
+    await editArtifact(
+      id,
+      owner.email,
+      { ...body, markdown: md, chosen: { key, title: option.title }, all_options: all },
+      `기획안 ${key}${option.title ? ` '${option.title}'` : ""} 선택`,
+    );
   } catch (e) {
     back(path, e);
   }

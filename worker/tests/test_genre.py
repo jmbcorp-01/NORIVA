@@ -153,6 +153,8 @@ def test_concept_task_asks_for_a_core_question_from_the_genre():
     for fmt in ("novel", "webtoon"):
         t = render_task("concept", ctx(series=series(fmt=fmt)))
         assert "중심 질문" in t and "두 사람을 엮는 장치" in t
+        # 스튜디오가 안별 카드로 나눠 하나를 골라 확정할 수 있게 제목 모양을 고정해요
+        assert "'## 기획안 A: 제목'" in t and "## 추천안" in t
 
 
 def test_every_listed_genre_has_a_core_question():
