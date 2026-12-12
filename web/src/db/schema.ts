@@ -176,7 +176,8 @@ export type AuthorStyle = {
   at?: string;
 };
 export type AuthorMatch = { total: number; items: { key: string; label: string; score: number; max: number; note: string }[]; tics: Record<string, number>; author: string };
-export type AuthorCandidate = AuthorStyle & { passage?: string; passage_error?: string; match?: AuthorMatch | null };
+/** preset: 출발한 장르별 개성 카드 key ('sample' = 대표의 글에서 뽑음) */
+export type AuthorCandidate = AuthorStyle & { passage?: string; passage_error?: string; match?: AuthorMatch | null; preset?: string };
 export type AuthorStyleDraft = {
   jobId: string;
   scene: { title: string; summary: string };

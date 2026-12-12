@@ -10,13 +10,17 @@
 - 결과 글의 '문체 지문'을 코드로 재서 설계서와 얼마나 맞는지(문체 일치도 /100) 보여 줘요. 돈이 들지 않아요
 - 설계서가 없는 작품(이미 연재 중인 작품)은 예전과 똑같이 만들어요 (대표 결정 2026-12-07: 신규 작품부터)
 
-후보 만들기(작업 'author_style'): 서로 다른 스타일 후보 3개 → 같은 장면을 세 스타일로 시험 문단 → 대표가 고름.
+후보 만들기(작업 'author_style'): 장르별 개성 카드(author_presets.json, 웹과 같은 파일)에서 대표가 고른 1~5개
+(안 고르면 이 장르 카드 중 서로 다른 3개)로 후보를 설계 → 같은 장면을 후보마다 시험 문단 → 대표가 고름.
+'후보 더 만들기'(payload.append)는 지난 후보와 시험 장면을 그대로 두고 새 후보만 붙여요 (대표 요청 2026-12-12).
 후보 설계(호출 1번)와 시험 문단(후보마다 1번)은 나올 때마다 바로 저장하고, 다시 시작하면 남은 것만 써요 (CLAUDE.md 1-1).
 """
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Any, Callable
 
 from .llm import TruncatedError
@@ -388,9 +392,35 @@ AUTHOR_FIELDS = {
 CANDIDATES_SCHEMA = _obj(
     {
         "scene": _obj({"title": _STR, "summary": _STR}),
-        "candidates": _arr(_obj(AUTHOR_FIELDS)),
+        "candidates": _arr(_obj({"preset": _STR, **AUTHOR_FIELDS})),
     }
 )
+
+# ── 장르별 개성 카드 (웹 web/src/lib/author-presets.json과 같은 파일) ──
+
+PRESETS: dict[str, Any] = json.loads((Path(__file__).parent / "author_presets.json").read_text(encoding="utf-8"))
+MAX_PER_RUN = 5  # 한 번에 만드는 후보 수 상한 (대표의 글 후보 포함)
+MAX_DRAFT = 10  # '후보 더 만들기'로 쌓을 수 있는 후보 수 상한
+AUTO_COUNT = 3  # 카드를 고르지 않았을 때 만드는 후보 수
+
+
+def presets_for(genre: str | None) -> list[dict[str, str]]:
+    """이 장르의 개성 카드. 대표가 직접 적은 장르 이름도 가까운 기본 장르로 맞추고, 없으면 공통 카드"""
+    from .genre import _base
+
+    return PRESETS["genres"].get(_base(genre)) or PRESETS["fallback"]
+
+
+def preset_by_key(key: str) -> dict[str, str] | None:
+    for cards in [*PRESETS["genres"].values(), PRESETS["fallback"]]:
+        for c in cards:
+            if c["key"] == key:
+                return c
+    return None
+
+
+def _card_line(c: dict[str, str]) -> str:
+    return f"- [{c['key']}] {c['name']}: {c['pitch']}. 방향: {c['hint']}"
 
 AUTHOR_SYSTEM = (
     "당신은 NORIVA의 웹소설 편집장이자 문체 설계자다. NORIVA는 한국의 역사, 설화, 민속을 뿌리로 한 웹소설을 한국어로 연재한다. "
@@ -398,14 +428,15 @@ AUTHOR_SYSTEM = (
     "결과는 대표가 검토하고 고칠 수 있게 쉬운 한국어로 쓴다."
 )
 
-CANDIDATES_TASK = """# 과제: 작가 스타일 후보 3개
+CANDIDATES_TASK = """# 과제: 작가 스타일 후보 {count}개
 
-이 작품을 쓸 '작가'의 문체를 서로 확실히 다른 세 가지로 설계하라. 셋 중 하나는 장르의 정석에 가깝게, 하나는 과감하게, 하나는 그 사이로.
+이 작품을 쓸 '작가'의 문체를 서로 확실히 다른 {count}가지로 설계하라.
 지금 NORIVA 작품들은 모두 3인칭 한 사람 시점, 과거형, 서술의 70~85%가 '~었다.'로 끝나고, 문단이 두 문장 안팎이며, '고개를·손끝·숨을' 같은 몸짓으로 감정을 보인다.
 이 틀을 그대로 따르는 후보는 많아야 하나다. 시점, 시제, 서술자 태도, 리듬 가운데 적어도 두 가지가 후보마다 달라야 한다.
-{sample_rule}
+{cards}{sample_rule}{keep}
 설계서 항목 (모두 쉬운 한국어로, 구체적으로)
-- name: 스타일 이름 (예: '투덜대는 1인칭 현재형'. 사람 이름이 아니다)
+- preset: 이 후보가 출발한 개성 카드의 key (대표의 글에서 뽑은 후보는 sample)
+- name: 스타일 이름 (예: '투덜대는 1인칭 현재형'. 사람 이름이 아니다. 카드 이름을 그대로 써도 된다)
 - pitch: 한 줄 소개 (독자가 읽으며 받는 느낌)
 - pov: first(1인칭) / third(3인칭 한 사람 시점) / third_multi(3인칭 여러 시점) / omniscient(전지적)
 - tense: past / present
@@ -422,9 +453,9 @@ CANDIDATES_TASK = """# 과제: 작가 스타일 후보 3개
 - avoid: 이 작가가 쓰지 않는 표현 3~6개 (위의 흔한 틀에서 고른다)
 - metrics: 서술 문장 리듬 목표값. avg_lo~avg_hi(서술 문장 평균 글자 수), short_max(20자 이하 짧은 문장 비율 상한 %), past_max('~었다.' 끝맺음 비율 상한 %. 현재형이면 20 이하),
   dialogue_lo~dialogue_hi(대사 줄 비율 %), para_lo~para_hi(문단당 평균 문장 수). 이 작가의 문체에 맞는 실제 값을 넣는다
-- 작품의 어휘 난이도({level})와 장르의 분위기({genre})는 세 후보 모두 지킨다
+- 작품의 어휘 난이도({level})와 장르의 분위기({genre})는 모든 후보가 지킨다
 
-scene: 세 후보를 비교할 '시험 장면' 하나. 승인된 스토리의 1화에서 인물의 목소리와 긴장이 함께 드러나는 장면을 골라 title과 summary(무엇이 일어나는지 3~4문장)를 적는다.
+{scene_rule}
 {direction}
 ## 작품
 - 제목: {title}
@@ -433,10 +464,13 @@ scene: 세 후보를 비교할 '시험 장면' 하나. 승인된 스토리의 1�
 - 대표 메모: {memo}
 {inputs}"""
 
+SCENE_NEW = "scene: 후보들을 비교할 '시험 장면' 하나. 승인된 스토리의 1화에서 인물의 목소리와 긴장이 함께 드러나는 장면을 골라 title과 summary(무엇이 일어나는지 3~4문장)를 적는다."
+SCENE_KEEP = "scene: 시험 장면은 이미 정해져 있다. 아래 값을 그대로 적는다.\n- title: {title}\n- summary: {summary}"
+
 PASSAGE_TASK = """# 과제: 작가 스타일 시험 문단
 
 아래 '작가 스타일 설계서'의 목소리로 '시험 장면'을 웹소설 본문으로 써라. 공백 포함 700~900자.
-대표가 세 후보를 같은 장면으로 비교해서 고를 것이다. 설계서의 시점, 시제, 서술자 태도, 리듬 목표값, 대사 비중, 서명 기법이 한눈에 드러나게 쓴다.
+대표가 여러 후보를 같은 장면으로 비교해서 고를 것이다. 설계서의 시점, 시제, 서술자 태도, 리듬 목표값, 대사 비중, 서명 기법이 한눈에 드러나게 쓴다.
 제목, 설명, 메모 없이 본문만 쓴다. 대사는 따옴표로 줄을 바꾼다. 승인된 인물 이름과 설정을 따른다.
 
 ## 작가 스타일 설계서
@@ -458,13 +492,32 @@ def _inputs(ctx: dict[str, Any], limit: int) -> str:
     return "".join(f"\n## 승인된 앞 단계: {label}\n{text[:limit]}\n" for label, text in ctx.get("inputs") or [])
 
 
+def plan_candidates(ctx: dict[str, Any]) -> tuple[list[dict[str, str]], bool, int]:
+    """(대표가 고른 카드, 대표의 글 후보가 있는지, 만들 후보 수). 카드를 안 고르면 장르 카드 중 자동으로 AUTO_COUNT개.
+    '후보 더 만들기'면 쌓인 후보와 합쳐 MAX_DRAFT를 넘지 않게 줄여요."""
+    sample = bool((ctx.get("sample") or "").strip())
+    picked: list[dict[str, str]] = []
+    for k in ctx.get("presets") or []:
+        c = preset_by_key(str(k))
+        if c and c not in picked:
+            picked.append(c)
+    picked = picked[: MAX_PER_RUN - (1 if sample else 0)]
+    count = len(picked) + (1 if sample else 0) if picked else AUTO_COUNT
+    room = MAX_DRAFT - len(((ctx.get("keep") or {}).get("candidates")) or [])
+    count = max(1, min(count, room))
+    if picked and len(picked) + (1 if sample else 0) > count:
+        picked = picked[: max(0, count - (1 if sample else 0))]
+    return picked, sample, count
+
+
 def run_author_style(
     ctx: dict[str, Any],
     writer: Any,
     saved: dict[str, Any] | None,
     save: Callable[[dict[str, Any]], None],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """후보 3개를 설계하고(저장), 같은 장면을 후보마다 시험 문단으로 써요(한 개마다 저장). 저장된 것은 다시 쓰지 않아요."""
+    """후보를 설계하고(저장), 같은 장면을 후보마다 시험 문단으로 써요(한 개마다 저장). 저장된 것은 다시 쓰지 않아요.
+    ctx['presets']: 대표가 고른 개성 카드 key, ctx['keep']: '후보 더 만들기'로 남겨 둘 지난 후보와 시험 장면."""
     from .voice import LEVELS, clamp_level, voice_of
 
     s = ctx["series"]
@@ -476,13 +529,45 @@ def run_author_style(
     if not state.get("candidates"):
         _report(ctx, "작가 스타일 후보 설계 중")
         sample = (ctx.get("sample") or "").strip()
+        keep = ctx.get("keep") or {}
+        kept = [c for c in keep.get("candidates") or [] if isinstance(c, dict) and c.get("name")]
+        kept_scene = keep.get("scene") if kept and isinstance(keep.get("scene"), dict) and keep["scene"].get("title") else None
+        if not kept_scene:
+            kept = []
+        picked, has_sample, count = plan_candidates({**ctx, "keep": {"candidates": kept}})
+        n_cards = count - (1 if has_sample else 0)
+        if picked:
+            cards = "\n## 대표가 고른 개성 카드 (카드 하나에 후보 하나, 이 순서대로)\n" + "\n".join(_card_line(c) for c in picked) + (
+                "\n카드의 방향(시점, 시제, 리듬, 서명 기법)을 지키되 이 작품의 인물, 세계, 장르에 맞게 구체화한다.\n"
+            )
+        elif n_cards > 0:
+            used = {c.get("preset") for c in kept}
+            pool = [c for c in presets_for(s.get("genre")) if c["key"] not in used]
+            pool = pool if len(pool) >= n_cards else presets_for(s.get("genre"))
+            cards = (
+                "\n## 이 장르의 개성 카드\n" + "\n".join(_card_line(c) for c in pool) +
+                f"\n이 카드들 가운데 이 작품에 어울리고 서로 가장 다른 {n_cards}개를 골라 출발점으로 삼는다. "
+                "카드의 방향을 지키되 이 작품의 인물, 세계, 장르에 맞게 구체화한다.\n"
+            )
+        else:
+            cards = ""
         task = CANDIDATES_TASK.format(
+            count=count,
+            cards=cards,
             sample_rule=(
-                "\n첫 번째 후보는 아래 '대표의 글'에서 시점, 시제, 리듬, 서술자 태도를 뽑아 만든다(내용은 쓰지 않는다). 나머지 둘은 그것과 다르게.\n"
+                "\n첫 번째 후보는 아래 '대표의 글'에서 시점, 시제, 리듬, 서술자 태도를 뽑아 만든다(내용은 쓰지 않는다). 나머지는 그것과 다르게.\n"
                 f"## 대표의 글\n```\n{sample[:3000]}\n```\n"
             )
-            if sample
+            if has_sample
             else "",
+            keep=(
+                "\n## 이미 만든 후보 (이것들과 겹치지 않게 새로 설계한다)\n"
+                + "\n".join(f"- {c['name']}: {c.get('pitch') or ''} ({POV.get(c.get('pov'), '')}, {TENSE.get(c.get('tense'), '')})" for c in kept)
+                + "\n"
+            )
+            if kept
+            else "",
+            scene_rule=SCENE_KEEP.format(**kept_scene) if kept_scene else SCENE_NEW,
             level=level,
             genre=s.get("genre") or "",
             direction=f"\n## 대표가 바라는 방향 (가장 우선)\n{ctx['direction']}\n" if ctx.get("direction") else "",
@@ -491,15 +576,32 @@ def run_author_style(
             memo=brief.get("memo") or "",
             inputs=_inputs(ctx, 6000),
         )
-        r = writer.json(AUTHOR_SYSTEM, task, CANDIDATES_SCHEMA, effort="medium", max_tokens=12000)
+        r = writer.json(AUTHOR_SYSTEM, task, CANDIDATES_SCHEMA, effort="medium", max_tokens=min(24000, 4000 + 3000 * count))
         costs.append(r.result.cost_entry())
         data = r.data if isinstance(r.data, dict) else {}
-        cands = [c for c in (clean_author(x) for x in data.get("candidates") or []) if c][:3]
+        raw = [x for x in data.get("candidates") or [] if isinstance(x, dict)][:count]
+        cands = []
+        known = {c["key"] for c in presets_for(s.get("genre"))} | {c["key"] for c in picked}
+        for i, x in enumerate(raw):
+            c = clean_author(x)
+            if not c:
+                continue
+            key = str(x.get("preset") or "").strip()
+            if has_sample and i == 0:
+                key = "sample"
+            elif picked and i - (1 if has_sample else 0) < len(picked):
+                key = picked[i - (1 if has_sample else 0)]["key"]
+            if key == "sample" or key in known:
+                c["preset"] = key
+            cands.append(c)
         if not cands:
             raise ValueError("작가 스타일 후보를 받지 못했어요. 잠시 뒤 다시 눌러 주세요.")
-        scene = data.get("scene") if isinstance(data.get("scene"), dict) else {}
-        state["scene"] = {"title": str(scene.get("title") or "1화의 한 장면")[:80], "summary": str(scene.get("summary") or "")[:600]}
-        state["candidates"] = cands
+        if kept_scene:
+            state["scene"] = {"title": str(kept_scene["title"])[:80], "summary": str(kept_scene.get("summary") or "")[:600]}
+        else:
+            scene = data.get("scene") if isinstance(data.get("scene"), dict) else {}
+            state["scene"] = {"title": str(scene.get("title") or "1화의 한 장면")[:80], "summary": str(scene.get("summary") or "")[:600]}
+        state["candidates"] = kept + cands
         save(state)
     total = len(state["candidates"])
     for i, c in enumerate(state["candidates"]):

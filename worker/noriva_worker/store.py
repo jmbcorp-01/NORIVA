@@ -489,9 +489,16 @@ class Store:
         payload = job.get("payload") or {}
         ctx["direction"] = str(payload.get("direction") or "").strip()[:500]
         ctx["sample"] = str(payload.get("sample") or "").strip()[:3000]
+        ctx["presets"] = [str(k) for k in (payload.get("presets") or []) if k][:10]
         ctx["job_id"] = str(job["id"])
         prev = (ctx["series"].get("brief") or {}).get("authorStyleDraft") or {}
         ctx["saved"] = prev if prev.get("jobId") == str(job["id"]) else {}
+        # '후보 더 만들기': 지난 후보와 시험 장면은 그대로 두고 새 후보만 붙여요 (지난 후보의 돈을 버리지 않게)
+        ctx["keep"] = (
+            {"scene": prev.get("scene") or {}, "candidates": prev.get("candidates") or []}
+            if payload.get("append") and not ctx["saved"] and prev.get("candidates")
+            else {}
+        )
         return ctx
 
     def save_author_draft(self, job: dict[str, Any], state: dict[str, Any], done: bool = False) -> None:

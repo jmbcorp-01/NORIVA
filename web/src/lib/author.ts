@@ -1,4 +1,6 @@
 // 웹소설 작가 스타일 (docs/08 '작가 스타일'). 작업기 worker/noriva_worker/author.py와 같은 항목·범위를 써요.
+import { GENRES, matchGenre } from "./labels";
+import presetData from "./author-presets.json";
 import type { AuthorMatch, AuthorMetrics, AuthorPov, AuthorStyle, AuthorTense, SeriesBrief } from "@/db/schema";
 
 export const POV_LABEL: Record<AuthorPov, string> = {
@@ -126,5 +128,36 @@ export function isAuthorMatch(x: unknown): x is AuthorMatch {
   return !!m && typeof m.total === "number" && Array.isArray(m.items);
 }
 
-/** 후보 만들기 예상 비용 (후보 설계 1번 + 시험 문단 3번, 어림값) */
-export const AUTHOR_JOB_COST = "약 $0.2~0.3";
+/** 장르별 개성 카드 (author-presets.json, 작업기 worker/noriva_worker/author_presets.json과 같은 파일) */
+export type AuthorPreset = { key: string; name: string; pitch: string; hint: string };
+const PRESETS = presetData as { genres: Record<string, AuthorPreset[]>; fallback: AuthorPreset[] };
+/** 한 번에 만드는 후보 수 상한 (대표의 글 후보 포함), 쌓을 수 있는 후보 수 상한, 카드를 안 고르면 만드는 수. 작업기 author.py와 같아요 */
+export const AUTHOR_MAX_PER_RUN = 5;
+export const AUTHOR_MAX_DRAFT = 10;
+export const AUTHOR_AUTO_COUNT = 3;
+
+export function presetsFor(genre: string | null | undefined): AuthorPreset[] {
+  const g = (genre ?? "").trim();
+  const base = GENRES.includes(g) ? g : matchGenre(g);
+  return (base && PRESETS.genres[base]) || PRESETS.fallback;
+}
+
+export function presetByKey(key: string): AuthorPreset | undefined {
+  for (const cards of [...Object.values(PRESETS.genres), PRESETS.fallback]) {
+    const c = cards.find((x) => x.key === key);
+    if (c) return c;
+  }
+  return undefined;
+}
+
+/** 이번에 만들 후보 수: 고른 카드 + 대표의 글(있으면 1). 카드를 안 고르면 3개. 쌓인 후보가 있으면 남은 자리까지만 */
+export function authorRunCount(picked: number, sample: boolean, existing = 0): number {
+  const n = picked > 0 ? Math.min(AUTHOR_MAX_PER_RUN, picked + (sample ? 1 : 0)) : AUTHOR_AUTO_COUNT;
+  return Math.max(0, Math.min(n, AUTHOR_MAX_DRAFT - existing));
+}
+
+/** 후보 만들기 예상 비용 (후보 설계 1번 약 $0.05~0.08 + 시험 문단 후보마다 약 $0.05~0.07, 어림값) */
+export function authorJobCost(count: number): string {
+  return `약 $${(0.05 + 0.05 * count).toFixed(2)}~${(0.08 + 0.07 * count).toFixed(2)}`;
+}
+export const AUTHOR_JOB_COST = authorJobCost(AUTHOR_AUTO_COUNT);
