@@ -279,7 +279,13 @@ export class NorivaStack extends Stack {
       });
       https.addTargetGroups("WebTarget", { targetGroups: [webTarget], ...fromCloudFront });
       originReady.push(https);
-      albSg.addIngressRule(cfPeer, ec2.Port.tcp(443), "CloudFront only (HTTPS)");
+      // CloudFront 주소 목록은 규칙 자리를 많이 차지해서(약 50개) 한 방화벽(보안 그룹)에 80·443을 함께 못 넣어요.
+      // 443은 따로 만든 방화벽에 넣고 ALB에 함께 붙여요.
+      const albHttpsSg = new ec2.SecurityGroup(this, "AlbHttpsSg", { vpc, description: "NORIVA ALB HTTPS from CloudFront", allowAllOutbound: false });
+      albHttpsSg.addIngressRule(cfPeer, ec2.Port.tcp(443), "CloudFront only (HTTPS)");
+      alb.addSecurityGroup(albHttpsSg);
+      webSg.addIngressRule(albHttpsSg, ec2.Port.tcp(3000), "ALB (HTTPS) to web");
+      originReady.push(albHttpsSg);
       const originRecord = new route53.ARecord(this, "OriginA", {
         zone,
         recordName: originHost,
