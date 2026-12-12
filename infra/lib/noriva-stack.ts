@@ -240,21 +240,57 @@ export class NorivaStack extends Stack {
     const alb = new elbv2.ApplicationLoadBalancer(this, "Alb", { vpc, internetFacing: true, securityGroup: albSg });
     // CloudFront를 거친 요청만 받도록 CloudFront가 붙이는 헤더 값을 확인해요 (스택마다 고유한 값)
     const originVerify = `nv-${this.node.addr}`;
-    const listener = alb.addListener("Http", {
-      port: 80,
-      defaultAction: elbv2.ListenerAction.fixedResponse(403, { contentType: "text/plain", messageBody: "forbidden" }),
-    });
-    const webTarget = listener.addTargets("WebTarget", {
+    const forbidden = elbv2.ListenerAction.fixedResponse(403, { contentType: "text/plain", messageBody: "forbidden" });
+    const listener = alb.addListener("Http", { port: 80, defaultAction: forbidden });
+    const domain = props.domain;
+    const zone = domain ? route53.HostedZone.fromLookup(this, "Zone", { domainName: domain }) : undefined;
+    // 웹 서버 묶음. 예전 배포와 같은 이름(Http/WebTargetGroup)을 유지해서 새로 만들어지지 않게 해요.
+    const webTarget = new elbv2.ApplicationTargetGroup(listener, "WebTargetGroup", {
+      vpc,
       port: 3000,
       protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [web],
-      priority: 1,
-      conditions: [elbv2.ListenerCondition.httpHeader("x-noriva-origin", [originVerify])],
       healthCheck: { path: "/api/health", healthyHttpCodes: "200" },
       deregistrationDelay: Duration.seconds(15),
     });
-    webSg.addIngressRule(albSg, ec2.Port.tcp(3000), "ALB to web");
-    albSg.addIngressRule(cloudFrontPeer(this), ec2.Port.tcp(80), "CloudFront only");
+    const fromCloudFront = { priority: 1, conditions: [elbv2.ListenerCondition.httpHeader("x-noriva-origin", [originVerify])] };
+    webSg.addIngressRule(albSg, ec2.Port.tcp(3000), "Load balancer to target");
+    const cfPeer = cloudFrontPeer(this);
+    // CloudFront → ALB 구간 암호화 (양자내성). 도메인이 있으면 origin.도메인 주소로 HTTPS 연결을 받아요.
+    //   보안 정책 ...-Res-PQ-2025-09: TLS 1.3에서 X25519MLKEM768 같은 하이브리드 양자내성 키 교환을 쓰고,
+    //   못 쓰는 상대는 기존 방식(TLS 1.2/1.3)으로 붙어요. 독자 기기 ↔ CloudFront 구간은 AWS가 이미 양자내성으로 열어 줘요.
+    //   CloudFront는 독자가 보낸 Host(도메인, www.도메인)로 인증서를 확인하므로 세 이름을 모두 넣어요.
+    const originHost = domain ? `origin.${domain}` : undefined;
+    // CloudFront가 HTTPS 쪽으로 바꾸기 전에 인증서, 443 규칙, origin 주소가 먼저 준비되게 해요 (배포 중 끊김 방지)
+    const originReady: Construct[] = [];
+    if (domain && zone && originHost) {
+      const originCert = new acm.Certificate(this, "OriginCert", {
+        domainName: originHost,
+        subjectAlternativeNames: [domain, `www.${domain}`],
+        validation: acm.CertificateValidation.fromDns(zone),
+      });
+      const https = alb.addListener("Https", {
+        port: 443,
+        protocol: elbv2.ApplicationProtocol.HTTPS,
+        certificates: [originCert],
+        sslPolicy: elbv2.SslPolicy.TLS13_12_RES_PQ,
+        defaultAction: forbidden,
+        open: false, // 아무나 말고 CloudFront만 (아래 규칙)
+      });
+      https.addTargetGroups("WebTarget", { targetGroups: [webTarget], ...fromCloudFront });
+      originReady.push(https);
+      albSg.addIngressRule(cfPeer, ec2.Port.tcp(443), "CloudFront only (HTTPS)");
+      const originRecord = new route53.ARecord(this, "OriginA", {
+        zone,
+        recordName: originHost,
+        target: route53.RecordTarget.fromAlias(new targets.LoadBalancerTarget(alb)),
+      });
+      originReady.push(originRecord);
+    } else {
+      listener.addTargetGroups("WebTarget", { targetGroups: [webTarget], ...fromCloudFront });
+    }
+    // 80번은 HTTPS로 옮긴 뒤에도 바로 닫지 않아요 (배포 도중 끊김 방지). 규칙이 없어서 403만 돌려줘요. 다음 배포 때 닫아요.
+    albSg.addIngressRule(cfPeer, ec2.Port.tcp(80), "CloudFront only");
     dbSg.addIngressRule(webSg, ec2.Port.tcp(5432), "web to db");
 
     // 제작 서버 (작업 실행기)
@@ -396,7 +432,6 @@ export class NorivaStack extends Stack {
     });
 
     /* ─── CloudFront ─── */
-    const domain = props.domain;
     // www.도메인으로 들어오면 도메인으로 보내요. 로그인 쿠키와 돌아오는 주소가 한 곳이어야 해서요.
     const wwwRedirect = domain
       ? new cloudfront.Function(this, "WwwRedirect", {
@@ -412,15 +447,24 @@ function handler(event) {
 }`),
         })
       : undefined;
+    // 웹 서버로 가는 길. 도메인이 있으면 HTTPS(양자내성 정책)로, 없으면 예전처럼 HTTP로 가요.
+    const webOrigin = () =>
+      originHost
+        ? new origins.HttpOrigin(originHost, {
+            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+            originSslProtocols: [cloudfront.OriginSslPolicy.TLS_V1_2],
+            customHeaders: { "x-noriva-origin": originVerify },
+          })
+        : new origins.LoadBalancerV2Origin(alb, {
+            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
+            customHeaders: { "x-noriva-origin": originVerify },
+          });
     const cdn = new cloudfront.Distribution(this, "Cdn", {
       comment: `NORIVA ${props.stage}`,
       ...(domain && props.certificate ? { domainNames: [domain, `www.${domain}`], certificate: props.certificate } : {}),
       defaultBehavior: {
         ...(wwwRedirect ? { functionAssociations: [{ function: wwwRedirect, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }] } : {}),
-        origin: new origins.LoadBalancerV2Origin(alb, {
-          protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
-          customHeaders: { "x-noriva-origin": originVerify },
-        }),
+        origin: webOrigin(),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
         cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
@@ -428,10 +472,7 @@ function handler(event) {
       },
       additionalBehaviors: {
         "/_next/static/*": {
-          origin: new origins.LoadBalancerV2Origin(alb, {
-            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTP_ONLY,
-            customHeaders: { "x-noriva-origin": originVerify },
-          }),
+          origin: webOrigin(),
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
           cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         },
@@ -443,13 +484,13 @@ function handler(event) {
       },
       priceClass: cloudfront.PriceClass.PRICE_CLASS_200, // 한국, 일본, 미국, 유럽 포함
     });
+    for (const c of originReady) cdn.node.addDependency(c);
 
     const appUrl = domain ? `https://${domain}` : `https://${cdn.distributionDomainName}`;
     // 소셜 로그인이 돌아올 주소의 기준 (docs/login-setup.md)
     webContainer.addEnvironment("APP_URL", appUrl);
 
-    if (domain) {
-      const zone = route53.HostedZone.fromLookup(this, "Zone", { domainName: domain });
+    if (domain && zone) {
       const target = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(cdn));
       for (const name of [domain, `www.${domain}`]) {
         const id = name === domain ? "Apex" : "Www";
