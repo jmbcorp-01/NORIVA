@@ -1,10 +1,11 @@
 "use client";
 
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import { analyzeText, findWords, levelInfo, matchKey, sentences, splitGloss, type GlossEntry } from "@/lib/voice";
+import { analyzeText, levelInfo, matchKey, sentences, splitGloss, type GlossEntry, type Vocab } from "@/lib/voice";
 
 /** 바꿔 넣을 짝: 활용하는 말은 둘 다 '~하다'일 때만 줄기끼리 바꿔요 (괴이한 → 이상한). 그 밖의 활용형은 제안만 해요 */
 function replacement(word: string, easy: string): [string, string] | null {
+  if (!easy) return null; // 대표가 쉬운 말 없이 적어 둔 말은 직접 고쳐요
   const conj = (w: string) => w.endsWith("하다") || w.endsWith("스럽다") || w.endsWith("다");
   if (!conj(word)) return [word, easy];
   if (word.endsWith("하다") && easy.endsWith("하다") && word.length > 3) return [word.slice(0, -2), easy.slice(0, -2)];
@@ -15,20 +16,16 @@ function replacement(word: string, easy: string): [string, string] | null {
  * 웹소설 집필 도우미: 고치는 동안 난이도 게이지가 바로 바뀌고, 목표보다 어려운 말에 밑줄을 그어 쉬운 말을 제안해요.
  * 밑줄 친 말을 누르면 원고 안의 그 말을 모두 쉬운 말로 바꿔요. 계산은 이 화면에서만 해서 돈이 들지 않아요.
  */
-export function NovelEditor({ name = "body", defaultValue, target }: { name?: string; defaultValue: string; target: number }) {
+export function NovelEditor({ name = "body", defaultValue, target, vocab = null }: { name?: string; defaultValue: string; target: number; vocab?: Vocab | null }) {
   const [text, setText] = useState(defaultValue);
   const ref = useRef<HTMLTextAreaElement>(null);
   const deferred = useDeferredValue(text);
-  const a = useMemo(() => analyzeText(deferred, target), [deferred, target]);
+  const a = useMemo(() => analyzeText(deferred, target, vocab), [deferred, target, vocab]);
   const info = levelInfo(target);
-  // 목표보다 어려운 말만 밑줄 (뜻풀이 대신 쉬운 말을 담아요)
+  // 목표보다 어려운 말만 밑줄 (뜻풀이 대신 쉬운 말을 담아요). 어휘를 따로 정했으면 그 기준과 대표 단어 목록을 따라요
   const marks: GlossEntry[] = useMemo(
-    () =>
-      findWords(deferred)
-        .filter((w) => w.level > target)
-        .map((w) => ({ term: w.word, meaning: w.easy, key: matchKey(w.word) }))
-        .sort((x, y) => y.key.length - x.key.length),
-    [deferred, target],
+    () => a.hard_words.map((w) => ({ term: w.word, meaning: w.easy || "쉬운 말로 바꿔 주세요", key: matchKey(w.word) })).sort((x, y) => y.key.length - x.key.length),
+    [a],
   );
   const paragraphs = useMemo(() => deferred.split("\n").filter((l) => l.trim()), [deferred]);
   const replaceAll = (key: string, easy: string) => {
@@ -43,7 +40,7 @@ export function NovelEditor({ name = "body", defaultValue, target }: { name?: st
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-medium">난이도 게이지</span>
           <span className="tabular-nums">어림 {a.score.toFixed(1)}단계</span>
-          <span className="text-ink-faint">/ 목표 {target}단계</span>
+          <span className="text-ink-faint">/ 목표 {a.goal ?? target}단계{a.vocab_target !== undefined ? ` (문장 ${target} · 어휘 ${a.vocab_target})` : ""}</span>
           <span className={`font-medium ${tone}`}>{a.status === "hard" ? "목표보다 어려워요" : a.status === "easy" ? "목표보다 쉬워요" : "목표에 맞아요"}</span>
           <span className="text-ink-faint">
             평균 {a.avg_sentence}자 (목표 {info.avgSentence}자) · 긴 문장 {a.long_sentences}개 · 어려운 말 {a.hard_words.reduce((n, w) => n + w.count, 0)}개
@@ -51,7 +48,7 @@ export function NovelEditor({ name = "body", defaultValue, target }: { name?: st
         </p>
         <div className="relative mx-1 mt-2 h-1.5 rounded-full bg-paper-sunk" aria-hidden="true">
           <span className="absolute -top-[3px] h-3 w-3 -translate-x-1/2 rounded-full bg-ink transition-[left]" style={{ left: pos(a.score) }} />
-          <span className="absolute top-1.5 -translate-x-1/2 text-[9px] text-ink-soft" style={{ left: pos(target) }}>
+          <span className="absolute top-1.5 -translate-x-1/2 text-[9px] text-ink-soft" style={{ left: pos(a.goal ?? target) }}>
             ▲
           </span>
         </div>

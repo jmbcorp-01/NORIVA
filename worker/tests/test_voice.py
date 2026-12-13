@@ -59,8 +59,8 @@ def test_profile_goes_into_every_text_task():
     assert "비가 왔다" in t  # 대표의 문체 샘플
     assert "수로: 반말, 사투리: 경상도, 말버릇: 됐나?" in t
     assert "소금 고리" in t
-    # 목표보다 어려운 말은 쉬운 말과 함께 알려 줘요
-    assert "망자→죽은 사람" in t
+    # 목표보다 어려운 말은 쉬운 말과 함께 알려 줘요 (기준 바로 위 단계의 말부터)
+    assert "징조→낌새" in t
 
 
 def test_webtoon_parts_and_bubble_caps():
@@ -224,3 +224,91 @@ def test_rewrite_job_through_real_db_reads_base_manuscript():
     assert draft in w.writes[0]
     cost = c.execute("select count(*) n from cost_ledger where job_id = %s", (jid,)).fetchone()["n"]
     assert cost == 1  # 쓰기 한 번의 비용이 장부에 남아요
+
+
+# ── 어휘 세부 조정 (문장 단계와 어휘 단계 따로, 종류별 방식, 대표 단어 목록) ──
+
+ADULT = {"style": "", "level": 3}
+
+
+def test_vocab_untouched_profile_keeps_old_prompt_and_analysis():
+    from noriva_worker.voice import analysis_vocab, vocab_custom
+
+    assert not vocab_custom(ADULT) and analysis_vocab(ADULT) is None
+    t = render_voice(ADULT, "novel", "manuscript")
+    assert "- 어휘 난이도: 3단계 · 일반 성인" in t and "글 난이도" not in t
+    a = analyze("# 1화\n\n괴이한 일이었다. 망자가 웃었다.", 3)
+    assert "goal" not in a and "vocab_score" not in a
+
+
+def test_vocab_level_separate_from_sentence_length():
+    v = {**ADULT, "vocab": {"level": 2}}
+    t = render_voice(v, "novel", "manuscript")
+    assert "문장은 3단계 · 일반 성인, 어휘는 2단계 · 청소년" in t
+    assert "평균 38자 안팎" in t  # 문장 길이는 3단계 그대로
+    assert "흔히 쓰는 쉬운 한자어만 쓴다" in t  # 한자어는 2단계 기준
+    # 3단계 말(징조)도 이제 피할 말이에요
+    assert "징조→낌새" in t
+    assert "징조→낌새" not in render_voice(ADULT, "novel", "manuscript")
+    a = analyze("# 1화\n\n불길한 징조였다. 그는 문을 열고 들어가 오래도록 창밖을 바라보았다.", 3, vocab_of_(v))
+    assert a["vocab_target"] == 2 and a["goal"] == 2.5
+    assert "징조" in {w["word"] for w in a["hard_words"]}
+
+
+def vocab_of_(v):
+    from noriva_worker.voice import vocab_of
+
+    return vocab_of(v)
+
+
+def test_vocab_modes_per_kind():
+    # 사극: 고어는 살리고 한자어만 쉽게
+    v = {**ADULT, "vocab": {"hanja": "easy", "jargon": "keep"}}
+    t = render_voice(v, "novel", "manuscript", genre="사극 로맨스")
+    hard = t.split("피하거나 쉬운 말로 바꿀 말")[1].split("\n")[0]
+    assert "징조→낌새" in hard  # 한자어 3단계 → 한 단계 쉽게(2단계)라 피해요
+    assert "포도청" not in hard and "삼경" not in hard  # 고어는 그대로
+    assert "전문용어·고어: 작품 분위기를 살리려고" in t
+    a = analyze("# 1화\n\n삼경에 포도청 앞에서 불길한 징조를 보았다.", 3, vocab_of_(v))
+    assert {w["word"] for w in a["hard_words"]} == {"징조"}
+
+
+def test_owner_word_lists_go_into_prompt_rules_and_analysis():
+    v = {**ADULT, "vocab": {"simplify": ["상념→생각", {"word": "일별", "easy": "힐끗 봄"}], "keep": ["망자"]}}
+    t = render_voice(v, "novel", "manuscript")
+    assert "'늘 쉬운 말로 바꿀 말' (이 말은 쓰지 않는다): 상념→생각, 일별→힐끗 봄" in t
+    assert "'바꾸지 말 말' (작품 용어라 그대로 쓴다): 망자" in t
+    assert "망자→" not in t
+    rules = dict(rules_for("manuscript", ctx(series=series(voice=v))))
+    assert "늘 쉬운 말로 바꿀 말" in rules["VC-1"]
+    a = analyze("# 1화\n\n망자는 상념에 잠겼다. 상념이 길었다.", 3, vocab_of_(v))
+    words = {w["word"]: w for w in a["hard_words"]}
+    assert words["상념"]["count"] == 2 and "망자" not in words
+    assert a["vocab_status"] == "hard"
+
+
+def test_rewrite_to_easier_level_lowers_vocab_too():
+    from noriva_worker.voice import vocab_of, with_level
+
+    v = with_level({**ADULT, "vocab": {"level": 3, "jargon": "keep"}}, 1)
+    assert v["level"] == 1 and vocab_of(v)["level"] == 1 and vocab_of(v)["modes"]["jargon"] == "keep"
+
+
+def test_vocab_analysis_matches_web():
+    """web/src/lib/voice.test.ts '작업기 voice.analyze(vocab)와 같은 값'과 같은 입력·결과"""
+    from noriva_worker.voice import vocab_of
+
+    h = "# 1화\n\n상념에 잠긴 그는 처연한 얼굴로 창밖을 응시했다. 삼경이 지나도록 포도청 앞은 적막했고, 불길한 징조처럼 바람이 불었다. 상념이 길었다."
+    v = vocab_of({"level": 3, "vocab": {"level": 2, "jargon": "keep", "simplify": ["상념→생각"], "keep": ["적막"]}})
+    a = analyze(h, 3, v)
+    assert [a["score"], a["status"], a["goal"], a["vocab_target"], a["sentence_score"], a["vocab_score"], a["vocab_status"]] == [3.3, "hard", 2.5, 2, 1.6, 5.0, "hard"]
+    assert [(w["word"], w["count"]) for w in a["hard_words"]] == [("상념", 2), ("처연하다", 1), ("징조", 1), ("응시하다", 1)]
+
+
+def test_lexicon_words_do_not_hide_inside_common_words():
+    """사전 말이 흔한 말 속에 숨어 있으면 엉뚱한 곳에 밑줄이 그어져요 ('주시'↔'해 주시면', '간과'↔'시간과')"""
+    from noriva_worker.voice import LEXICON, match_key
+
+    common = "해 주시면 시간과 인간과 가족적인 개인적 감정적 이야기 원한다 작품의 44분부터 오만 원 엄마마저 전하다 지금일까 영락없이 부도덕 상기된 인간계 평상심"
+    hits = [w["word"] for w in LEXICON if match_key(w["word"]) in common]
+    assert hits == []

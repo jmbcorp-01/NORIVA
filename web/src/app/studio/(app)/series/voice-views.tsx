@@ -12,17 +12,18 @@ const STATUS: Record<Analysis["status"], [string, string]> = {
 export function VoiceGauge({ a, title = "읽기 난이도" }: { a: Analysis; title?: string }) {
   const pos = (x: number) => `${((x - 1) / 4) * 100}%`;
   const [label, tone] = STATUS[a.status];
+  const goal = a.goal ?? a.target;
   return (
     <div className="mb-3 rounded-[5px] border border-line px-3.5 py-3 text-[12.5px]">
       <p className="flex flex-wrap items-baseline gap-x-2">
         <span className="font-medium">{title}</span>
         <span className="tabular-nums">어림 {a.score.toFixed(1)}단계</span>
-        <span className="text-ink-faint">/ 목표 {a.target}단계</span>
+        <span className="text-ink-faint">/ 목표 {goal}단계</span>
         <span className={`font-medium ${tone}`}>{label}</span>
       </p>
-      <div className="relative mx-1 mt-3 h-2 rounded-full bg-[linear-gradient(90deg,var(--color-pine-soft,#dfeee6),var(--color-ochre-soft,#f6ecd6),var(--color-plum-soft,#f3e1e6))]" role="img" aria-label={`어림 난이도 ${a.score}단계, 목표 ${a.target}단계`}>
+      <div className="relative mx-1 mt-3 h-2 rounded-full bg-[linear-gradient(90deg,var(--color-pine-soft,#dfeee6),var(--color-ochre-soft,#f6ecd6),var(--color-plum-soft,#f3e1e6))]" role="img" aria-label={`어림 난이도 ${a.score}단계, 목표 ${goal}단계`}>
         <span className="absolute -top-1 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-paper-raised bg-ink" style={{ left: pos(a.score) }} />
-        <span className="absolute top-2.5 -translate-x-1/2 text-[10px] text-ink-soft" style={{ left: pos(a.target) }}>
+        <span className="absolute top-2.5 -translate-x-1/2 text-[10px] text-ink-soft" style={{ left: pos(a.goal ?? a.target) }}>
           ▲
         </span>
       </div>
@@ -31,6 +32,18 @@ export function VoiceGauge({ a, title = "읽기 난이도" }: { a: Analysis; tit
           <span key={k}>{k}</span>
         ))}
       </div>
+      {a.vocab_target !== undefined && a.sentence_score !== undefined && a.vocab_score !== undefined ? (
+        // 어휘를 따로 정한 작품: 문장과 어휘를 나눠 보여 줘요
+        <p className="mt-2 flex flex-wrap gap-x-3 text-ink-soft">
+          <span>
+            문장 <span className="tabular-nums">{a.sentence_score.toFixed(1)}</span> / 목표 {a.target}단계
+          </span>
+          <span>
+            어휘 <span className="tabular-nums">{a.vocab_score.toFixed(1)}</span> / 목표 {a.vocab_target}단계{" "}
+            <span className={`font-medium ${STATUS[a.vocab_status ?? "ok"][1]}`}>{a.vocab_status === "hard" ? "낱말이 어려워요" : a.vocab_status === "easy" ? "낱말이 쉬워요" : "낱말이 맞아요"}</span>
+          </span>
+        </p>
+      ) : null}
       <p className="mt-1.5 text-ink-soft">
         문장 {a.sentences}개 · 평균 {a.avg_sentence}자 (목표 {levelInfo(a.target).avgSentence}자 안팎)
         {a.long_sentences ? ` · ${levelInfo(a.target).maxSentence}자 넘는 문장 ${a.long_sentences}개` : ""}
@@ -43,7 +56,8 @@ export function VoiceGauge({ a, title = "읽기 난이도" }: { a: Analysis; tit
             <span key={w.word}>
               {i ? ", " : ""}
               <span className="underline decoration-plum decoration-wavy underline-offset-4">{w.word}</span>
-              {w.count > 1 ? `×${w.count}` : ""} → {w.easy}
+              {w.count > 1 ? `×${w.count}` : ""}
+              {w.easy ? ` → ${w.easy}` : w.level === 0 ? " (대표가 바꾸라고 한 말)" : ""}
             </span>
           ))}
         </p>

@@ -29,7 +29,7 @@ import {
 } from "./novel-view";
 import { BubbleChecks, EasyVersionForm, isBubbleCheck, ManuscriptVoiceTools, VoiceGauge } from "./voice-views";
 import { NovelEditor } from "./novel-editor";
-import { voiceOf, type Analysis } from "@/lib/voice";
+import { analysisVocab, voiceOf, type Analysis, type Vocab } from "@/lib/voice";
 import { type FlowScore, flowTone, isFlowScore } from "@/lib/flow-score";
 import { isAuthorMatch } from "@/lib/author";
 import { AuthorMatchCard } from "./author-views";
@@ -296,7 +296,13 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
                           </details>
                         </>
                       ) : (
-                        <RawEditor a={a} back={back} markdown={markdown} target={(stage === "manuscript" || stage === "copyedit") && voice ? voice.level : undefined} />
+                        <RawEditor
+                          a={a}
+                          back={back}
+                          markdown={markdown}
+                          target={(stage === "manuscript" || stage === "copyedit") && voice ? voice.level : undefined}
+                          vocab={analysisVocab(voice)}
+                        />
                       )}
                     </details>
                   ) : null}
@@ -311,7 +317,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
 }
 
 /** 결과 전체(마크다운 또는 원본 데이터)를 그대로 고쳐요 */
-function RawEditor({ a, back, markdown, target }: { a: Artifact; back: string; markdown: string | null; target?: number }) {
+function RawEditor({ a, back, markdown, target, vocab = null }: { a: Artifact; back: string; markdown: string | null; target?: number; vocab?: Vocab | null }) {
   return (
     <form action={decideArtifact} className="mt-3 space-y-2">
       <Hidden back={back} artifactId={a.id} />
@@ -319,7 +325,7 @@ function RawEditor({ a, back, markdown, target }: { a: Artifact; back: string; m
       <input type="hidden" name="format" value={markdown !== null ? "markdown" : "json"} />
       {markdown !== null && target ? (
         // 웹소설 본문: 고치는 동안 난이도 게이지와 어려운 말 밑줄을 보여 줘요
-        <NovelEditor defaultValue={markdown} target={target} />
+        <NovelEditor defaultValue={markdown} target={target} vocab={vocab} />
       ) : (
         <Textarea name="body" rows={16} defaultValue={markdown ?? JSON.stringify(a.body, null, 2)} className="font-mono text-[13px]" />
       )}

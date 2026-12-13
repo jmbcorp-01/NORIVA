@@ -101,7 +101,7 @@ export default async function VoicePage({
                 <Textarea name="sample" rows={7} defaultValue={v?.sample ?? ""} placeholder="대표가 직접 쓴 문단을 붙여 넣으세요. 예: 비가 왔다. 수로는 우산을 펴지 않았다. 젖는 게 차라리 나았다." />
               </label>
             </div>
-            <LevelPicker defaultLevel={level} ageRating={s.brief.ageRating} webtoon={webtoon} />
+            <LevelPicker defaultLevel={level} ageRating={s.brief.ageRating} webtoon={webtoon} vocab={v?.vocab ?? null} />
           </div>
         </Card>
 

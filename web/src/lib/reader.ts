@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Locale } from "./publish";
 import type { Credit } from "./credits";
-import { voiceOf } from "./voice";
+import { analysisVocab, voiceOf } from "./voice";
 import { TAGS } from "./labels";
 
 const { series, episodes, episodeAssets, episodeTexts, seriesSources, sources, viewEvents, bookmarks, seriesCredits } = schema;
@@ -176,6 +176,8 @@ export async function getSeries(slug: string, locale: Locale) {
     ageRating: s.brief.ageRating,
     level: voiceOf(s.brief)?.level ?? null,
     glossary: voiceOf(s.brief)?.glossary ?? [],
+    // 어휘를 쉽게 정한 작품은 독자 밑줄도 더 쉬운 말까지 그어요 (lib/voice.ts glossaryFor)
+    vocab: analysisVocab(voiceOf(s.brief)),
     logline: pick(s.logline, s.loglineEn, locale),
     rootNote: pick(s.rootNote, s.rootNoteEn, locale),
     cover: s.coverUrl,
