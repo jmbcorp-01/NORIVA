@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PublishError, toPublishedPanels } from "./publish";
+import { panelLines, PublishError, publishTime, snapshotChanges, toPublishedPanels } from "./publish";
 
 const body = {
   kind: "lettered",
@@ -70,5 +70,52 @@ describe("효과 레이어 공개본", () => {
     );
     expect(out[0].effect).toBe("focus");
     expect(out[1].effect).toBeUndefined();
+  });
+});
+
+describe("publishTime", () => {
+  const now = new Date("2026-12-13T05:00:00Z");
+  const first = new Date("2026-12-01T03:00:00Z");
+  it("이미 공개한 회차를 다시 만들면 원래 공개 시각을 그대로 둬요", () => {
+    expect(publishTime({ status: "published", publishAt: first }, undefined, now)).toEqual({ when: first, republish: true });
+  });
+  it("예약 공개한 회차도 예약 시각을 그대로 둬요", () => {
+    const later = new Date("2026-12-20T00:00:00Z");
+    expect(publishTime({ status: "scheduled", publishAt: later }, undefined, now)).toEqual({ when: later, republish: true });
+  });
+  it("처음 공개는 지금", () => {
+    expect(publishTime({ status: "approved", publishAt: null }, undefined, now)).toEqual({ when: now, republish: false });
+  });
+  it("비공개했다가 다시 공개하면 지금", () => {
+    expect(publishTime({ status: "approved", publishAt: first }, undefined, now)).toEqual({ when: now, republish: false });
+  });
+  it("시각을 직접 적으면 그 시각", () => {
+    const at = new Date("2026-12-14T00:00:00Z");
+    expect(publishTime({ status: "published", publishAt: first }, at, now)).toEqual({ when: at, republish: false });
+  });
+});
+
+describe("공개본 수정 이력", () => {
+  const panel = (index: number, texts: string[], sfx?: string) => ({
+    index,
+    image: "k",
+    gapBefore: "normal" as const,
+    bubbles: texts.map((text) => ({ shape: "speech" as const, text, box: { x: 0, y: 0, w: 1, h: 1 }, tail: null })),
+    sfx: sfx ? { text: sfx, x: 0, y: 0, size: 1, angle: 0 } : null,
+  });
+  it("웹툰 컷을 컷 번호가 붙은 줄로 바꿔요 (줄바꿈은 한 줄로)", () => {
+    expect(panelLines([panel(1, ["안녕\n하세요"], "쾅"), panel(2, ["가자"])])).toEqual(["1컷: 안녕 하세요", "1컷 효과음: 쾅", "2컷: 가자"]);
+  });
+  it("바뀐 줄만 언어별로 골라요", () => {
+    const before = { ko: ["첫 문단.", "그는 비루한 몰골이었다.", "끝."], en: ["A.", "B."] };
+    const after = { ko: ["첫 문단.", "그는 초라한 모습이었다.", "끝."], en: ["A.", "B."] };
+    const c = snapshotChanges(before, after);
+    expect(c).toHaveLength(1);
+    expect(c[0].locale).toBe("ko");
+    expect(c[0].changed).toBe(1);
+    expect(c[0].diff[0].kind).toBe("changed");
+  });
+  it("바뀐 곳이 없으면 빈 목록", () => {
+    expect(snapshotChanges({ ko: ["a"] }, { ko: ["a"] })).toEqual([]);
   });
 });

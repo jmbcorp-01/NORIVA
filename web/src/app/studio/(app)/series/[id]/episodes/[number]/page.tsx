@@ -9,6 +9,8 @@ import { DEFAULT_EPISODE_BUDGET, episodeCost, latestArtifacts, orderBlockFor } f
 import { episodeStagesFor, isApproved, seriesStagesFor, seriesStagesShown, stageStates, STAGE_INFO, type LatestArtifact, type SeriesFormat, type Stage } from "@/lib/pipeline";
 import { StageBadge } from "@/components/stage-badge";
 import { StageBoard } from "../../../stage-board";
+import { episodeRevisions } from "@/lib/history";
+import { RevisionHistory } from "./revisions";
 
 export default async function EpisodePage({
   params,
@@ -43,6 +45,7 @@ export default async function EpisodePage({
     .where(and(eq(schema.jobs.type, "episode_meta"), eq(schema.jobs.episodeId, ep.id)))
     .orderBy(desc(schema.jobs.createdAt))
     .limit(1);
+  const revisions = await episodeRevisions(ep.id);
 
   return (
     <>
@@ -80,6 +83,7 @@ export default async function EpisodePage({
         metaStatus={metaJob?.status}
         metaError={metaJob?.error ?? null}
       />
+      <RevisionHistory rows={revisions} />
       {orderBlock ? (
         <p className="mb-4 rounded-md border border-line bg-paper-sunk px-4 py-3 text-[13px] text-plum">
           {orderBlock}{" "}
@@ -158,7 +162,9 @@ function PublishCard({
       </div>
       {ready ? (
         <p id="publish-hint" className="mt-2 text-[12px] text-ink-faint">
-          {novel
+          {live
+            ? "고친 내용을 독자 화면에 반영해요. 시각을 비우면 원래 공개 시각을 그대로 둬요 (회차 날짜와 '최근 업데이트' 순서가 바뀌지 않고 알림도 다시 가지 않아요)."
+            : novel
             ? "시각을 비우면 지금 공개해요. 승인한 퇴고본이 그대로 독자 화면에 올라가요. 지금은 한국어만 공개돼요 (영어판은 3단계)."
             : "시각을 비우면 지금 공개해요. 한국어와 영어가 같은 시각에 공개돼요."}
         </p>
