@@ -1,7 +1,8 @@
 import "server-only";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { STAGE_INFO, type Stage } from "./pipeline";
+import { isPublicSnapshot, snapshotChanges, type PublicSnapshot, type SnapshotChange } from "./publish";
 
 const { artifacts, decisionLedger, episodes, jobs, costLedger } = schema;
 
@@ -112,4 +113,55 @@ export function historyCsv(rows: HistoryRow[]): string {
     [fmt(r.at), r.who === "ai" ? "AI" : r.actor, r.episode ?? "", r.stage, r.action, r.detail, r.models, r.costUsd ? r.costUsd.toFixed(4) : ""].map(cell).join(","),
   );
   return "﻿" + [head.join(","), ...body].join("\r\n") + "\r\n";
+}
+
+export type EpisodeRevision = {
+  at: Date;
+  actor: string;
+  /** publish: 독자 화면에 올림(처음 공개 또는 공개본 다시 만들기) · edit: 단계 결과를 직접 고침 */
+  kind: "publish" | "edit";
+  first: boolean;
+  stage: string;
+  note: string;
+  /** 독자가 보는 글에서 바뀐 곳 (공개본을 다시 만들 때만) */
+  changes: SnapshotChange[];
+  /** 전후 공개본이 원장에 남아 있어 비교할 수 있었는지 (이 기능 전 기록은 없어요) */
+  compared: boolean;
+};
+
+/** 회차 공개 이력: 처음 공개, 그 뒤에 직접 고친 단계, 공개본 다시 만들기(독자 화면에서 바뀐 곳). 최근 것부터 */
+export async function episodeRevisions(episodeId: string): Promise<EpisodeRevision[]> {
+  const rows = await db
+    .select({
+      at: decisionLedger.createdAt,
+      actor: decisionLedger.actor,
+      action: decisionLedger.action,
+      note: decisionLedger.note,
+      before: decisionLedger.before,
+      after: decisionLedger.after,
+      stage: artifacts.stage,
+    })
+    .from(decisionLedger)
+    .innerJoin(artifacts, eq(artifacts.id, decisionLedger.artifactId))
+    .where(and(eq(artifacts.episodeId, episodeId), inArray(decisionLedger.action, ["publish", "edit"])))
+    .orderBy(asc(decisionLedger.createdAt));
+  const firstAt = rows.find((r) => r.action === "publish")?.at;
+  if (!firstAt) return [];
+  const out: EpisodeRevision[] = [];
+  for (const r of rows) {
+    if (r.at < firstAt) continue;
+    const publish = r.action === "publish";
+    const compared = publish && isPublicSnapshot(r.before) && isPublicSnapshot(r.after);
+    out.push({
+      at: r.at,
+      actor: r.actor,
+      kind: publish ? "publish" : "edit",
+      first: publish && r.at.getTime() === firstAt.getTime(),
+      stage: stageLabel(r.stage),
+      note: r.note,
+      changes: compared ? snapshotChanges(r.before as PublicSnapshot, r.after as PublicSnapshot) : [],
+      compared,
+    });
+  }
+  return out.reverse();
 }
