@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { isApproved, type Stage } from "./pipeline";
-import { LOCALES, PublishError, toPublishedPanels } from "./publish";
+import { LOCALES, panelLines, PublishError, publishTime, toPublishedPanels, type PublicSnapshot } from "./publish";
 import { latestArtifacts, StudioError } from "./studio";
 import { protectSeriesPanels } from "./panel-media";
 import { creditBlockers } from "./credits";
@@ -33,6 +33,7 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
 
   let source: string;
   let write: (tx: Tx) => Promise<void>;
+  let afterLines: PublicSnapshot;
   if (format === "novel") {
     const copyedit = latest.copyedit;
     if (!copyedit || !isApproved(as("copyedit"))) throw new StudioError("⑦ 퇴고·교정을 승인해야 공개할 수 있어요");
@@ -43,6 +44,7 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
     source = copyedit.id;
     // ⑧ 영어판이 승인돼 있으면 함께 붙여요. 없으면 한국어만 공개하고, 나중에 영어판을 승인하는 순간 붙어요.
     const en = isApproved(as("translate")) ? await englishRow(latest.translate!.id, latest.translate!.body) : null;
+    afterLines = { ko: paragraphs, ...(en ? { en: en.paragraphs } : {}) };
     write = async (tx) => {
       const v = { paragraphs, chars, readMinutes: readMinutes(chars), sourceArtifactId: copyedit.id };
       await tx
@@ -63,6 +65,7 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
       throw e;
     }
     source = lettering.id;
+    afterLines = { ko: panelLines(rows.find((r) => r.locale === "ko")!.panels), en: panelLines(rows.find((r) => r.locale === "en")!.panels) };
     write = async (tx) => {
       for (const r of rows) {
         await tx
@@ -76,8 +79,12 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
     };
   }
 
-  const when = publishAt ?? new Date();
+  // 이미 공개한 회차를 다시 만들 때는 원래 공개 시각을 그대로 둬요 (날짜·최근 업데이트 순서가 바뀌지 않게)
+  const { when, republish } = publishTime(ep, publishAt, new Date());
   const scheduled = when.getTime() > Date.now() + 60_000;
+  // 공개본 수정 이력: 지금 독자가 보는 글과 새 공개본을 원장에 같이 남겨요 (스튜디오 회차 화면에서 바뀐 곳을 보여줘요)
+  const beforeLines = await publicSnapshot(episodeId, format);
+  if (!afterLines.en && beforeLines?.en) afterLines = { ...afterLines, en: beforeLines.en };
   await db.transaction(async (tx) => {
     await write(tx);
     await tx
@@ -105,7 +112,8 @@ export async function publishEpisode(episodeId: string, actor: string, publishAt
       seriesId: ep.seriesId,
       actor,
       action: "publish",
-      note: `${ep.number}화 ${scheduled ? `예약 공개 ${when.toISOString()}` : "공개"}`,
+      ...(beforeLines ? { before: beforeLines, after: afterLines } : { after: afterLines }),
+      note: republish ? `${ep.number}화 공개본 다시 만들기 (공개 시각 그대로)` : `${ep.number}화 ${scheduled ? `예약 공개 ${when.toISOString()}` : "공개"}`,
     });
   });
   // 유료 웹툰이면 공개본 그림을 비공개 저장소로 옮겨요 (독자에게는 서명 주소로만 보여줘요)
@@ -177,9 +185,17 @@ export async function publishEnglishText(episodeId: string, actor: string) {
   const t = latest.translate;
   if (!t || !isApproved({ id: t.id, stage: "translate", status: t.status })) return false;
   const row = await englishRow(t.id, t.body);
+  const before = await publicSnapshot(episodeId, "novel");
   await db.transaction(async (tx) => {
     await upsertText(tx, episodeId, "en", row);
-    await tx.insert(decisionLedger).values({ artifactId: t.id, seriesId: ep.seriesId, actor, action: "publish", note: `${ep.number}화 영어판 공개` });
+    await tx.insert(decisionLedger).values({
+      artifactId: t.id,
+      seriesId: ep.seriesId,
+      actor,
+      action: "publish",
+      ...(before ? { before, after: { ...before, en: row.paragraphs } } : {}),
+      note: `${ep.number}화 영어판 공개`,
+    });
   });
   return true;
 }
@@ -209,4 +225,23 @@ export async function coverCandidates(seriesId: string): Promise<string[]> {
     for (const c of b.characters ?? []) if (c.sheet) keys.add(c.sheet);
   }
   return [...keys].slice(0, 24);
+}
+
+/** 지금 독자가 보는 공개본(한국어·영어)을 줄 목록으로. 아직 공개본이 없으면 null */
+async function publicSnapshot(episodeId: string, format: "novel" | "webtoon"): Promise<PublicSnapshot | null> {
+  const out: Partial<PublicSnapshot> = {};
+  if (format === "novel") {
+    const rows = await db
+      .select({ locale: episodeTexts.locale, paragraphs: episodeTexts.paragraphs })
+      .from(episodeTexts)
+      .where(and(eq(episodeTexts.episodeId, episodeId), inArray(episodeTexts.locale, ["ko", "en"])));
+    for (const r of rows) out[r.locale as "ko" | "en"] = r.paragraphs;
+  } else {
+    const rows = await db
+      .select({ locale: episodeAssets.locale, panels: episodeAssets.panels })
+      .from(episodeAssets)
+      .where(and(eq(episodeAssets.episodeId, episodeId), inArray(episodeAssets.locale, ["ko", "en"])));
+    for (const r of rows) out[r.locale as "ko" | "en"] = panelLines(r.panels);
+  }
+  return out.ko ? (out as PublicSnapshot) : null;
 }

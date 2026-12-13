@@ -1,4 +1,5 @@
 import type { PublishedPanel } from "@/db/schema";
+import { diffParagraphs, type ParaDiff } from "./text-diff";
 
 export const LOCALES = ["ko", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -65,4 +66,56 @@ export function toPublishedPanels(body: Record<string, unknown>, locale: Locale)
       sfx: p.sfx && sfxText ? { text: sfxText, x: p.sfx.x, y: p.sfx.y, size: p.sfx.size, angle: p.sfx.angle } : null,
     };
   });
+}
+
+/**
+ * 공개 시각 정하기. 이미 공개(또는 예약)한 회차의 공개본을 다시 만들 때(오타·어려운 말 고친 뒤)는
+ * 원래 공개 시각을 그대로 둬요. 지금으로 바꾸면 회차 날짜가 오늘이 되고 작품이 '최근 업데이트' 맨 위로 올라가요.
+ * 시각을 직접 적으면 그 시각을 써요.
+ */
+export function publishTime(
+  current: { status: string; publishAt: Date | null },
+  requested: Date | undefined,
+  now: Date,
+): { when: Date; republish: boolean } {
+  if (requested) return { when: requested, republish: false };
+  const live = current.status === "published" || current.status === "scheduled";
+  if (live && current.publishAt) return { when: current.publishAt, republish: true };
+  return { when: now, republish: false };
+}
+
+/* ─── 공개본 수정 이력: 독자가 보는 글이 무엇이 바뀌었는지 ─── */
+
+/** 독자가 보는 글을 줄 목록으로 (웹소설: 문단, 웹툰: 컷마다 말풍선·효과음). 고치기 전후를 비교하려고 제작 원장에 남겨요. */
+export type PublicSnapshot = { ko: string[]; en?: string[] };
+
+const oneLine = (s: string) => s.replace(/\s*\n\s*/g, " ").trim();
+
+export function panelLines(panels: PublishedPanel[]): string[] {
+  const out: string[] = [];
+  for (const p of panels) {
+    for (const b of p.bubbles) if (oneLine(b.text)) out.push(`${p.index}컷: ${oneLine(b.text)}`);
+    if (p.sfx && oneLine(p.sfx.text)) out.push(`${p.index}컷 효과음: ${oneLine(p.sfx.text)}`);
+  }
+  return out;
+}
+
+export function isPublicSnapshot(v: unknown): v is PublicSnapshot {
+  const o = v as PublicSnapshot | null;
+  return !!o && Array.isArray(o.ko) && (o.en === undefined || Array.isArray(o.en));
+}
+
+export type SnapshotChange = { locale: Locale; diff: ParaDiff[]; changed: number };
+
+/** 전후 공개본에서 바뀐 줄만 골라요. 바뀐 것이 없는 언어는 빼요. */
+export function snapshotChanges(before: PublicSnapshot, after: PublicSnapshot): SnapshotChange[] {
+  const out: SnapshotChange[] = [];
+  for (const locale of LOCALES) {
+    const a = (before[locale] ?? []).map(oneLine);
+    const b = (after[locale] ?? []).map(oneLine);
+    if (a.join("\n") === b.join("\n")) continue;
+    const diff = diffParagraphs(a.join("\n"), b.join("\n")).filter((d) => d.kind !== "same");
+    if (diff.length) out.push({ locale, diff, changed: diff.length });
+  }
+  return out;
 }
