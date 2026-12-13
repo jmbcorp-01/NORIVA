@@ -56,6 +56,72 @@ def voice_of(series: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+# 어휘 세부 조정 (대표 요청 2026-12-13): 3단계(성인 문장)를 골라도 낱말이 어렵다는 독자가 있어서,
+# 문장 길이와 어휘 수준을 따로 정하고, 말의 종류(한자어·전문용어/고어·무속/민속)마다 '쉽게/단계대로/그대로'를 고르고,
+# 대표가 직접 '늘 쉬운 말로 바꿀 말'과 '바꾸지 말 말'을 적을 수 있게 해요. 설정하지 않은 작품은 예전과 똑같아요.
+VOCAB_KINDS: dict[str, dict[str, Any]] = {
+    "hanja": {"label": "한자어", "kinds": ["hanja"]},
+    "jargon": {"label": "전문용어·고어", "kinds": ["archaic", "jargon"]},
+    "occult": {"label": "무속·민속 말", "kinds": ["occult"]},
+}
+VOCAB_MODES = {"easy": "한 단계 더 쉽게", "level": "어휘 단계대로", "keep": "바꾸지 않고 그대로"}
+
+
+def _pair(x: Any) -> dict[str, str] | None:
+    if isinstance(x, dict):
+        w, e = str(x.get("word") or "").strip(), str(x.get("easy") or "").strip()
+    else:
+        w, _, e = str(x or "").partition("→")
+        w, e = w.strip(), e.strip()
+    return {"word": w, "easy": e} if w else None
+
+
+def vocab_of(voice: dict[str, Any] | None) -> dict[str, Any] | None:
+    """어휘 설정을 정리해요. level은 어휘 단계(비우면 문장 단계와 같아요), modes는 종류별 방식, caps는 종류별 허용 단계."""
+    if not voice:
+        return None
+    raw = voice.get("vocab") if isinstance(voice.get("vocab"), dict) else {}
+    lv = clamp_level(raw.get("level"), voice.get("level", 3)) if raw.get("level") not in (None, "") else clamp_level(voice.get("level"))
+    modes = {k: (raw.get(k) if raw.get(k) in VOCAB_MODES else "level") for k in VOCAB_KINDS}
+    caps: dict[str, int] = {}
+    for k, info in VOCAB_KINDS.items():
+        cap = max(1, lv - 1) if modes[k] == "easy" else 5 if modes[k] == "keep" else lv
+        for kind in info["kinds"]:
+            caps[kind] = cap
+    simplify = [p for p in (_pair(x) for x in raw.get("simplify") or []) if p][:60]
+    keep = [str(w).strip() for w in raw.get("keep") or [] if str(w).strip()][:60]
+    return {"level": lv, "modes": modes, "caps": caps, "simplify": simplify, "keep": keep}
+
+
+def vocab_custom(voice: dict[str, Any] | None) -> bool:
+    """어휘를 문장 단계와 다르게 정했는지 (안 했으면 과제 문장도 예전 그대로예요)"""
+    v = vocab_of(voice)
+    return bool(v) and (v["level"] != voice["level"] or any(m != "level" for m in v["modes"].values()) or bool(v["simplify"]) or bool(v["keep"]))
+
+
+def analysis_vocab(voice: dict[str, Any] | None) -> dict[str, Any] | None:
+    """난이도 어림에 넘길 어휘 설정. 따로 정하지 않은 작품은 None이라 결과가 예전과 같아요."""
+    return vocab_of(voice) if vocab_custom(voice) else None
+
+
+def with_level(voice: dict[str, Any] | None, level: int) -> dict[str, Any] | None:
+    """'쉬운 글로 다시 쓰기'처럼 단계를 바꿔 쓸 때: 어휘 단계도 그 단계를 넘지 않게 맞춰요 (종류별 방식·단어 목록은 그대로)."""
+    if not voice:
+        return None
+    out = {**voice, "level": clamp_level(level)}
+    v = vocab_of(voice)
+    if v and isinstance(voice.get("vocab"), dict):
+        out["vocab"] = {**voice["vocab"], "level": min(v["level"], out["level"])}
+    return out
+
+
+def word_cap(vocab: dict[str, Any] | None, kind: str, default: int) -> int:
+    """이 종류의 말을 몇 단계까지 그대로 쓰는지"""
+    if not vocab:
+        return default
+    return int(vocab["caps"].get(kind, vocab["level"]))
+
+
 def part_of(voice: dict[str, Any], part: str) -> dict[str, Any]:
     """웹툰 대사·내레이션·효과음 각각의 문체와 난이도 (비우면 작품 기본값)"""
     p = ((voice.get("parts") or {}).get(part) or {}) if isinstance(voice.get("parts"), dict) else {}
@@ -75,8 +141,29 @@ def _style_line(style: str) -> str:
     return f"{s['label']}: {s['desc']}"
 
 
-def _level_lines(lv: int) -> list[str]:
+def _mode_rule(field: str, mode: str, vlv: int) -> str:
+    if mode == "keep":
+        return "작품 분위기를 살리려고 일부러 쓰는 말이다. 쉬운 말로 바꾸지 않는다"
+    return str(LEVELS[max(1, vlv - 1) if mode == "easy" else vlv][field])
+
+
+def _level_lines(lv: int, voice: dict[str, Any] | None = None) -> list[str]:
     L = LEVELS[lv]
+    if voice and vocab_custom(voice):
+        v = vocab_of(voice)
+        assert v is not None
+        V = LEVELS[v["level"]]
+        m = v["modes"]
+        out = [
+            f"- 글 난이도: 문장은 {L['label']}, 어휘는 {V['label']}",
+            f"  - 문장 길이: 평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자를 넘기지 않는다. 짧은 문장과 긴 문장을 섞고, 문장을 잘게 잘라서 쉽게 만들지 않는다",
+            f"  - 어휘: {V['reader']}에 맞는 낱말을 쓴다. 문장 길이가 길어도 낱말은 이 수준을 넘기지 않는다. 같은 뜻이면 더 쉬운 우리말을 고른다",
+            f"  - 한자어: {_mode_rule('hanja', m['hanja'], v['level'])}",
+            f"  - 전문용어·고어: {_mode_rule('jargon', m['jargon'], v['level'])}",
+        ]
+        if m["occult"] != "level":
+            out.append(f"  - 무속·민속 말: {'쉬운 말로 바꾸고, 꼭 필요하면 장면 속에서 뜻이 드러나게 쓴다' if m['occult'] == 'easy' else '작품 분위기를 살리려고 일부러 쓰는 말이다. 쉬운 말로 바꾸지 않는다'}")
+        return out
     return [
         f"- 어휘 난이도: {L['label']} ({L['reader']})",
         f"  - 문장 길이: 평균 {L['avgSentence']}자 안팎, 한 문장 {L['maxSentence']}자를 넘기지 않는다. 짧은 문장과 긴 문장을 섞고, 문장을 잘게 잘라서 쉽게 만들지 않는다",
@@ -85,7 +172,7 @@ def _level_lines(lv: int) -> list[str]:
     ]
 
 
-def hard_words_for(lv: int, limit: int = 40, genre: str | None = None) -> list[dict[str, Any]]:
+def hard_words_for(lv: int, limit: int = 40, genre: str | None = None, vocab: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """이 단계보다 어려운 말. 종류(무속·한자어·고어)를 번갈아 골라요.
 
     사전 앞쪽이 귀신·굿 같은 무속 말이라 앞에서부터 자르면 과제 문장이 무속 말로 가득 차서,
@@ -95,11 +182,15 @@ def hard_words_for(lv: int, limit: int = 40, genre: str | None = None) -> list[d
     from .genre import is_horror
 
     by_kind: dict[str, list[dict[str, Any]]] = {}
+    keep = set((vocab or {}).get("keep") or [])
     for w in LEXICON:
-        if w["level"] > lv and (w.get("kind") != "occult" or genre is None or is_horror(genre)):
+        if w["word"] in keep:
+            continue
+        if w["level"] > word_cap(vocab, w.get("kind", ""), lv) and (w.get("kind") != "occult" or genre is None or is_horror(genre)):
             by_kind.setdefault(w.get("kind", ""), []).append(w)
     out: list[dict[str, Any]] = []
-    lists = list(by_kind.values())
+    # 사전이 커져서(2026-12-13, 550개쯤) 과제에는 일부만 넣어요. 실제 글에 잘 나오는 건 기준 바로 위 단계의 말이라 쉬운 단계부터 골라요
+    lists = [sorted(x, key=lambda w: w["level"]) for x in by_kind.values()]
     i = 0
     while len(out) < limit and any(i < len(x) for x in lists):
         out += [x[i] for x in lists if i < len(x)]
@@ -115,7 +206,7 @@ def render_voice(
         return ""
     lv = voice["level"]
     out = ["", "## 문체·난이도 (작품 문체 프로필, 모든 회차에 적용)", f"- 문체: {_style_line(voice.get('style', ''))}"]
-    out += _level_lines(lv)
+    out += _level_lines(lv, voice)
     if fmt == "webtoon":
         d, n, x = part_of(voice, "dialogue"), part_of(voice, "narration"), part_of(voice, "sfx")
         out += [
@@ -124,9 +215,17 @@ def render_voice(
             f"- 효과음: {_style_line(x['style'])}. 짧은 의성어·의태어로 쓴다",
             "- 위 글자 수가 지침의 말풍선 글자 수보다 우선한다. 넘치면 말풍선을 둘로 나누거나 더 짧게 쓴다.",
         ]
-    hard = hard_words_for(lv, 30, genre)
+    vocab = vocab_of(voice)
+    hard = hard_words_for(vocab["level"] if vocab else lv, 40, genre, vocab)
     if hard:
         out.append("- 이 단계에서 피하거나 쉬운 말로 바꿀 말 (꼭 써야 하면 앞뒤 문장에서 뜻이 드러나게 쓴다): " + ", ".join(f"{w['word']}→{w['easy']}" for w in hard))
+    if vocab and vocab["simplify"]:
+        out.append(
+            "- 대표가 정한 '늘 쉬운 말로 바꿀 말' (이 말은 쓰지 않는다): "
+            + ", ".join(f"{p['word']}→{p['easy']}" if p["easy"] else p["word"] for p in vocab["simplify"])
+        )
+    if vocab and vocab["keep"]:
+        out.append("- 대표가 정한 '바꾸지 말 말' (작품 용어라 그대로 쓴다): " + ", ".join(vocab["keep"]))
     sample = (voice.get("sample") or "").strip()
     if sample:
         out += [
@@ -213,10 +312,14 @@ def stage_rules(voice: dict[str, Any] | None, stage: str, fmt: str) -> list[tupl
             )
         )
     else:
+        vocab = vocab_of(voice)
+        vocab_line = f"어휘가 {LEVELS[vocab['level']]['label']} 수준이고, " if vocab and vocab_custom(voice) else ""
+        if vocab and vocab["simplify"]:
+            vocab_line += "대표가 '늘 쉬운 말로 바꿀 말'로 정한 말이 쓰이지 않았고, "
         rules.append(
             (
                 "VC-1",
-                f"문장이 {L['label']} 기준(한 문장 {L['maxSentence']}자 이하)에 맞고, "
+                f"문장이 {L['label']} 기준(한 문장 {L['maxSentence']}자 이하)에 맞고, {vocab_line}"
                 f"'문체·난이도' 절에서 피하라고 한 말이 앞뒤 문장에서 뜻이 드러나지 않은 채 쓰이지 않았다. 어긴 문장을 note에 적는다.",
             )
         )
@@ -273,9 +376,12 @@ def find_words(text: str) -> list[dict[str, Any]]:
     return hits
 
 
-def analyze(text: str, target: int = 3) -> dict[str, Any]:
-    """글의 난이도 어림. score는 1.0~5.0, status는 목표보다 쉬움(easy)·맞음(ok)·어려움(hard)."""
+def analyze(text: str, target: int = 3, vocab: dict[str, Any] | None = None) -> dict[str, Any]:
+    """글의 난이도 어림. score는 1.0~5.0, status는 목표보다 쉬움(easy)·맞음(ok)·어려움(hard).
+    vocab(vocab_of)이 있으면 어휘는 어휘 단계로 따로 재고, 목표는 문장 단계와 어휘 단계의 가운데예요."""
     target = clamp_level(target)
+    vlv = vocab["level"] if vocab else target
+    goal = (target + vlv) / 2
     sents = sentences(text)
     chars = sum(len(s) for s in sents)
     avg = chars / len(sents) if sents else 0.0
@@ -288,10 +394,22 @@ def analyze(text: str, target: int = 3) -> dict[str, Any]:
     word_score = min(5.0, 1 + density / 3)
     hanja = len(_HANJA.findall(text or ""))
     bump = 0.5 if hanja * per_k > 2 else 0.0
-    score = max(1.0, min(5.0, 0.5 * length_score(avg) + 0.5 * word_score + bump))
-    status = "hard" if score > target + 0.75 else "easy" if score < target - 0.75 else "ok"
-    hard = sorted((w for w in words if w["level"] > target and w["easy"] != w["word"]), key=lambda w: (-w["level"], -w["count"]))
-    return {
+    sent_score = length_score(avg)
+    score = max(1.0, min(5.0, 0.5 * sent_score + 0.5 * word_score + bump))
+    status = "hard" if score > goal + 0.75 else "easy" if score < goal - 0.75 else "ok"
+    keep = set((vocab or {}).get("keep") or [])
+    hard = sorted(
+        (w for w in words if w["level"] > word_cap(vocab, w.get("kind", ""), target) and w["easy"] != w["word"] and w["word"] not in keep),
+        key=lambda w: (-w["level"], -w["count"]),
+    )
+    flat = "\n".join(sents)
+    custom = [
+        {"word": p["word"], "easy": p["easy"], "level": 0, "count": flat.count(match_key(p["word"]))}
+        for p in (vocab or {}).get("simplify") or []
+        if p["word"] not in {w["word"] for w in hard} and flat.count(match_key(p["word"]))
+    ]
+    vscore = min(5.0, word_score + bump)
+    out = {
         "target": target,
         "score": _r(score),
         "level": _round(score),
@@ -301,8 +419,20 @@ def analyze(text: str, target: int = 3) -> dict[str, Any]:
         "long_sentences": len(long),
         "long_examples": [s[:80] for s in long[:3]],
         "hanja_chars": hanja,
-        "hard_words": [{"word": w["word"], "easy": w["easy"], "level": w["level"], "count": w["count"]} for w in hard[:20]],
+        "hard_words": (custom + [{"word": w["word"], "easy": w["easy"], "level": w["level"], "count": w["count"]} for w in hard])[:20],
     }
+    if vocab:
+        # 어휘를 따로 정한 작품: 문장·어휘 두 칸으로 보여 줘요
+        out.update(
+            {
+                "goal": _r(goal),
+                "vocab_target": vlv,
+                "sentence_score": _r(sent_score),
+                "vocab_score": _r(vscore),
+                "vocab_status": "hard" if vscore > vlv + 0.75 or custom else "easy" if vscore < vlv - 0.75 else "ok",
+            }
+        )
+    return out
 
 
 def bubble_checks(panels: list[dict[str, Any]], voice: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -318,7 +448,7 @@ def bubble_checks(panels: list[dict[str, Any]], voice: dict[str, Any] | None) ->
             if len(ko) > caps[part]:
                 over.append({"panel": p.get("index"), "part": part, "text": ko, "chars": len(ko), "cap": caps[part]})
     all_ko = "\n".join(((b.get("text") or {}).get("ko") or "") for p in panels for b in p.get("bubbles") or [])
-    return {"caps": caps, "over": over, "analysis": analyze(all_ko, part_of(voice, "dialogue")["level"])}
+    return {"caps": caps, "over": over, "analysis": analyze(all_ko, part_of(voice, "dialogue")["level"], analysis_vocab(voice))}
 
 
 def tone_prompt(voice: dict[str, Any] | None, mood: Any) -> str:

@@ -200,6 +200,18 @@ export type SpeechCard = {
   tics: string;
   sample: string;
 };
+export type VocabMode = "easy" | "level" | "keep";
+export type VocabSettings = {
+  level?: number;
+  hanja?: VocabMode;
+  jargon?: VocabMode;
+  occult?: VocabMode;
+  /** 늘 쉬운 말로 바꿀 말 (easy는 비워도 돼요) */
+  simplify?: { word: string; easy: string }[];
+  /** 바꾸지 말 말 (작품 용어) */
+  keep?: string[];
+};
+
 export type VoiceProfile = {
   /** 비우면 작품 톤을 따라요 */
   style: VoiceStyle | "";
@@ -209,6 +221,8 @@ export type VoiceProfile = {
   sample?: string;
   /** 웹툰: 대사·내레이션·효과음 따로 (비우면 작품 기본값) */
   parts?: { dialogue?: VoicePart; narration?: VoicePart; sfx?: VoicePart };
+  /** 어휘 세부 조정: 어휘 단계(비우면 level과 같음), 종류별 방식, 대표가 고른 단어 목록 (lib/voice.ts vocabOf) */
+  vocab?: VocabSettings;
   /** 웹툰: 장면 분위기별 작화 톤 프리셋. on일 때만 컷 지시에 들어가요 */
   artTone?: { on: boolean; map?: Record<string, string> };
   speech?: SpeechCard[];

@@ -77,7 +77,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
   const resumeAt = seen ? resumeParagraph(seen.max, paragraphs.length) : null;
   // 어휘 풀이: 작품 용어와 어려운 말(무속·민속·고어)을 누르면 뜻이 떠요. 한국어 글에만 붙여요
   const koText = data.kind === "novel" ? (data.textLocale === "ko" ? paragraphs.join("\n") : "") : locale === "ko" ? panels.flatMap((p) => p.bubbles.map((b) => b.text)).join("\n") : "";
-  const gloss = koText ? glossaryFor(koText, s.glossary) : [];
+  const gloss = koText ? glossaryFor(koText, s.glossary, s.vocab) : [];
   const easyHref = data.kind === "novel" && data.hasEasy ? `/series/${s.slug}/${episode.number}${data.easy ? "" : "?v=easy"}` : null;
   const nav = "flex h-12 flex-1 items-center justify-center rounded-[6px] border border-line bg-paper-raised text-[14px]";
 

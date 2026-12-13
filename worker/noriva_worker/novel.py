@@ -14,7 +14,7 @@ from .author import author_of, measure, voice_for
 from .english import LOCALIZE_RULES, POLISH_SCHEMA, apply_text_fixes, banned_hits, banned_terms_en, glossary_text, load_json, merge_glossary, polish_task, save_json
 from .textcheck import write_checked
 from .visual import StageInputError, _arr, _obj, _report
-from .voice import LEVELS, analyze, clamp_level, find_words, render_voice, rhythm_block
+from .voice import LEVELS, analysis_vocab, analyze, with_level, clamp_level, find_words, render_voice, rhythm_block
 
 # 한 회 분량 (공백 포함, 줄바꿈과 제목 줄 제외)
 TARGET_MIN, TARGET_MAX = 5000, 5500
@@ -106,7 +106,7 @@ def _write_manuscript(ctx: dict[str, Any], writer: Any, system: str, task: str) 
     body["stats"] = st
     voice = voice_for(ctx.get("series"))
     if voice:
-        body["voice"] = analyze(body["markdown"], voice["level"])
+        body["voice"] = analyze(body["markdown"], voice["level"], analysis_vocab(voice))
     return body, costs
 
 
@@ -134,8 +134,8 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
     if not isinstance(draft, str) or not draft.strip():
         raise StageInputError("다시 쓸 집필 원고를 찾지 못했어요. ⑥ 집필을 먼저 만들어 주세요.")
     L = LEVELS[level]
-    before = analyze(draft, level)
-    voice = voice_for(ctx.get("series"))
+    voice = with_level(voice_for(ctx.get("series")), level)
+    before = analyze(draft, level, analysis_vocab(voice))
     task = REWRITE_TASK.format(
         label=L["label"],
         avg=L["avgSentence"],
@@ -145,7 +145,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         score=before["score"],
         cur_avg=before["avg_sentence"],
         hard=", ".join(f"{w['word']}→{w['easy']}" for w in before["hard_words"][:20]) or "없음",
-        voice=render_voice({**voice, "level": level} if voice else None, "novel", "manuscript", genre=(ctx.get("series") or {}).get("genre")),
+        voice=render_voice(voice, "novel", "manuscript", genre=(ctx.get("series") or {}).get("genre")),
         rhythm=rhythm_block(ctx.get("habits"), author_of(ctx.get("series"))) + "\n",
         draft=draft,
         instruction=f"\n## 대표의 추가 지시 (가장 우선)\n{ctx['instruction']}\n" if ctx.get("instruction") else "",
@@ -161,7 +161,7 @@ def run_rewrite(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[str
         "markdown": text,
         "stats": stats(text),
         "length_fixed": False,
-        "voice": analyze(text, level),
+        "voice": analyze(text, level, analysis_vocab(voice)),
         "rewrite": {"level": level, "before": before, "base_stats": stats(draft)},
     }
     polish_body(ctx, writer, system, body, costs, level=level)
@@ -263,7 +263,7 @@ def run_copyedit(ctx: dict[str, Any], writer: Any, system: str) -> tuple[dict[st
         "stats_before": before,
     }
     if voice:
-        body["voice"] = analyze(revised, voice["level"])
+        body["voice"] = analyze(revised, voice["level"], analysis_vocab(voice))
     am = measure(revised, author)
     if am:
         body["author_match"] = am
@@ -401,6 +401,9 @@ def polish_body(ctx: dict[str, Any], writer: Any, system: str, body: dict[str, A
     if lv:
         L = LEVELS[clamp_level(lv)]
         level_line = f"- 어휘 난이도는 {L['label']}다. 쉬운 말은 어려운 말로 바꾸지 않고, 한 문장 {L['maxSentence']}자를 넘기지 않는다\n"
+        av = analysis_vocab(with_level(voice, clamp_level(lv)))
+        if av:
+            level_line += f"- 어휘는 {LEVELS[av['level']]['label']} 수준으로 쓴다. 이보다 어려운 말이 보이면 쉬운 우리말로 바꾼다 (kind는 other)\n"
     known = known_terms(ctx, draft)
     task = PROSE_TASK.format(
         author=(
@@ -440,7 +443,7 @@ def polish_body(ctx: dict[str, Any], writer: Any, system: str, body: dict[str, A
     body["markdown"] = text
     body["stats"] = stats(text)
     if voice or level:
-        body["voice"] = analyze(text, clamp_level(lv or 3))
+        body["voice"] = analyze(text, clamp_level(lv or 3), analysis_vocab(with_level(voice, clamp_level(lv or 3))))
     body["polish"] = {"applied": applied, "skipped": skipped, "summary": str(data.get("summary") or ""), "before": before, "after": prose_metrics(text, **runs)}
     body["terms"] = clean_terms(data.get("terms"), text, known)
     body["habits"] = [str(h).strip()[:60] for h in data.get("habits") or [] if str(h).strip()][:6]

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { analysisVocab, avoidedWords, cleanVocab, vocabOf, voiceSummary } from "./voice";
 import { analyzeText, bubbleCap, cleanVoice, findWords, glossaryFor, levelWarning, recommendLevel, splitGloss, splitGlossOnce, voiceOf } from "./voice";
 
 const HARD =
@@ -25,7 +26,7 @@ describe("문체·난이도", () => {
       long: 1,
       hanja: 3,
     });
-    expect(a.hard_words.map((w) => w.word)).toEqual(["진오귀굿", "강신무", "명두", "역신", "삼경", "서낭당", "금줄", "혼백", "망자", "영험하다", "괴이하다", "박수무당", "무녀"]);
+    expect(a.hard_words.map((w) => w.word)).toEqual(["진오귀굿", "강신무", "명두", "역신", "삼경", "서낭당", "금줄", "혼백", "망자", "영험하다", "괴이하다", "박수무당", "무녀", "기척"]);
     const easy = analyzeText('# 1화\n\n비가 왔다. 문이 열렸다. "누구야?" 수로가 물었다.', 2);
     expect([easy.score, easy.status, easy.sentences, easy.avg_sentence]).toEqual([1, "easy", 4, 6.3]);
   });
@@ -84,5 +85,77 @@ describe("문체·난이도", () => {
   it("문체 저장은 자동으로 넣었던 용어 기록을 지켜요", () => {
     const v = cleanVoice({ level: 3, glossaryAutoSeen: ["검계", "", "향도계"] } as never);
     expect(v.glossaryAutoSeen).toEqual(["검계", "향도계"]);
+  });
+
+  describe("어휘 세부 조정", () => {
+    it("작업기 voice.analyze(vocab)와 같은 값을 내요", () => {
+      // worker: analyze(H, 3, vocab_of({level:3, vocab:{level:2, jargon:'keep', simplify:['상념→생각'], keep:['적막']}}))
+      const H = "# 1화\n\n상념에 잠긴 그는 처연한 얼굴로 창밖을 응시했다. 삼경이 지나도록 포도청 앞은 적막했고, 불길한 징조처럼 바람이 불었다. 상념이 길었다.";
+      const v = vocabOf({ level: 3, vocab: { level: 2, jargon: "keep", simplify: [{ word: "상념", easy: "생각" }], keep: ["적막"] } });
+      const a = analyzeText(H, 3, v);
+      expect([a.score, a.status, a.goal, a.vocab_target, a.sentence_score, a.vocab_score, a.vocab_status]).toEqual([3.3, "hard", 2.5, 2, 1.6, 5, "hard"]);
+      expect(a.hard_words.map((w) => [w.word, w.count])).toEqual([
+        ["상념", 2],
+        ["처연하다", 1],
+        ["징조", 1],
+        ["응시하다", 1],
+      ]);
+    });
+
+    it("정하지 않은 작품은 예전과 같아요", () => {
+      expect(analysisVocab({ level: 3 })).toBeNull();
+      expect(analysisVocab({ level: 3, vocab: { level: 3 } })).toBeNull();
+      expect(analyzeText("# 1화\n\n괴이한 일이었다.", 3).goal).toBeUndefined();
+      expect(cleanVocab({})).toBeUndefined();
+    });
+
+    it("문장 3단계, 어휘 2단계: 3단계 말도 어려운 말로 잡고 목표는 가운데", () => {
+      const v = analysisVocab({ level: 3, vocab: { level: 2 } })!;
+      expect(v.level).toBe(2);
+      const a = analyzeText("# 1화\n\n불길한 징조였다. 그는 문을 열고 들어가 오래도록 창밖을 바라보았다.", 3, v);
+      expect(a.goal).toBe(2.5);
+      expect(a.vocab_target).toBe(2);
+      expect(a.hard_words.map((w) => w.word)).toContain("징조");
+      expect(analyzeText("# 1화\n\n불길한 징조였다.", 3).hard_words.map((w) => w.word)).not.toContain("징조");
+      expect(voiceSummary({ style: "", level: 3, vocab: { level: 2 } })).toBe("작품 톤 · 3단계 · 일반 성인 · 어휘 2단계");
+    });
+
+    it("종류마다: 한자어는 더 쉽게, 고어는 그대로 (작업기와 같은 결과)", () => {
+      const v = vocabOf({ level: 3, vocab: { hanja: "easy", jargon: "keep" } })!;
+      expect(v.caps.hanja).toBe(2);
+      expect(v.caps.archaic).toBe(5);
+      const a = analyzeText("# 1화\n\n삼경에 포도청 앞에서 불길한 징조를 보았다.", 3, v);
+      expect(a.hard_words.map((w) => w.word)).toEqual(["징조"]);
+      expect(avoidedWords(v).some((w) => w.word === "삼경")).toBe(false);
+    });
+
+    it("대표 단어 목록: 바꿀 말은 잡고, 바꾸지 말 말은 빼요", () => {
+      const v = analysisVocab({ level: 3, vocab: { simplify: [{ word: "상념", easy: "생각" }], keep: ["망자"] } })!;
+      const a = analyzeText("# 1화\n\n망자는 상념에 잠겼다. 상념이 길었다.", 3, v);
+      const words = Object.fromEntries(a.hard_words.map((w) => [w.word, w]));
+      expect(words["상념"].count).toBe(2);
+      expect(words["망자"]).toBeUndefined();
+      expect(a.vocab_status).toBe("hard");
+    });
+
+    it("저장: '상념→생각' 줄을 짝으로, 모르는 방식과 중복은 버려요", () => {
+      expect(cleanVocab({ level: "2", hanja: "easy", jargon: "weird", simplify: ["상념→생각", "상념→딴생각", "일별"], keep: ["포도청", "포도청", " "] })).toEqual({
+        level: 2,
+        hanja: "easy",
+        simplify: [
+          { word: "상념", easy: "생각" },
+          { word: "일별", easy: "" },
+        ],
+        keep: ["포도청"],
+      });
+      expect(cleanVoice({ style: "", level: 3, vocab: { level: 2 } } as never).vocab).toEqual({ level: 2 });
+    });
+
+    it("어휘를 쉽게 정한 작품은 독자 밑줄도 더 쉬운 말까지", () => {
+      const text = "주막에 들렀다. 망자가 있었다.";
+      expect(glossaryFor(text).map((g) => g.term)).toEqual(["망자"]);
+      const easy = vocabOf({ level: 1, vocab: { level: 1 } });
+      expect(glossaryFor(text, [], easy).map((g) => g.term).sort()).toEqual(["망자", "주막"]);
+    });
   });
 });

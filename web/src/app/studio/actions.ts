@@ -34,7 +34,7 @@ import { totpSecret } from "@/lib/studio-2fa";
 import { setScoutAuto } from "@/lib/scout-auto";
 import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
-import { cleanVoice, clampLevel, type VoiceStyle } from "@/lib/voice";
+import { cleanVoice, clampLevel, parsePair, type VocabMode, type VoiceStyle } from "@/lib/voice";
 import { AUTHOR_MAX_DRAFT, AUTHOR_MAX_PER_RUN, cleanAuthor, presetByKey } from "@/lib/author";
 import { cleanTags } from "@/lib/labels";
 
@@ -1347,6 +1347,15 @@ export async function saveVoice(formData: FormData) {
       level: Number(get("level") || 3),
       sample: get("sample"),
       parts: { dialogue: part("d"), narration: part("n"), sfx: { style: get("x_style") as VoiceStyle } },
+      // 어휘 세부 조정: 어휘 단계, 종류별 방식, 대표 단어 목록 (lib/voice.ts cleanVocab)
+      vocab: {
+        level: get("vocab_level") === "" ? undefined : clampLevel(get("vocab_level")),
+        hanja: get("vocab_hanja") as VocabMode,
+        jargon: get("vocab_jargon") as VocabMode,
+        occult: get("vocab_occult") as VocabMode,
+        simplify: lines(formData.get("vocab_simplify")).map((l) => parsePair(l)!).filter(Boolean),
+        keep: get("vocab_keep").split(/[,\n]/).map((w) => w.trim()).filter(Boolean),
+      },
       artTone: { on: formData.get("tone_on") === "on", map },
       speech,
       glossary,
