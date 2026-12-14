@@ -1,5 +1,7 @@
 // 퇴고 전후 비교 (⑦ 퇴고·교정 검수 화면). 문단끼리 먼저 맞추고, 바뀐 문단 안에서는 단어 단위로 비교해요.
 
+import { linesWithBlanks } from "./novel-text";
+
 export type Piece = { t: "same" | "del" | "ins"; s: string };
 export type ParaDiff =
   | { kind: "same"; text: string }
@@ -8,14 +10,15 @@ export type ParaDiff =
   | { kind: "removed"; text: string };
 
 /** 두 목록의 최장 공통 부분으로 같은/지움/넣음 순서를 만들어요 */
-function lcsOps<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean): { t: "same" | "del" | "ins"; i: number; j: number }[] {
+/** weight: 맞춘 짝 하나의 값. 빈 줄보다 글 문단을 먼저 맞추도록 쓰여요 */
+function lcsOps<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean, weight: (x: T) => number = () => 1): { t: "same" | "del" | "ins"; i: number; j: number }[] {
   const n = a.length;
   const m = b.length;
   const w = m + 1;
   const dp = new Int32Array((n + 1) * w);
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      dp[i * w + j] = eq(a[i], b[j]) ? dp[(i + 1) * w + j + 1] + 1 : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+      dp[i * w + j] = eq(a[i], b[j]) ? dp[(i + 1) * w + j + 1] + weight(a[i]) : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
     }
   }
   const out: { t: "same" | "del" | "ins"; i: number; j: number }[] = [];
@@ -48,17 +51,15 @@ export function diffWords(a: string, b: string): Piece[] {
   return out;
 }
 
-const paras = (s: string) =>
-  s
-    .split(/\n\s*\n|\n/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-/** 문단 단위 비교. 지운 문단 바로 뒤에 넣은 문단이 오면 '바뀐 문단'으로 묶어 단어 비교를 붙여요 */
+/** 문단 단위 비교. 지운 문단 바로 뒤에 넣은 문단이 오면 '바뀐 문단'으로 묶어 단어 비교를 붙여요.
+ * 일부러 더 띄운 빈 줄도 빈 문자열 한 줄로 비교해요 (독자 화면과 같은 기준) */
 export function diffParagraphs(before: string, after: string): ParaDiff[] {
-  const a = paras(before);
-  const b = paras(after);
-  const ops = lcsOps(a, b, (x, y) => x === y);
+  return diffParagraphLists(linesWithBlanks(before), linesWithBlanks(after));
+}
+
+/** 이미 문단으로 나눈 목록끼리 비교 (공개본 스냅숏처럼 빈 줄이 빈 문자열로 들어 있는 목록) */
+export function diffParagraphLists(a: string[], b: string[]): ParaDiff[] {
+  const ops = lcsOps(a, b, (x, y) => x === y, (x) => (x ? 2 : 1));
   const out: ParaDiff[] = [];
   let k = 0;
   while (k < ops.length) {
@@ -107,10 +108,13 @@ export function similarity(a: string, b: string): number {
   return (2 * same) / (Array.from(a).length + Array.from(b).length);
 }
 
+/** 바뀐·더한·뺀 문단 수. 빈 줄만 넣고 뺀 곳은 문단으로 세지 않고 blanks로 따로 세요 */
 export function diffSummary(d: ParaDiff[]) {
+  const blank = (x: ParaDiff) => (x.kind === "added" || x.kind === "removed") && x.text === "";
   return {
     changed: d.filter((x) => x.kind === "changed").length,
-    added: d.filter((x) => x.kind === "added").length,
-    removed: d.filter((x) => x.kind === "removed").length,
+    added: d.filter((x) => x.kind === "added" && !blank(x)).length,
+    removed: d.filter((x) => x.kind === "removed" && !blank(x)).length,
+    blanks: d.filter(blank).length,
   };
 }

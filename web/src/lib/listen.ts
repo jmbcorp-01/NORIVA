@@ -50,7 +50,7 @@ export function listenItems(paragraphs: string[], heading: string): ListenItem[]
   const items: ListenItem[] = [];
   if (heading.trim()) items.push({ text: heading.trim(), para: 0 });
   paragraphs.forEach((p, i) => {
-    if (p === SCENE_BREAK) return;
+    if (p === SCENE_BREAK || !p.trim()) return; // 장면 바꿈과 빈 줄은 읽지 않아요
     for (const text of splitForSpeech(p)) items.push({ text, para: i + 1 });
   });
   return items;

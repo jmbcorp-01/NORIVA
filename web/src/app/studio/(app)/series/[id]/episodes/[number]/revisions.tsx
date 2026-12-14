@@ -55,12 +55,12 @@ function DiffLines({ diff }: { diff: ParaDiff[] }) {
     <div className="mt-1 max-h-[320px] space-y-1.5 overflow-y-auto rounded-[5px] bg-paper px-3 py-2 text-[13px] leading-[1.7]">
       {diff.map((d, i) =>
         d.kind === "added" ? (
-          <p key={i} className="bg-indigo-soft">
-            {d.text}
+          <p key={i} className={d.text ? "bg-indigo-soft" : "bg-indigo-soft text-[11px] text-indigo"}>
+            {d.text || "↵ 빈 줄 더함"}
           </p>
         ) : d.kind === "removed" ? (
-          <p key={i} className="text-plum line-through">
-            {d.text}
+          <p key={i} className={d.text ? "text-plum line-through" : "text-[11px] text-plum"}>
+            {d.text || "↵ 빈 줄 뺌"}
           </p>
         ) : d.kind === "changed" ? (
           <p key={i}>

@@ -21,7 +21,7 @@ import { ViewerChrome } from "@/components/reader/viewer-chrome";
 import { SeriesBackLink } from "@/components/reader/series-back-link";
 import { ResumePrompt, TextSettingsButton } from "@/components/reader/text-settings";
 import { episodeProgress } from "@/lib/library";
-import { parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, textStyle } from "@/lib/novel-text";
+import { BLANK_LINE, parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, textStyle } from "@/lib/novel-text";
 import { cookies } from "next/headers";
 import { GlossText } from "@/components/reader/gloss";
 import { GlossLayer } from "@/components/reader/gloss-layer";
@@ -335,6 +335,9 @@ function NovelBody({
             <div key={i} data-panel={i + 1} role="separator" className="my-[2.2em] text-center text-[0.8em] tracking-[0.6em] text-ink-faint">
               ＊＊＊
             </div>
+          ) : p === BLANK_LINE ? (
+            // 대표가 퇴고에서 일부러 더 띄운 빈 줄: 글 한 줄 높이만큼 띄워요
+            <div key={i} data-panel={i + 1} aria-hidden="true" style={{ height: "calc(var(--nv-line, 1.8) * 1em)" }} />
           ) : (
             <p key={i} data-panel={i + 1} className="mb-[0.95em]">
               <GlossText text={p} gloss={gloss} pieces={pieces[i]} />

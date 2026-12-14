@@ -135,21 +135,27 @@ export function CopyeditView({ body }: { body: CopyeditBody }) {
         <p className="text-[12px] text-ink-soft">
           {body.stats_before ? `${body.stats_before.chars.toLocaleString()}자 → ` : ""}
           <StatsInline stats={body.stats} /> · 바뀐 문단 {sum.changed}개, 더한 문단 {sum.added}개, 뺀 문단 {sum.removed}개
+          {sum.blanks ? `, 빈 줄 바뀐 곳 ${sum.blanks}개` : ""}
         </p>
       ) : null}
       <div className="max-h-[560px] space-y-3 overflow-y-auto rounded-[5px] bg-paper px-4 py-3 text-[14px] leading-[1.8]">
         {diff.map((d, i) =>
           d.kind === "same" ? (
-            <p key={i} className="text-ink-soft">
-              {d.text}
-            </p>
+            d.text ? (
+              <p key={i} className="text-ink-soft">
+                {d.text}
+              </p>
+            ) : (
+              // 일부러 띄운 빈 줄 (독자 화면에서도 한 줄 띄워요)
+              <p key={i} aria-label="빈 줄" className="h-[1em]" />
+            )
           ) : d.kind === "added" ? (
-            <p key={i} className="bg-indigo-soft">
-              {d.text}
+            <p key={i} className={d.text ? "bg-indigo-soft" : "bg-indigo-soft text-[11px] text-indigo"}>
+              {d.text || "↵ 빈 줄 더함"}
             </p>
           ) : d.kind === "removed" ? (
-            <p key={i} className="text-plum line-through">
-              {d.text}
+            <p key={i} className={d.text ? "text-plum line-through" : "text-[11px] text-plum"}>
+              {d.text || "↵ 빈 줄 뺌"}
             </p>
           ) : (
             <p key={i}>
@@ -170,7 +176,7 @@ export function CopyeditView({ body }: { body: CopyeditBody }) {
           ),
         )}
       </div>
-      <p className="text-[11px] text-ink-faint">파란 바탕은 더한 글, 빨간 줄은 뺀 글이에요. 회색 문단은 그대로예요.</p>
+      <p className="text-[11px] text-ink-faint">파란 바탕은 더한 글, 빨간 줄은 뺀 글이에요. 회색 문단은 그대로예요. 문단 사이를 평소보다 더 띄운 빈 줄은 독자 화면에서도 그만큼 띄워요 (한 곳에 3줄까지).</p>
       {changes.length ? (
         <details className="rounded-[5px] bg-paper-sunk px-4 py-3 text-[13px]">
           <summary className="cursor-pointer text-[12px] font-medium text-ink-soft">고친 곳 목록 {changes.length}개 (이유와 함께)</summary>

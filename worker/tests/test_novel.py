@@ -100,6 +100,7 @@ def test_copyedit_keeps_original_and_flags_length():
     assert body["stats_before"]["chars"] == 5200
     assert any(x["kind"] == "length" for x in body["warnings"])
     assert "모든 것이 바뀌었다" in w.jsons[0][1]
+    assert "일부러 띄운 것이니 빈 줄 수를 그대로 둔다" in w.jsons[0][1]  # 대표가 띄운 빈 줄을 퇴고가 지우지 않게
     assert len(costs) == 1
 
 
