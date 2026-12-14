@@ -131,9 +131,19 @@ class Store:
     def finish(self, job: dict[str, Any], body: dict[str, Any], costs: list[dict[str, Any]]) -> None:
         with self.conn.transaction():
             if job["artifact_id"]:
+                # 만드는 동안 대표가 앞 단계(예: ⑥ 집필)를 직접 고쳤으면, 이 결과는 고치기 전 글로 만든 것이에요.
+                # 검토 대기 대신 '낡음'으로 두어 그대로 승인되지 않게 해요 (고친 문장이 빠진 퇴고본이 공개되는 일 방지).
                 self.conn.execute(
-                    "update artifacts set status = 'pending_review', body = %s, updated_at = now() where id = %s and status = 'generating'",
-                    (Jsonb(body), job["artifact_id"]),
+                    """update artifacts a set
+                         status = case when exists (
+                           select 1 from decision_ledger d
+                           where d.action = 'edit'
+                             and d.artifact_id::text in (select jsonb_array_elements_text(a.input_artifact_ids))
+                             and d.created_at > coalesce(%s, a.created_at)
+                         ) then 'stale' else 'pending_review' end::artifact_status,
+                         body = %s, updated_at = now()
+                       where a.id = %s and a.status = 'generating'""",
+                    (job.get("started_at"), Jsonb(body), job["artifact_id"]),
                 )
             self.conn.execute(
                 "update jobs set status = 'done', error = null, finished_at = now(), updated_at = now() where id = %s",

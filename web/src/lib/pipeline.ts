@@ -146,7 +146,7 @@ export const STAGE_HELP: Record<Stage, { ai: string; look: string; approve: stri
   manuscript: {
     ai: "승인한 회차 플롯, 인물, 고증 자료와 지난 회 끝부분을 읽고 웹소설 본문을 써요. 지침으로 스스로 점검하고, 분량이 4,500~6,500자를 벗어나면 한 번 고쳐 써요.",
     look: "첫 문단이 바로 궁금한지, 지난 회와 이어지는지, 마지막 문단이 다음 화를 누르게 하는지 보세요.",
-    approve: "승인하면 ⑦ 퇴고·교정이 자동으로 시작돼요. 직접 고친 문장도 그대로 교정에 들어가요.",
+    approve: "승인하면 ⑦ 퇴고·교정이 자동으로 시작돼요. 직접 고친 문장도 그대로 교정에 들어가요. 퇴고본이 이미 있을 때 집필을 직접 고치면 고친 원고로 퇴고를 다시 해요(Claude 한 번, 약 $0.3). 공개한 회차는 퇴고본을 직접 고쳐 주세요.",
   },
   copyedit: {
     ai: "맞춤법, 문체, 분량, 반복 표현, 앞 회차와의 설정 충돌, 금지 소재를 검사하고 고친 본문을 만들어요. 고친 곳마다 이유를 적어요.",
@@ -378,4 +378,29 @@ export function restGate(
   const price = IMAGE_MODELS.find((m) => m.id === b?.model)?.price ?? IMAGE_MODELS[0].price;
   const estimate = Math.round(pendingCount * 2 * (price + CHECK_COST_PER_IMAGE) * 100) / 100;
   return { passed, total: checked.length, estimate, blocked: checked.length > 0 && passed === 0 };
+}
+
+/**
+ * 대표가 앞 단계를 직접 고쳐 저장했을 때, 이미 만든 뒤 단계 중 고친 글로 바로 다시 돌릴 단계.
+ * 처음 승인할 때 자동으로 시작하는 단계와 같은 것만, 글만 다루는 싼 단계만 둬요 (그림 단계는 비용이 커서 대표가 직접 다시 생성).
+ * ⑥ 집필을 고치면 ⑦ 퇴고·교정을 고친 원고로 다시 해요 (Claude 한 번, 약 $0.3).
+ */
+export const RERUN_ON_EDIT: Partial<Record<Stage, Stage[]>> = { manuscript: ["copyedit"] };
+
+export function rerunOnEdit(edited: Stage, format: SeriesFormat = "webtoon"): Stage[] {
+  const scope = stagesFor(format);
+  return (RERUN_ON_EDIT[edited] ?? []).filter((s) => scope.includes(s) && UPSTREAM[s].includes(edited));
+}
+
+const norm = (s: unknown) => (typeof s === "string" ? s.replace(/\r\n/g, "\n").trim() : "");
+
+/**
+ * 퇴고본이 지금의 집필 원고로 만든 것인지. 퇴고본은 만들 때 읽은 원고를 original에 남겨요.
+ * 다르면 대표가 집필을 고친 뒤라, 이 퇴고본을 승인하면 고친 문장이 빠진 채 공개돼요.
+ */
+export function copyeditOutdated(copyeditBody: unknown, manuscriptBody: unknown): boolean {
+  const original = (copyeditBody as { original?: unknown } | null)?.original;
+  const current = (manuscriptBody as { markdown?: unknown } | null)?.markdown;
+  if (typeof original !== "string" || typeof current !== "string") return false;
+  return norm(original) !== norm(current);
 }
