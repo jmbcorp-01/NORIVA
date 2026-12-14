@@ -260,3 +260,48 @@ def test_cost_is_recorded_right_after_each_call_and_not_twice(store):
     store.finish(job, {}, entries + [old.cost_entry()])
     rows = c.execute("select cost_usd from cost_ledger where job_id=%s", (jid,)).fetchall()
     assert round(sum(float(r["cost_usd"]) for r in rows), 2) == 0.30  # 바로 적은 1장 + 끝날 때 적은 1장
+
+
+def _input_job(store: Store, stage="copyedit"):
+    """앞 단계(집필 원고)를 입력으로 받는 작업을 만들어요."""
+    c = store.conn
+    sid = c.execute(
+        "insert into series (slug, title, genre, brief) values (%s, '시험 작품', '로맨스', '{}') returning id",
+        (f"t-{uuid.uuid4().hex[:8]}",),
+    ).fetchone()["id"]
+    up = c.execute(
+        "insert into artifacts (series_id, stage, status, body) values (%s, 'manuscript', 'approved', %s) returning id",
+        (sid, Jsonb({"markdown": "원래 원고"})),
+    ).fetchone()["id"]
+    aid = c.execute(
+        "insert into artifacts (series_id, stage, status, input_artifact_ids) values (%s, %s, 'generating', %s) returning id",
+        (sid, stage, Jsonb([str(up)])),
+    ).fetchone()["id"]
+    jid = c.execute(
+        "insert into jobs (type, series_id, artifact_id, payload) values (%s, %s, %s, '{}') returning id", (stage, sid, aid)
+    ).fetchone()["id"]
+    return sid, up, aid, store.claim_by_id(jid, "test")
+
+
+def test_finish_marks_stale_when_input_hand_edited_during_run(store):
+    """퇴고가 도는 동안 대표가 집필을 직접 고치면, 고치기 전 글로 만든 퇴고본은 검토 대기가 아니라 '낡음'이 돼요."""
+    c = store.conn
+    sid, up, aid, job = _input_job(store)
+    c.execute(
+        "insert into decision_ledger (artifact_id, series_id, actor, action, created_at) values (%s, %s, 'owner', 'edit', now() + interval '1 second')",
+        (up, sid),
+    )
+    store.finish(job, {"markdown": "퇴고본"}, [])
+    assert c.execute("select status from artifacts where id=%s", (aid,)).fetchone()["status"] == "stale"
+
+
+def test_finish_is_pending_review_when_edit_was_before_run(store):
+    """작업이 시작되기 전에 고친 글은 작업이 읽었으니 평소처럼 검토 대기예요."""
+    c = store.conn
+    sid, up, aid, job = _input_job(store)
+    c.execute(
+        "insert into decision_ledger (artifact_id, series_id, actor, action, created_at) values (%s, %s, 'owner', 'edit', now() - interval '1 minute')",
+        (up, sid),
+    )
+    store.finish(job, {"markdown": "퇴고본"}, [])
+    assert c.execute("select status from artifacts where id=%s", (aid,)).fetchone()["status"] == "pending_review"

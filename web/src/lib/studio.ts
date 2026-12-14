@@ -5,7 +5,9 @@ import {
   allDownstream,
   canApprove,
   canStart,
+  copyeditOutdated,
   episodeOrderBlock,
+  rerunOnEdit,
   inputHash,
   isSeriesStage,
   nextToEnqueue,
@@ -254,6 +256,14 @@ async function markDownstreamStale(a: Artifact, format: SeriesFormat) {
     );
 }
 
+/** 이 결과물을 만들 때 입력으로 쓴 앞 단계 결과물 (지금 내용) */
+async function inputOfStage(a: Artifact, stage: Stage): Promise<Artifact | null> {
+  const ids = a.inputArtifactIds ?? [];
+  if (!ids.length) return null;
+  const rows = await db.select().from(artifacts).where(and(inArray(artifacts.id, ids), eq(artifacts.stage, stage)));
+  return rows[0] ?? null;
+}
+
 async function getArtifact(id: string): Promise<Artifact> {
   const [a] = await db.select().from(artifacts).where(eq(artifacts.id, id));
   if (!a) throw new StudioError("결과물을 찾을 수 없어요");
@@ -307,6 +317,15 @@ export async function approveArtifact(id: string, actor: string, note = "") {
         "틀린 부품은 '잠근 부품 바꾸기'로 다시 고르고, 그 인물만 다시 그려 주세요",
     );
   }
+  if (a.stage === "copyedit") {
+    const ms = await inputOfStage(a, "manuscript");
+    if (ms && copyeditOutdated(a.body, ms.body)) {
+      throw new StudioError(
+        "⑥ 집필을 직접 고친 뒤라 이 퇴고본에는 고친 문장이 빠져 있어요. 승인하면 고치기 전 글이 공개돼요. " +
+          "아래 '다시 생성'을 누르면 고친 원고로 다시 퇴고해요 (약 $0.3)",
+      );
+    }
+  }
   const pending = (a.body as { kind?: string; pending?: number[] }).pending;
   if (a.stage === "art" && pending?.length) {
     throw new StudioError(`아직 그리지 않은 컷이 ${pending.length}개 있어요. '나머지 그리기'를 먼저 눌러 주세요`);
@@ -341,4 +360,32 @@ export async function editArtifact(id: string, actor: string, body: Record<strin
     note,
   });
   await afterApproved({ ...a, status: "edited", body }, actor);
+  await rerunAfterEdit({ ...a, status: "edited", body }, actor);
+}
+
+/**
+ * 직접 고친 글로 뒤 단계를 다시 해요. 예: ⑥ 집필을 고치면 이미 만든 ⑦ 퇴고·교정을 고친 원고로 다시 해요.
+ * 그대로 두면 퇴고본은 고치기 전 원고로 만든 것이라, 승인하면 고친 문장이 빠진 채 공개돼요.
+ * 공개한 회차는 건드리지 않아요 (공개본은 퇴고본을 직접 고친 뒤 '공개본 다시 만들기'로 바꿔요).
+ * 아직 만드는 중이면 작업기가 끝날 때 '낡음'으로 표시하고, 제작비 상한 등으로 시작하지 못하면 낡음 표시가 남아 대표가 다시 생성해요.
+ */
+async function rerunAfterEdit(a: Artifact, actor: string) {
+  if (!a.episodeId) return;
+  const format = await seriesFormat(a.seriesId);
+  const stages = rerunOnEdit(a.stage as Stage, format);
+  if (!stages.length) return;
+  const { episodes } = schema;
+  const [ep] = await db.select({ status: episodes.status }).from(episodes).where(eq(episodes.id, a.episodeId));
+  if (!ep || ep.status === "published") return;
+  const latest = await latestArtifacts(a.seriesId, a.episodeId);
+  for (const stage of stages) {
+    const prev = latest[stage];
+    // 아직 한 번도 안 만들었으면 afterApproved가 이미 시작했어요. 만드는 중이면 작업기가 끝날 때 낡음으로 표시해요.
+    if (!prev || prev.status === "generating" || prev.status === "rejected") continue;
+    try {
+      await startStage({ seriesId: a.seriesId, episodeId: a.episodeId, stage, actor, instruction: prev.ownerNote || undefined });
+    } catch (e) {
+      if (!(e instanceof StudioError)) throw e;
+    }
+  }
 }

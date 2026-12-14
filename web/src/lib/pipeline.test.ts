@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   allDownstream,
+  copyeditOutdated,
+  rerunOnEdit,
   sheetBlockers,
   restGate,
   canStart,
@@ -228,5 +230,24 @@ describe("결말까지 이어지게 (docs/02 8장)", () => {
   it("다음 회차까지 회수할 열린 떡밥", () => {
     const e = { open_threads: [{ name: "붉은 실", due: 4 }, { name: "먼 떡밥", due: 40 }, { name: "미정" }] };
     expect(openThreadsDue(e, 4).map((t) => t.name)).toEqual(["붉은 실"]);
+  });
+});
+
+describe("직접 고친 집필과 퇴고", () => {
+  it("웹소설 ⑥ 집필을 고치면 ⑦ 퇴고만 다시 해요 (영어판·그림 단계는 자동으로 안 돌려요)", () => {
+    expect(rerunOnEdit("manuscript", "novel")).toEqual(["copyedit"]);
+    expect(rerunOnEdit("copyedit", "novel")).toEqual([]);
+    expect(rerunOnEdit("plot", "novel")).toEqual([]);
+    expect(rerunOnEdit("plot", "webtoon")).toEqual([]);
+    expect(rerunOnEdit("manuscript", "webtoon")).toEqual([]);
+  });
+
+  it("퇴고본이 읽은 원고와 지금 원고가 다르면 낡은 퇴고본이에요", () => {
+    const ce = { original: "첫 줄\n둘째 줄", markdown: "고친 본문" };
+    expect(copyeditOutdated(ce, { markdown: "첫 줄\n둘째 줄" })).toBe(false);
+    expect(copyeditOutdated(ce, { markdown: "첫 줄\r\n둘째 줄\n" })).toBe(false); // 줄바꿈 형식·끝 공백 차이는 같은 글
+    expect(copyeditOutdated(ce, { markdown: "첫 줄\n대표가 고친 둘째 줄" })).toBe(true);
+    expect(copyeditOutdated({ markdown: "x" }, { markdown: "y" })).toBe(false); // 원고 기록이 없으면 막지 않아요
+    expect(copyeditOutdated(ce, undefined)).toBe(false);
   });
 });
