@@ -70,25 +70,28 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       <ul className="mt-3 space-y-2">
         {products.map((p) => (
           <li key={p.id}>
-            <form action={mode === "toss" ? startWebPayAction : mode === "creem" ? startWebCoinAction : testChargeAction} className={mode === "app" ? `flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line"}` : ""}>
-              <input type="hidden" name="productId" value={p.id} />
-              <input type="hidden" name="next" value={next} />
-              {mode === "app" ? (
-                <>
-                  <CoinRowLabel p={p} t={t} />
-                  <AppBuyButton ios={p.appleProductId} android={p.googleProductId} readerId={reader.id} label={t.won(p.priceKrw)} msg={t.appPay} className={`${btn.small} border border-line-strong bg-paper font-semibold text-ink hover:bg-paper-sunk disabled:opacity-50`} />
-                </>
-              ) : (
-                // 줄 어디를 눌러도 결제 창이 열려요 (금액 칸만 누를 수 있으면 독자가 알아채지 못해요)
-                <RowSubmit
-                  price={mode === "creem" ? t.usd(p.priceUsdCents) : t.won(p.priceKrw)}
-                  pendingLabel={t.payOpening}
-                  className={`flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 transition-colors hover:bg-paper-sunk ${p.badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line hover:border-line-strong"}`}
-                >
+            {mode === "app" ? (
+              <AppBuyButton
+                ios={p.appleProductId}
+                android={p.googleProductId}
+                readerId={reader.id}
+                label={t.won(p.priceKrw)}
+                msg={t.appPay}
+                className={rowClass(p.badge)}
+                priceClassName={priceClass}
+              >
+                <CoinRowLabel p={p} t={t} />
+              </AppBuyButton>
+            ) : (
+              <form action={mode === "toss" ? startWebPayAction : mode === "creem" ? startWebCoinAction : testChargeAction}>
+                <input type="hidden" name="productId" value={p.id} />
+                <input type="hidden" name="next" value={next} />
+                {/* 줄 어디를 눌러도 결제 창이 열려요 (금액 칸만 누를 수 있으면 독자가 알아채지 못해요) */}
+                <RowSubmit price={mode === "creem" ? t.usd(p.priceUsdCents) : t.won(p.priceKrw)} pendingLabel={t.payOpening} className={rowClass(p.badge)}>
                   <CoinRowLabel p={p} t={t} />
                 </RowSubmit>
-              )}
-            </form>
+              </form>
+            )}
           </li>
         ))}
       </ul>
@@ -118,6 +121,12 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
     </div>
   );
 }
+
+/** 등불 묶음 한 줄 (웹·앱 같은 모양). 줄 전체가 버튼이에요 */
+function rowClass(badge: string | null) {
+  return `group flex items-center gap-3 rounded-[8px] bg-paper-raised p-3.5 transition-colors hover:bg-paper-sunk ${badge === "많이 사요" ? "border-[1.5px] border-ink" : "border border-line hover:border-line-strong"}`;
+}
+const priceClass = "shrink-0 rounded-[6px] border border-line-strong bg-paper px-3 py-1.5 text-[13.5px] font-semibold text-ink group-hover:bg-paper-sunk";
 
 /** 등불 묶음 줄의 왼쪽 (등불 아이콘, 개수, 보너스, 배지) */
 function CoinRowLabel({ p, t }: { p: { coins: number; bonusCoins: number; badge: string | null }; t: (typeof DICT)[keyof typeof DICT] }) {
