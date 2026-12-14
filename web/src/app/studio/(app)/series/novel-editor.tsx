@@ -1,6 +1,7 @@
 "use client";
 
 import { useDeferredValue, useMemo, useRef, useState } from "react";
+import { BLANK_LINE, linesWithBlanks } from "@/lib/novel-text";
 import { analyzeText, levelInfo, matchKey, sentences, splitGloss, type GlossEntry, type Vocab } from "@/lib/voice";
 
 /** 바꿔 넣을 짝: 활용하는 말은 둘 다 '~하다'일 때만 줄기끼리 바꿔요 (괴이한 → 이상한). 그 밖의 활용형은 제안만 해요 */
@@ -27,7 +28,9 @@ export function NovelEditor({ name = "body", defaultValue, target, vocab = null 
     () => a.hard_words.map((w) => ({ term: w.word, meaning: w.easy || "쉬운 말로 바꿔 주세요", key: matchKey(w.word) })).sort((x, y) => y.key.length - x.key.length),
     [a],
   );
-  const paragraphs = useMemo(() => deferred.split("\n").filter((l) => l.trim()), [deferred]);
+  // 미리 보기는 독자 화면과 같은 기준: 평소보다 더 띄운 빈 줄은 빈 줄로 보여요
+  const paragraphs = useMemo(() => linesWithBlanks(deferred), [deferred]);
+  const blankCount = paragraphs.filter((p) => p === BLANK_LINE).length;
   const replaceAll = (key: string, easy: string) => {
     setText((t) => t.split(key).join(easy));
     ref.current?.focus();
@@ -61,6 +64,10 @@ export function NovelEditor({ name = "body", defaultValue, target, vocab = null 
         onChange={(e) => setText(e.target.value)}
         className="w-full rounded-[5px] border border-line-strong bg-paper-raised px-3 py-2 font-mono text-[13px] leading-relaxed focus:border-indigo focus:outline-none"
       />
+      <p className="text-[11px] text-ink-faint">
+        문단 사이를 더 띄우려면 엔터를 한 번 더 눌러 빈 줄을 넣으세요. 평소 문단 사이보다 더 넣은 빈 줄만큼 독자 화면에서도 띄워요 (한 곳에 3줄까지).
+        {blankCount ? ` 지금 더 띄운 빈 줄 ${blankCount}줄.` : ""}
+      </p>
       {marks.length ? (
         <div className="rounded-[5px] bg-paper-sunk px-3 py-2 text-[12px]">
           <p className="mb-1 text-ink-soft">목표보다 어려운 말이에요. 누르면 원고의 그 말을 모두 쉬운 말로 바꿔요. 노란 문단에는 긴 문장이 있어요.</p>
@@ -85,21 +92,25 @@ export function NovelEditor({ name = "body", defaultValue, target, vocab = null 
         </div>
       ) : null}
       <details className="rounded-[5px] border border-line px-3 py-2">
-        <summary className="cursor-pointer text-[12px] text-ink-soft">밑줄 미리 보기 (어려운 말과 {info.maxSentence}자 넘는 문장)</summary>
+        <summary className="cursor-pointer text-[12px] text-ink-soft">미리 보기 (문단 간격, 어려운 말, {info.maxSentence}자 넘는 문장)</summary>
         <div className="mt-2 max-h-[420px] space-y-2 overflow-y-auto text-[14px] leading-[1.8]">
-          {paragraphs.map((p, i) => (
-            <p key={i} className={sentences(p).some((x) => [...x].length > info.maxSentence) ? "bg-ochre-soft" : ""}>
-              {splitGloss(p, marks).map((x, j) =>
-                x.g ? (
-                  <mark key={j} title={`쉬운 말: ${x.g.meaning}`} className="bg-transparent text-ink underline decoration-plum decoration-wavy underline-offset-4">
-                    {x.t}
-                  </mark>
-                ) : (
-                  <span key={j}>{x.t}</span>
-                ),
-              )}
-            </p>
-          ))}
+          {paragraphs.map((p, i) =>
+            p === BLANK_LINE ? (
+              <div key={i} aria-label="빈 줄" title="일부러 띄운 빈 줄" className="h-[1.8em] border-l-2 border-dashed border-line-strong" />
+            ) : (
+              <p key={i} className={sentences(p).some((x) => [...x].length > info.maxSentence) ? "bg-ochre-soft" : ""}>
+                {splitGloss(p, marks).map((x, j) =>
+                  x.g ? (
+                    <mark key={j} title={`쉬운 말: ${x.g.meaning}`} className="bg-transparent text-ink underline decoration-plum decoration-wavy underline-offset-4">
+                      {x.t}
+                    </mark>
+                  ) : (
+                    <span key={j}>{x.t}</span>
+                  ),
+                )}
+              </p>
+            ),
+          )}
         </div>
       </details>
     </div>

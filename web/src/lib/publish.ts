@@ -1,5 +1,5 @@
 import type { PublishedPanel } from "@/db/schema";
-import { diffParagraphs, type ParaDiff } from "./text-diff";
+import { diffParagraphLists, type ParaDiff } from "./text-diff";
 
 export const LOCALES = ["ko", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -114,7 +114,7 @@ export function snapshotChanges(before: PublicSnapshot, after: PublicSnapshot): 
     const a = (before[locale] ?? []).map(oneLine);
     const b = (after[locale] ?? []).map(oneLine);
     if (a.join("\n") === b.join("\n")) continue;
-    const diff = diffParagraphs(a.join("\n"), b.join("\n")).filter((d) => d.kind !== "same");
+    const diff = diffParagraphLists(a, b).filter((d) => d.kind !== "same");
     if (diff.length) out.push({ locale, diff, changed: diff.length });
   }
   return out;

@@ -9,19 +9,60 @@ export const saleDefaults = (format: "webtoon" | "novel") => (format === "novel"
 export const SCENE_BREAK = "* * *";
 const READ_CHARS_PER_MIN = 650;
 
+/** 대표가 일부러 더 띄운 빈 줄 하나. 공개본 문단 목록에서 빈 문자열 하나가 독자 화면의 빈 줄 하나예요 */
+export const BLANK_LINE = "";
+/** 한 곳에 띄울 수 있는 빈 줄은 3줄까지 (실수로 엔터를 여러 번 눌러도 화면이 비지 않게) */
+export const MAX_BLANK_LINES = 3;
+
+/**
+ * 원고를 줄 목록으로 나누고, 평소 문단 사이보다 더 띄운 곳에 BLANK_LINE을 넣어요.
+ * 평소 문단 사이는 원고마다 달라요: 대부분 빈 줄 하나로 나눈 원고면 빈 줄 하나가 보통이고,
+ * 엔터 한 번으로 나눈 원고면 빈 줄 없음이 보통이에요. 그보다 더 띄운 만큼(최대 3줄) 독자 화면에서도 띄워요.
+ * 맨 앞·맨 끝의 빈 줄은 빼요.
+ */
+export function linesWithBlanks(text: string): string[] {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim());
+  const runs: number[] = [];
+  let run = 0;
+  let seen = false;
+  for (const l of lines) {
+    if (!l) {
+      if (seen) run++;
+      continue;
+    }
+    if (seen) runs.push(run);
+    seen = true;
+    run = 0;
+  }
+  const usual = runs.length && runs.filter((r) => r >= 1).length * 2 >= runs.length ? 1 : 0;
+  const out: string[] = [];
+  lines.filter(Boolean).forEach((l, i) => {
+    if (i > 0) for (let k = 0; k < Math.min(runs[i - 1] - usual, MAX_BLANK_LINES); k++) out.push(BLANK_LINE);
+    out.push(l);
+  });
+  return out;
+}
+
 /**
  * 승인된 퇴고본(마크다운)을 독자용 문단 목록으로 바꿔요.
  * - 맨 앞의 제목 줄(# ...)은 회차 제목과 겹치니 빼요. 다른 제목 줄은 앞의 #만 지워요.
  * - '* * *', '***', '---', '◆' 같은 장면 바꿈은 SCENE_BREAK 하나로 맞추고, 겹치거나 맨 앞·맨 끝이면 빼요.
+ * - 대표가 문단 사이를 평소보다 더 띄운 곳은 BLANK_LINE으로 남겨 독자 화면에서도 띄워요 (장면 바꿈 앞뒤는 빼요).
  * - 굵게·기울임 표시(**, _)는 지워요. 독자 화면은 글자만 보여줘요.
  */
 export function toNovelParagraphs(markdown: string): string[] {
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim());
   const out: string[] = [];
+  const dropBlanks = () => {
+    while (out.length && out[out.length - 1] === BLANK_LINE) out.pop();
+  };
   let sawText = false;
-  for (const raw of lines) {
-    if (!raw) continue;
+  for (const raw of linesWithBlanks(markdown)) {
+    if (raw === BLANK_LINE) {
+      if (out.length && out[out.length - 1] !== SCENE_BREAK) out.push(BLANK_LINE);
+      continue;
+    }
     if (/^(\*\s*){3,}$|^-{3,}$|^[◆◇○●#]{1,3}$|^[◆◇]\s*[◆◇]\s*[◆◇]$/.test(raw)) {
+      dropBlanks();
       if (out.length && out[out.length - 1] !== SCENE_BREAK) out.push(SCENE_BREAK);
       continue;
     }
@@ -36,7 +77,8 @@ export function toNovelParagraphs(markdown: string): string[] {
     sawText = true;
     out.push(text);
   }
-  while (out[0] === SCENE_BREAK) out.shift();
+  dropBlanks();
+  while (out[0] === SCENE_BREAK || out[0] === BLANK_LINE) out.shift();
   while (out[out.length - 1] === SCENE_BREAK) out.pop();
   return out;
 }

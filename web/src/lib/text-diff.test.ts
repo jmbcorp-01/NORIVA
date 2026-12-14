@@ -26,10 +26,22 @@ describe("퇴고 전후 비교", () => {
     const d = diffParagraphs(before, after);
     expect(d[0]).toEqual({ kind: "same", text: "첫 문단." });
     expect(d[1].kind).toBe("changed");
-    expect(diffSummary(d)).toEqual({ changed: 1, added: 0, removed: 1 });
+    expect(diffSummary(d)).toEqual({ changed: 1, added: 0, removed: 1, blanks: 0 });
   });
 
   it("바뀐 게 없으면 모두 같음이에요", () => {
-    expect(diffSummary(diffParagraphs("가\n나", "가\n나"))).toEqual({ changed: 0, added: 0, removed: 0 });
+    expect(diffSummary(diffParagraphs("가\n나", "가\n나"))).toEqual({ changed: 0, added: 0, removed: 0, blanks: 0 });
+  });
+
+  it("빈 줄을 더 넣고 뺀 곳은 문단이 아니라 빈 줄로 세요", () => {
+    const d = diffParagraphs("가.\n\n나.\n\n\n다.", "가.\n\n\n나.\n\n다.");
+    expect(d).toEqual([
+      { kind: "same", text: "가." },
+      { kind: "added", text: "" },
+      { kind: "same", text: "나." },
+      { kind: "removed", text: "" },
+      { kind: "same", text: "다." },
+    ]);
+    expect(diffSummary(d)).toEqual({ changed: 0, added: 0, removed: 0, blanks: 2 });
   });
 });
