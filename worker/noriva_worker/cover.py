@@ -18,6 +18,14 @@ from .visual import _STR, _obj
 
 COVER_COUNT = 2  # 대표가 1·2·4장 중 골라요 (기본 2장)
 
+
+def _model_unavailable(e: Exception) -> bool:
+    """표지 모델 자체를 못 쓰는 경우 (주소 없음, 그림 모델 서버 오류). 이때는 그림이 안 나와 돈도 안 나가요.
+    키·크레딧 문제(401·403)나 입력 오류는 기본 모델로 바꿔도 안 되니 여기 넣지 않아요 (1-2)."""
+    r = getattr(e, "response", None)
+    code = getattr(r, "status_code", None)
+    return isinstance(code, int) and (code in (404, 410) or code >= 500)
+
 SYSTEM = ROOT_RULES + """
 당신은 NORIVA의 표지 아트 디렉터예요. 승인된 기획 자료를 읽고, 그림 모델에게 줄 표지 그림 지시를 영어로 써요.
 
@@ -82,8 +90,10 @@ def run_cover(
     saved: dict[str, Any],
     save: Callable[[dict[str, Any]], None],
     count: int = COVER_COUNT,
+    model: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """표지 후보를 그려요. saved는 이 작업이 전에 저장해 둔 것 (다시 시작하면 이어서 해요)."""
+    """표지 후보를 그려요. saved는 이 작업이 전에 저장해 둔 것 (다시 시작하면 이어서 해요).
+    model을 주면 표지는 그 모델로 그리고, 그 모델을 못 쓰면 기본 그림 모델로 돌아가요."""
     state = {"prompt": saved.get("prompt") or "", "idea": saved.get("idea") or "", "images": list(saved.get("images") or [])}
     costs: list[dict[str, Any]] = []
     if not state["prompt"]:
@@ -99,7 +109,14 @@ def run_cover(
     failed = 0
     for i in range(len(state["images"]), count):
         try:
-            res = image.generate(state["prompt"], seed=seed0 + 101 * i, references=refs, aspect_ratio="3:4")
+            try:
+                res = image.generate(state["prompt"], seed=seed0 + 101 * i, references=refs, aspect_ratio="3:4", model=model)
+            except Exception as e:
+                if not model or isinstance(e, NoImageError) or not _model_unavailable(e):
+                    raise
+                model = None  # 남은 장도 기본 모델로 그려요
+                state["fallback"] = True
+                res = image.generate(state["prompt"], seed=seed0 + 101 * i, references=refs, aspect_ratio="3:4")
         except NoImageError:
             # 한 장이 안 나오면 그 장만 빼요 (1-2). 모두 안 나오면 아래에서 멈춰요.
             failed += 1
