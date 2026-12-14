@@ -50,6 +50,18 @@ CONCEPT_FORMAT = (
     "기획안 안의 소제목은 '###'를 쓴다. 추천은 맨 끝에 '## 추천안' 제목 아래 'B안을 추천한다'처럼 안 이름으로 시작해 쓴다."
 )
 
+# 대표에게 물을 것은 결과 맨 끝 한 곳에, 정해진 모양으로만 써요. 스튜디오가 항목마다 답 칸을 만들어요
+# (web/src/lib/owner-checks.ts). 본문은 추천대로 써 두어 대표가 답하지 않고 승인해도 이야기가 멈추거나 비지 않게 해요.
+OWNER_CHECK_STAGES = {"story", "part", "characters", "plot", "storyboard"}
+OWNER_CHECK_FORMAT = (
+    "## 대표 확인 쓰는 법\n"
+    "설정 장부와 어긋나는 곳(K-7)이나 대표가 정해야 할 선택이 있으면 결과 맨 끝에 '## 대표 확인' 제목 아래 한 줄에 하나씩 쓴다. 모양: "
+    "'- 질문: (대표가 예/아니오나 하나 고르기로 답할 수 있는 한 문장) / 추천: (네가 고른 답과 이유 한 줄)'. "
+    "본문은 이미 추천대로 써 둔다. 질문만 던지고 비워 두지 않는다. 5개 이내로, 정말 대표가 정해야 하는 것만 쓴다. "
+    "본문 중간에는 질문을 쓰지 않는다. 물을 것이 없으면 이 제목을 쓰지 않는다. "
+    "앞 단계 글에 '## 대표 확인 (대표가 정함…)'이 있으면 그 결정을 앞 단계 본문보다 먼저 따르고, 다시 묻지 않는다."
+)
+
 TASKS = {
     "concept": (
         "대표가 고른 장르, 뿌리 소재, 톤, 메모로 서로 확실히 다른 기획안 3개를 써라. "
@@ -231,6 +243,8 @@ def render_task(stage: str, ctx: dict[str, Any]) -> str:
         out += ["", "## 이번 회차에 꼭 지킬 것 (줄거리 장부에서)"] + [f"- {m}" for m in ctx["ledger_musts"]]
     for label, text in ctx["inputs"]:
         out += ["", f"## 승인된 앞 단계: {label}", text]
+    if stage in OWNER_CHECK_STAGES:
+        out += ["", OWNER_CHECK_FORMAT]
     if ctx.get("previous_attempt"):
         out += ["", "## 이전 결과 (대표가 다시 생성을 요청함)", ctx["previous_attempt"]]
     if ctx.get("instruction"):

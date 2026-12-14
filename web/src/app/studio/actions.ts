@@ -3,6 +3,7 @@
 import { seriesTabHref } from "@/lib/series-tabs";
 import { applyFields } from "@/lib/artifact-fields";
 import { chosenMarkdown, splitConcept } from "@/lib/concept-options";
+import { answersInstruction, applyOwnerAnswers, splitOwnerChecks } from "@/lib/owner-checks";
 
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
@@ -892,6 +893,46 @@ export async function decideArtifact(formData: FormData) {
       }
       await editArtifact(id, owner.email, body, note);
     } else throw new StudioError("알 수 없는 결정이에요");
+  } catch (e) {
+    back(path, e);
+  }
+  revalidatePath(path);
+  redirect(path);
+}
+
+/**
+ * 글 단계 결과 끝의 '대표 확인' 질문에 답해요.
+ * - approve: 답을 결과에 '대표가 정함'으로 적어 승인해요. 다음 단계가 그 결정을 읽어요. AI를 부르지 않아요.
+ * - regenerate: 답을 '대표의 추가 지시'로 넘겨 이 단계를 다시 만들어요 (AI 한 번).
+ */
+export async function answerOwnerChecks(formData: FormData) {
+  const owner = await requireOwner();
+  const path = String(formData.get("back"));
+  const id = String(formData.get("artifactId"));
+  const mode = String(formData.get("mode"));
+  try {
+    const [a] = await db.select().from(schema.artifacts).where(eq(schema.artifacts.id, id));
+    if (!a) throw new StudioError("결과물을 찾을 수 없어요");
+    if (a.status !== "pending_review" && a.status !== "stale") throw new StudioError("이미 승인했거나 아직 만들고 있는 결과예요");
+    const body = a.body as Record<string, unknown>;
+    const md = typeof body.markdown === "string" ? body.markdown : "";
+    const checks = splitOwnerChecks(md);
+    if (!checks) throw new StudioError("대표 확인 항목을 찾지 못했어요. '직접 고치기'로 고쳐 주세요");
+    const answers = checks.items.map((_, i) => String(formData.get(`ans_${i}`) ?? "").trim().slice(0, 1000));
+    if (mode === "approve") {
+      const n = answers.filter(Boolean).length;
+      await editArtifact(id, owner.email, { ...body, markdown: applyOwnerAnswers(md, checks, answers) }, n ? `대표 확인 ${n}개 답하고 승인` : "대표 확인 추천대로 승인");
+    } else if (mode === "regenerate") {
+      const instruction = answersInstruction(checks, answers, String(formData.get("instruction") ?? ""));
+      if (!instruction) throw new StudioError("답을 하나 이상 적어 주세요. 모두 추천대로라면 '추천대로 승인'을 누르면 돼요");
+      await startStage({
+        seriesId: a.seriesId,
+        episodeId: a.episodeId ?? null,
+        stage: a.stage as Stage,
+        actor: owner.email,
+        instruction,
+      });
+    } else throw new StudioError("알 수 없는 요청이에요");
   } catch (e) {
     back(path, e);
   }
