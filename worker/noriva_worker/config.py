@@ -25,6 +25,7 @@ class Config:
     art_test_panels: int = 5
     art_plan_model: str = ""
     art_check_model: str = ""
+    cover_model: str = ""
     # 이 작업기가 맡을 작업 종류 (쉼표로). 비우면 전부. 영상 작업기는 promo_shots,promo_render만 맡아요
     only_types: tuple[str, ...] = ()
     skip_types: tuple[str, ...] = ()
@@ -44,6 +45,8 @@ class Config:
             # 그림 모델: 인물 시트를 참조로 줄 수 있는 모델이어야 해요 (fal의 "<모델>/edit" 경로)
             image_model=os.environ.get("NORIVA_IMAGE_MODEL", "fal-ai/nano-banana-pro"),
             image_price=float(os.environ.get("NORIVA_IMAGE_PRICE", "0.15")),
+            # 표지만 따로 그리는 모델. 비우면 위 image_model로 그려요. 새 모델이 안 되면 image_model로 돌아가요.
+            cover_model=os.environ.get("NORIVA_COVER_MODEL", "google/nano-banana-3"),
             art_candidates=int(os.environ.get("NORIVA_ART_CANDIDATES", "2")),
             art_pass_score=int(os.environ.get("NORIVA_ART_PASS_SCORE", "80")),
             art_max_panels=int(os.environ.get("NORIVA_ART_MAX_PANELS", "80")),

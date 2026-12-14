@@ -66,6 +66,8 @@ IMAGE_MODELS: dict[str, float] = {
     "fal-ai/nano-banana": 0.04,
     "fal-ai/nano-banana-pro": 0.15,
     "fal-ai/bytedance/seedream/v4": 0.03,
+    # 2026-12 출시. 2K 기준 구글 정가 어림값($0.0504)이에요. fal 청구액은 대시보드에서 확인해요.
+    "google/nano-banana-3": 0.05,
 }
 
 # Seedream은 비율 대신 크기를 받아요. 이름 프리셋은 해상도가 낮아서 픽셀로 줘요.
@@ -108,7 +110,7 @@ def request_for(model: str, prompt: str, aspect_ratio: str, references: list[byt
             body["image_urls"] = urls
         return model + ("/edit" if urls else "/text-to-image"), body
     body["aspect_ratio"] = aspect_ratio
-    if model.endswith("-pro"):
+    if model.endswith("-pro") or model == "google/nano-banana-3":
         body["resolution"] = "2K"
     if urls:
         body["image_urls"] = urls

@@ -44,7 +44,7 @@ class Painter:
 
     def generate(self, prompt, seed=None, references=None, aspect_ratio="3:4", model=None):
         n = len(self.calls)
-        self.calls.append({"seed": seed, "refs": references, "ratio": aspect_ratio})
+        self.calls.append({"seed": seed, "refs": references, "ratio": aspect_ratio, "model": model})
         if n in self.fail_at:
             raise NoImageError("안 나옴")
         return ImageResult(data=png(), model="fal-ai/nano-banana-pro", cost_usd=0.15)
@@ -104,6 +104,47 @@ def test_one_failed_image_is_skipped_all_failed_stops():
         run_cover(ctx(), Writer(), Painter(fail_at={0, 1, 2}), Media(), {}, lambda s: None, 3)
 
 
+class HTTPError(Exception):
+    def __init__(self, code):
+        self.response = type("R", (), {"status_code": code, "text": ""})()
+
+
+class GonePainter(Painter):
+    """표지 모델이 사라졌거나(404) 키·크레딧 문제(403)인 그림 모델."""
+
+    def __init__(self, code):
+        super().__init__()
+        self.code = code
+
+    def generate(self, prompt, seed=None, references=None, aspect_ratio="3:4", model=None):
+        if model:
+            self.calls.append({"model": model})
+            raise HTTPError(self.code)
+        return super().generate(prompt, seed, references, aspect_ratio, model)
+
+
+def test_cover_uses_cover_model():
+    p = Painter()
+    run_cover(ctx(), Writer(), p, Media(), {}, lambda s: None, 2, model="google/nano-banana-3")
+    assert [c["model"] for c in p.calls] == ["google/nano-banana-3"] * 2
+
+
+def test_unavailable_cover_model_falls_back_to_default_once():
+    """새 모델 주소가 없으면 기본 모델로 그리고, 남은 장은 처음부터 기본 모델로 그려요 (헛호출 반복 없음)."""
+    p = GonePainter(404)
+    state, costs = run_cover(ctx(), Writer(), p, Media(), {}, lambda s: None, 3, model="google/nano-banana-3")
+    assert [c["model"] for c in p.calls] == ["google/nano-banana-3", None, None, None]
+    assert len(state["images"]) == 3 and state["fallback"] and len(costs) == 4
+
+
+def test_key_or_credit_error_stops_without_fallback():
+    """키·크레딧 오류는 모델을 바꿔도 안 되니 바로 멈춰요 (1-2)."""
+    p = GonePainter(403)
+    with pytest.raises(HTTPError):
+        run_cover(ctx(), Writer(), p, Media(), {}, lambda s: None, 2, model="google/nano-banana-3")
+    assert len(p.calls) == 1
+
+
 @pytest.fixture
 def store():
     try:
@@ -141,3 +182,13 @@ def test_cover_count_comes_from_request_and_is_clamped(store):
     for payload, want in (({"count": 4}, 4), ({"count": 9}, 4), ({}, 2), ({"count": "x"}, 2)):
         job = {"id": uuid.uuid4(), "series_id": sid, "payload": payload}
         assert store.cover_context(job, Media())["count"] == want
+
+
+def test_nano_banana_3_request_shape():
+    from noriva_worker.images import price_for, request_for
+
+    url, body = request_for("google/nano-banana-3", "p", "3:4", None)
+    assert url == "google/nano-banana-3" and body["resolution"] == "2K" and body["aspect_ratio"] == "3:4"
+    url, body = request_for("google/nano-banana-3", "p", "3:4", [png()])
+    assert url == "google/nano-banana-3/edit" and len(body["image_urls"]) == 1
+    assert price_for(url, "fal-ai/nano-banana-pro", 0.15) == 0.05  # 기본 모델 값이 아니라 새 모델 값으로 장부에 적어요

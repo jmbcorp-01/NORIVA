@@ -128,7 +128,7 @@ def _process(store: Store, job: dict, tools: Tools, cfg: Config, report) -> None
                 store.save_cover(job, state)
                 report("표지 그리는 중", len(state["images"]), count)
 
-            state, costs = run_cover(cctx, tools.writer, image, tools.media, cctx["saved"], save, count)
+            state, costs = run_cover(cctx, tools.writer, image, tools.media, cctx["saved"], save, count, model=cfg.cover_model or None)
             store.finish_cover(job, state, costs)
             log.info("표지 후보 %s: %d장", job["series_id"], len(state["images"]))
         elif job["type"] == "episode_meta":
