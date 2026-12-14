@@ -3,13 +3,13 @@ import { StageBadge } from "@/components/stage-badge";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { JobProgressBar } from "@/components/job-progress";
 import { activeJobs, type JobView, typicalSeconds } from "@/lib/progress";
-import { canStart, type JobType, STAGE_HELP, STAGE_INFO, stageStates, type LatestArtifact, type Stage } from "@/lib/pipeline";
+import { canStart, copyeditOutdated, type JobType, STAGE_HELP, STAGE_INFO, stageStates, type LatestArtifact, type Stage } from "@/lib/pipeline";
 import type { Artifact } from "@/lib/studio";
 import type { AuthorMatch } from "@/db/schema";
 import { fieldGroups } from "@/lib/artifact-fields";
 import { decideArtifact, resumeJob, runStage } from "../../actions";
 import { mediaUrl } from "./panel-views";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, or } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { ArtView, isArtBody, isLetteredBody, LetteredView } from "./panel-views";
 import { ImageModelPicker, isStyleBody, StyleRefs, StyleScout, StyleView } from "./style-view";
@@ -37,6 +37,9 @@ import { ConceptChosen, ConceptPicker, chosenOf } from "./concept-view";
 import { splitConcept } from "@/lib/concept-options";
 import { splitOwnerChecks } from "@/lib/owner-checks";
 import { OwnerChecksForm } from "./owner-checks-view";
+
+/** '대표 확인' 답 칸을 보여 주는 글 단계 (작업기 prompts.OWNER_CHECK_STAGES와 같게) */
+const OWNER_CHECK_STAGES = new Set<string>(["story", "part", "characters", "plot", "storyboard"]);
 
 type Props = {
   stages: Stage[];
@@ -69,6 +72,8 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
         .from(schema.jobs)
         .where(and(inArray(schema.jobs.artifactId, failedIds), eq(schema.jobs.status, "failed")))
     : [];
+  // 낡은 결과물 중 앞 단계를 대표가 직접 고쳐서 낡은 것: 어느 단계를 고쳤는지 알려 줘요
+  const editedInputs = await handEditedInputs(Object.values(latest).filter((a): a is Artifact => a?.status === "stale"), latest);
   const brief = (await db.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId)))[0]?.brief;
   const voice = voiceOf(brief);
   const webtoonStages = stages.includes("style") || stages.includes("sheets");
@@ -109,6 +114,8 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
         const a = latest[stage];
         const state = states[stage];
         const startable = canStart(stage, l);
+        // ⑦ 퇴고본이 지금의 ⑥ 집필 원고로 만든 게 아니면 승인하지 못하게 해요 (승인하면 고친 문장이 빠진 채 공개돼요)
+        const outdated = stage === "copyedit" && !!a && a.status !== "generating" && copyeditOutdated(a.body, latest.manuscript?.body);
         const reviewable = a && (a.status === "pending_review" || a.status === "stale");
         const editable = a && a.status !== "generating";
         const markdown = typeof a?.body?.markdown === "string" ? (a.body.markdown as string) : null;
@@ -117,7 +124,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
         const concept = stage === "concept" && reviewable && markdown !== null ? splitConcept(markdown) : null;
         const chosen = stage === "concept" ? chosenOf(a?.body) : null;
         // 글 단계 결과 끝의 '대표 확인' 질문: 검토 중이면 항목마다 답 칸을 보여 줘요
-        const ownerChecks = reviewable && markdown !== null && stage !== "concept" ? splitOwnerChecks(markdown) : null;
+        const ownerChecks = reviewable && markdown !== null && OWNER_CHECK_STAGES.has(stage) ? splitOwnerChecks(markdown) : null;
         return (
           <li key={stage} id={`stage-${stage}`} className="scroll-mt-4">
             <Card className={state === "locked" ? "opacity-60" : ""}>
@@ -162,7 +169,21 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
                     </div>
                   ) : null}
 
-                  {a?.status === "stale" ? (
+                  {outdated && (a?.status === "stale" || a?.status === "pending_review") ? (
+                    <p className="mb-3 text-[13px] text-plum">
+                      ⑥ 집필을 직접 고친 뒤라 이 퇴고본에는 고친 문장이 빠져 있어요. 승인하면 고치기 전 글이 공개돼요. 아래 &lsquo;다시 생성&rsquo;을 누르면
+                      고친 원고로 다시 퇴고해요 (Claude 한 번, 약 $0.3).
+                    </p>
+                  ) : a?.status === "stale" && editedInputs.get(a.id)?.length ? (
+                    <p className="mb-3 text-[13px] text-plum">
+                      {editedInputs
+                        .get(a.id)!
+                        .map((s) => `${STAGE_INFO[s].no} ${STAGE_INFO[s].label}`)
+                        .join(", ")}
+                      을(를) 직접 고친 뒤라, 이 결과는 고치기 전 내용으로 만든 거예요. 그대로 승인하면 고친 내용이 반영되지 않아요. 고친 내용으로
+                      만들려면 아래 &lsquo;다시 생성&rsquo;을 누르세요.
+                    </p>
+                  ) : a?.status === "stale" ? (
                     <p className="mb-3 text-[13px] text-plum">
                       앞 단계가 바뀌어 낡은 결과예요. 그대로 다시 승인하거나, 새 입력으로 다시 생성하세요.
                     </p>
@@ -241,7 +262,7 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
 
                   {reviewable ? (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                      {concept || ownerChecks ? null : (
+                      {concept || ownerChecks || outdated ? null : (
                         <form action={decideArtifact}>
                           <Hidden back={back} artifactId={a.id} />
                           <input type="hidden" name="decision" value="approve" />
@@ -319,6 +340,30 @@ export async function StageBoard({ stages, latest, seriesId, episodeId, back, op
       })}
     </ol>
   );
+}
+
+/** 낡은 결과물마다, 그 결과물을 만든 뒤에 대표가 직접 고친 앞 단계들 */
+async function handEditedInputs(stale: Artifact[], latest: Partial<Record<Stage, Artifact>>): Promise<Map<string, Stage[]>> {
+  const out = new Map<string, Stage[]>();
+  const pairs = stale.flatMap((a) => (a.inputArtifactIds ?? []).map((id) => ({ a, id })));
+  if (!pairs.length) return out;
+  const { decisionLedger } = schema;
+  const rows = await db
+    .select({ artifactId: decisionLedger.artifactId, createdAt: decisionLedger.createdAt })
+    .from(decisionLedger)
+    .where(
+      and(
+        eq(decisionLedger.action, "edit"),
+        or(...pairs.map((p) => and(eq(decisionLedger.artifactId, p.id), gt(decisionLedger.createdAt, p.a.createdAt)))),
+      ),
+    );
+  const stageOf = new Map(Object.values(latest).flatMap((x) => (x ? [[x.id, x.stage as Stage] as const] : [])));
+  for (const { a, id } of pairs) {
+    const s = stageOf.get(id);
+    if (!s || !rows.some((r) => r.artifactId === id && r.createdAt > a.createdAt)) continue;
+    out.set(a.id, [...(out.get(a.id) ?? []), s]);
+  }
+  return out;
 }
 
 /** 결과 전체(마크다운 또는 원본 데이터)를 그대로 고쳐요 */
