@@ -263,3 +263,13 @@ def test_scout_candidates_use_studio_genre_names():
     task = _organize_task(ResearchResult(text="조사 글", links=[], searches=0, results=[]), 8)
     for g in _web_genres():
         assert g in task, g
+
+
+def test_owner_checks_format_on_text_stages_only():
+    """'대표 확인' 질문은 맨 끝 한 곳에 '질문 / 추천' 모양으로 (스튜디오가 답 칸을 만들어요). 본문만 쓰는 집필·기획안 고르기에는 안 붙여요."""
+    for stage in ("story", "characters", "plot"):
+        t = render_task(stage, ctx())
+        assert "'## 대표 확인'" in t and "/ 추천:" in t and "본문은 이미 추천대로" in t, stage
+    assert "/ 추천:" in render_task("storyboard", ctx(series=series(fmt="webtoon")))
+    for stage in ("concept", "manuscript"):
+        assert "## 대표 확인 쓰는 법" not in render_task(stage, ctx()), stage
