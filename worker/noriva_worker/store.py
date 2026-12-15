@@ -34,6 +34,9 @@ STAGE_LABEL_KO = {
 
 PROMO_TYPES = ("promo_shots", "promo_render")
 
+# 웹소설 집필·퇴고에 넘기는 지난 회 본문 최대 길이 (한 회는 보통 5~6천 자라 전체가 들어가요)
+PREV_EPISODE_MAX = 20000
+
 
 class Store:
     def __init__(self, url: str, only_types: tuple[str, ...] = (), skip_types: tuple[str, ...] = ()):
@@ -730,7 +733,9 @@ class Store:
                 if job["type"] == "plot":
                     ledger_must = ledger_musts(rows, episode["number"])
 
-        # 웹소설 ⑥ 집필·⑦ 퇴고: 지난 회 본문 끝부분을 줘서 이어지게 해요 (퇴고본이 있으면 퇴고본, 없으면 집필 원고)
+        # 웹소설 ⑥ 집필·⑦ 퇴고: 지난 회 본문을 처음부터 끝까지 줘서 이어지게 해요 (퇴고본이 있으면 퇴고본, 없으면 집필 원고).
+        # 끝부분만 주면 지난 회 중간에 나온 사실(누가 한 말인지, 물건 색 등)을 틀려서 전체를 줘요 (대표 요청 2026-12-15).
+        # 같은 inputs가 설정 충돌·흐름 점수 검사에도 들어가요. 아주 긴 원고만 PREV_EPISODE_MAX자에서 끝부분을 남기고 잘라요.
         if episode and job["type"] in ("manuscript", "copyedit"):
             prev = c.execute(
                 """select e.number, a.stage, a.body from artifacts a join episodes e on e.id = a.episode_id
@@ -740,7 +745,7 @@ class Store:
             ).fetchone()
             if prev:
                 text = body_text(prev["body"])
-                inputs.append((f"{prev['number']}화 본문 끝부분 (지난 회)", text[-3000:]))
+                inputs.append((f"{prev['number']}화 본문 전체 (지난 회)", text[-PREV_EPISODE_MAX:]))
 
         # 웹소설 ⑥ 집필: 앞 회차 다듬기에서 찾은 버릇 표현(최근 3화)을 줘서 같은 표현을 되풀이하지 않게 해요
         habits: list[str] = []

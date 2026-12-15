@@ -145,7 +145,7 @@ def test_novel_episode_flow_on_db(store):
     ).fetchone()["id"]
     e1 = c.execute("insert into episodes (series_id, number) values (%s, 1) returning id", (sid,)).fetchone()["id"]
     e2 = c.execute("insert into episodes (series_id, number) values (%s, 2) returning id", (sid,)).fetchone()["id"]
-    _artifact(c, sid, e1, "copyedit", "approved", {"markdown": text_of(5000) + "\n\n지난 회 마지막 문장."})
+    _artifact(c, sid, e1, "copyedit", "approved", {"markdown": "# 1화 소금\n\n지난 회 첫 문장.\n\n" + text_of(5000, "") + "\n\n지난 회 마지막 문장."})
     plot = _artifact(c, sid, e2, "plot", "approved", {"markdown": "# 2화 플롯"})
     chars = _artifact(c, sid, None, "characters", "approved", {"markdown": "# 인물"})
     research = _artifact(c, sid, None, "research", "approved", {"markdown": "# 고증"})
@@ -158,6 +158,7 @@ def test_novel_episode_flow_on_db(store):
     a = c.execute("select status, body from artifacts where id=%s", (aid,)).fetchone()
     assert a["status"] == "pending_review" and a["body"]["stats"]["chars"] == 5200
     assert "지난 회 마지막 문장." in w.writes[0][1]  # 지난 회 끝부분이 들어감
+    assert "지난 회 첫 문장." in w.writes[0][1]  # 끝부분만이 아니라 지난 회 본문 전체가 들어감 (중간 사실을 틀리지 않게)
     assert "웹소설" in w.writes[0][0]
     c.execute("update artifacts set status='approved' where id=%s", (aid,))
 
