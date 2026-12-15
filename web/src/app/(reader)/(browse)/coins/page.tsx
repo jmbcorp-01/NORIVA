@@ -14,6 +14,7 @@ import { activeProducts, testPaymentsEnabled, wallet, webCoinProducts } from "@/
 import { DICT, getLocale } from "@/lib/i18n";
 import { currentReader } from "@/lib/reader-auth";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
+import { webtoonOnReader } from "@/lib/reader-visibility";
 import { webPassOffer } from "@/lib/web-pass-offer";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,14 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
   const locale = await getLocale();
   const t = DICT[locale];
   const sp = await searchParams;
-  const [w, allProducts, webProducts, webPay, offer] = await Promise.all([wallet(reader.id), activeProducts(), webCoinProducts(), webPaySettings(), webPassOffer()]);
+  const [w, allProducts, webProducts, webPay, offer, webtoonOn] = await Promise.all([
+    wallet(reader.id),
+    activeProducts(),
+    webCoinProducts(),
+    webPaySettings(),
+    webPassOffer(),
+    webtoonOnReader(),
+  ]);
   // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
   // 웹: 토스 결제 → Creem 결제(판매 관리에서 켜고, Creem 상품 ID·달러 가격을 적은 묶음만) → 시험 결제(개발·시험 서버만) → 그 밖에는 앱에서 충전하도록 안내
   const app = await isAppRequest();
@@ -63,7 +71,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       </div>
 
       <h2 className="mt-6 text-[16px] font-bold">{t.charge}</h2>
-      <p className="mt-0.5 text-[12px] text-ink-faint">{t.coinRule}</p>
+      <p className="mt-0.5 text-[12px] text-ink-faint">{webtoonOn ? t.coinRule : t.coinRuleNovel}</p>
       {mode === "appOnly" ? (
         <AppGetCard t={t} iosUrl={webPay.iosUrl} androidUrl={webPay.androidUrl} className="mt-3" />
       ) : (

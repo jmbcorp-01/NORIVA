@@ -5,6 +5,7 @@ import type { Locale } from "./publish";
 import type { Credit } from "./credits";
 import { analysisVocab, voiceOf } from "./voice";
 import { TAGS } from "./labels";
+import { visibleFormats } from "./reader-visibility";
 
 const { series, episodes, episodeAssets, episodeTexts, seriesSources, sources, viewEvents, bookmarks, seriesCredits } = schema;
 
@@ -49,7 +50,9 @@ function pick(ko: string, en: string, locale: Locale) {
   return locale === "en" ? en || ko : ko;
 }
 
+/** 독자에게 보이는 작품 목록. 대표가 숨긴 형식(지금은 웹툰)의 작품은 빼요 (lib/reader-visibility). */
 export async function listSeries(locale: Locale): Promise<ReaderSeries[]> {
+  const formats = await visibleFormats();
   const rows = await db
     .select({
       s: series,
@@ -59,6 +62,7 @@ export async function listSeries(locale: Locale): Promise<ReaderSeries[]> {
     })
     .from(series)
     .innerJoin(episodes, and(eq(episodes.seriesId, series.id), visibleEpisode))
+    .where(inArray(series.format, [...formats]))
     .groupBy(series.id)
     .orderBy(desc(sql`max(${episodes.publishAt})`));
   if (rows.length === 0) return [];
@@ -133,6 +137,8 @@ export function searchSeries(all: ReaderSeries[], q: string): ReaderSeries[] {
 export async function getSeries(slug: string, locale: Locale) {
   const [s] = await db.select().from(series).where(eq(series.slug, slug));
   if (!s) return null;
+  // 숨긴 형식의 작품은 주소로 들어와도 없는 작품처럼 보여요 (회차 화면·듣기도 이 함수를 거쳐요)
+  if (!(await visibleFormats()).includes(s.format)) return null;
   const [eps, roots] = await Promise.all([
     db
       .select({
