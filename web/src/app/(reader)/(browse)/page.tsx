@@ -12,13 +12,15 @@ import { testPaymentsEnabled } from "@/lib/commerce";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 import { webPassOffer } from "@/lib/web-pass-offer";
 import { formatParam, parseFormat } from "@/lib/reader-format";
+import { visibleFormats } from "@/lib/reader-visibility";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const locale = await getLocale();
   const t = DICT[locale];
-  const format = parseFormat((await searchParams).f);
+  const formats = await visibleFormats();
+  const format = parseFormat((await searchParams).f, formats);
   const fq = formatParam(format) ? `&f=${formatParam(format)}` : "";
   const everything = await listSeries(locale);
 
@@ -43,7 +45,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   if (all.length === 0) {
     return (
       <div className="px-4 pt-4">
-        <FormatTabs base="/" current={format} t={t} />
+        <FormatTabs base="/" current={format} formats={formats} t={t} />
         <p className="py-24 text-center text-[14px] text-ink-faint">{format === "novel" ? t.noNovelYet : t.noSeries}</p>
       </div>
     );
@@ -61,7 +63,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   return (
     <div className="px-4 md:px-4">
       <div className="pt-4">
-        <FormatTabs base="/" current={format} t={t} />
+        <FormatTabs base="/" current={format} formats={formats} t={t} />
       </div>
       <section aria-label={t.newThisWeek} className="pt-3">
         <ul className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 md:mx-0 md:px-0">

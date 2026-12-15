@@ -5,6 +5,7 @@ import { DAY_KEYS, DAY_LABEL, DICT, genreLabel, getLocale, ROOT_CATEGORY, tagLab
 import { TAG_KEYS } from "@/lib/labels";
 import { LEVEL_GROUPS, levelGroup, listSeries, weeklyRanking, type LevelGroup } from "@/lib/reader";
 import { formatParam, parseFormat } from "@/lib/reader-format";
+import { visibleFormats } from "@/lib/reader-visibility";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Explore" };
@@ -18,7 +19,8 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const tab: Tab = TABS.includes(sp.tab as Tab) ? (sp.tab as Tab) : "day";
   const day = DAY_KEYS.includes(sp.day as (typeof DAY_KEYS)[number]) ? sp.day! : todayKey();
-  const format = parseFormat(sp.f);
+  const formats = await visibleFormats();
+  const format = parseFormat(sp.f, formats);
   const all = (await listSeries(locale)).filter((s) => s.format === format);
   const genres = [...new Set(all.map((s) => s.genre))];
   const roots = [...new Set(all.flatMap((s) => s.roots.map((r) => r.category)))];
@@ -50,7 +52,7 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
     <div className="px-4 pt-5">
       <PageTitle>{t.explore}</PageTitle>
       <div className="mt-3">
-        <FormatTabs base="/explore" current={format} t={t} keep={{ tab: tab === "day" ? undefined : tab, day: sp.day }} />
+        <FormatTabs base="/explore" current={format} formats={formats} t={t} keep={{ tab: tab === "day" ? undefined : tab, day: sp.day }} />
       </div>
       <div className="mt-3 lg:hidden">
         <SearchBox t={t} />

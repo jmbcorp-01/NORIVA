@@ -97,7 +97,21 @@ export function SectionHead({ id, title, aside, href }: { id?: string; title: st
 }
 
 /** 홈·탐색 맨 위 웹툰 | 웹소설 전환. 고른 형식만 아래에 보여요 */
-export function FormatTabs({ base, current, t, keep = {} }: { base: string; current: ReaderFormat; t: Dict; keep?: Record<string, string | undefined> }) {
+export function FormatTabs({
+  base,
+  current,
+  t,
+  keep = {},
+  formats = FORMAT_ORDER,
+}: {
+  base: string;
+  current: ReaderFormat;
+  t: Dict;
+  keep?: Record<string, string | undefined>;
+  /** 독자 화면에 보이는 형식. 하나뿐이면(웹툰을 숨겼을 때) 탭을 그리지 않아요 */
+  formats?: readonly ReaderFormat[];
+}) {
+  if (formats.length < 2) return null;
   const href = (f: ReaderFormat) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(keep)) if (v) q.set(k, v);
@@ -108,7 +122,7 @@ export function FormatTabs({ base, current, t, keep = {} }: { base: string; curr
   };
   return (
     <nav aria-label={`${t.tabWebtoon} / ${t.tabNovel}`} className="flex gap-5 text-[17px]">
-      {FORMAT_ORDER.map((f) => (
+      {formats.map((f) => (
         <Link
           key={f}
           href={href(f)}

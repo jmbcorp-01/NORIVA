@@ -1,7 +1,8 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Badge, Button, Card, Input, Label, Notice, PageHeader } from "@/components/ui";
-import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale, updateWebPay } from "@/app/studio/store-actions";
+import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale, updateWebPay, updateReaderWebtoon } from "@/app/studio/store-actions";
+import { webtoonOnReader } from "@/lib/reader-visibility";
 import { creemConfigured, creemEnv } from "@/lib/creem";
 import { webPaySettings } from "@/lib/web-pay-mode";
 import { livePassOffer, savedPassOffer } from "@/lib/web-pass-offer";
@@ -31,6 +32,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
         isDummy: series.isDummy,
         price: sql<number>`coalesce(max(${episodes.priceCoins}), 3)::int`,
         count: sql<number>`count(${episodes.id})::int`,
+        published: sql<number>`count(${episodes.id}) filter (where ${episodes.status} in ('published', 'scheduled') and ${episodes.publishAt} <= now())::int`,
       })
       .from(series)
       .leftJoin(episodes, eq(episodes.seriesId, series.id))
@@ -39,6 +41,10 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
     defaultFreeEpisodes(),
   ]);
   const webPay = await webPaySettings();
+  const webtoonOn = await webtoonOnReader();
+  // 독자에게 공개된 회차가 있는 웹툰 작품 수 (실제 작품 / 샘플)
+  const liveWebtoons = seriesRows.filter((r) => r.format === "webtoon" && r.published > 0);
+  const liveWebtoonReal = liveWebtoons.filter((r) => !r.isDummy).length;
   const [passSaved, passLive] = await Promise.all([savedPassOffer(), livePassOffer()]);
   const creem = creemConfigured();
   const apple = storeConfigured("app_store");
@@ -49,6 +55,28 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
       <PageHeader title="판매 관리" sub="등불 상품과 작품별 판매 조건을 정해요. 독자 화면의 등불 충전과 회차 잠금에 바로 반영돼요." />
       <Notice>{sp.error}</Notice>
       {sp.saved ? <Notice tone="pine">저장했어요.</Notice> : null}
+
+      <Card className="mb-6 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[15px] font-semibold">독자 화면에 웹툰 보이기</h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-ink-faint">
+              끄면 독자 화면(웹·앱)에서 웹툰 탭이 사라지고, 홈·탐색·검색·서재에 웹소설만 보여요. 웹툰 작품·회차 주소로 들어와도 &lsquo;없는 페이지&rsquo;로 보여요.
+              스튜디오에서 웹툰을 만들고 발행하는 일은 그대로 할 수 있어요. 켜면 바로 다시 보여요.
+            </p>
+          </div>
+          <Badge tone={webtoonOn ? "pine" : "neutral"}>{webtoonOn ? "보이는 중" : "숨김"}</Badge>
+        </div>
+        <p className="mt-3 text-[12.5px] text-ink-soft">
+          공개된 회차가 있는 웹툰: <b>{liveWebtoonReal}편</b>
+          {liveWebtoons.length > liveWebtoonReal ? ` (샘플 ${liveWebtoons.length - liveWebtoonReal}편 따로)` : ""}
+          {webtoonOn ? " · 지금 독자에게 보여요" : " · 지금 독자에게 숨겨져 있어요"}
+        </p>
+        <form action={updateReaderWebtoon} className="mt-3">
+          <input type="hidden" name="on" value={webtoonOn ? "0" : "1"} />
+          <Button variant={webtoonOn ? "quiet" : "primary"}>{webtoonOn ? "웹툰 숨기기" : "웹툰 보이기"}</Button>
+        </form>
+      </Card>
 
       <Card className="mb-6 p-5">
         <h2 className="text-[15px] font-semibold">결제 연결 상태</h2>

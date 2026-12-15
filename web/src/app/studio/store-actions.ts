@@ -9,6 +9,7 @@ import { requireOwner } from "@/lib/auth";
 import { protectSeriesPanels } from "@/lib/panel-media";
 import { setDefaultFreeEpisodes } from "@/lib/sale-defaults";
 import { setWebPaySettings } from "@/lib/web-pay-mode";
+import { setWebtoonOnReader } from "@/lib/reader-visibility";
 import { usdCents } from "@/lib/usd";
 import { PASS_OFFER_KEYS } from "@/lib/web-pass-offer";
 
@@ -129,6 +130,14 @@ export async function updateWebPay(fd: FormData) {
       .values({ key, value })
       .onConflictDoUpdate({ target: schema.studioSettings.key, set: { value, updatedAt: new Date() } });
   }
+  revalidatePath("/", "layout");
+  done();
+}
+
+/** 독자 화면에 웹툰 보이기 (탭·목록·작품 주소). 스튜디오 제작은 상관없이 계속 돼요 */
+export async function updateReaderWebtoon(fd: FormData) {
+  await requireOwner();
+  await setWebtoonOnReader(fd.get("on") === "1");
   revalidatePath("/", "layout");
   done();
 }
