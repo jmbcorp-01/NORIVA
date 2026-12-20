@@ -8,7 +8,7 @@ import { LangToggle } from "@/components/reader/lang-toggle";
 import { ProgressTracker } from "@/components/reader/progress-tracker";
 import { DICT, getLocale } from "@/lib/i18n";
 import { panelSrc } from "@/lib/panel-media";
-import { joinStyles } from "@/lib/publish";
+import { joinStyles, panelAlt, type Locale } from "@/lib/publish";
 import { episodeThumbs, getEpisode, listSeries, reactions, recordView } from "@/lib/reader";
 import { similarSeries } from "@/lib/reader-picks";
 import { Cover } from "@/components/reader/cover";
@@ -19,6 +19,7 @@ import { reactAction, toggleBookmark } from "@/app/reader-actions";
 import { isBookmarked } from "@/lib/library";
 import { ViewerChrome } from "@/components/reader/viewer-chrome";
 import { SeriesBackLink } from "@/components/reader/series-back-link";
+import { SkipLink } from "@/components/reader/skip-link";
 import { ResumePrompt, TextSettingsButton } from "@/components/reader/text-settings";
 import { episodeProgress } from "@/lib/library";
 import { BLANK_LINE, parseTextSettings, resumeParagraph, SCENE_BREAK, TEXT_SETTINGS_COOKIE, textStyle } from "@/lib/novel-text";
@@ -89,6 +90,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
       data-theme-text={textSettings?.theme}
       style={textSettings ? (textStyle(textSettings) as React.CSSProperties) : undefined}
     >
+      <SkipLink label={t.skipToMain} />
       <ViewerChrome
         top={
           <div className="mx-auto flex h-14 max-w-[720px] items-center gap-1 pr-2">
@@ -146,7 +148,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
           </nav>
         }
       >
-        <main className="mx-auto max-w-[720px] pt-[calc(56px+var(--safe-area-inset-top,env(safe-area-inset-top)))] [container-type:inline-size]">
+        <main id="main" tabIndex={-1} className="mx-auto max-w-[720px] outline-none pt-[calc(56px+var(--safe-area-inset-top,env(safe-area-inset-top)))] [container-type:inline-size]">
           <h1 className="sr-only">
             {s.title} {t.epNo(episode.number)} {episode.title}
           </h1>
@@ -174,7 +176,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
               />
             </>
           ) : (
-            panels.map((p, i) => <Panel key={p.index} p={p} first={i === 0} n={i + 1} gloss={gloss} />)
+            panels.map((p, i) => <Panel key={p.index} p={p} first={i === 0} n={i + 1} gloss={gloss} locale={locale} />)
           )}
           {novel ? (
             <Suspense>
@@ -349,14 +351,14 @@ function NovelBody({
   );
 }
 
-function Panel({ p, first, n, gloss }: { p: PublishedPanel; first: boolean; n: number; gloss: GlossEntry[] }) {
+function Panel({ p, first, n, gloss, locale }: { p: PublishedPanel; first: boolean; n: number; gloss: GlossEntry[]; locale: Locale }) {
   // 이어지는 긴 세로 컷은 앞 컷 아래 끝에 겹쳐 여백 없이 한 장처럼 보여요
   const join = first ? undefined : p.join;
   const js = joinStyles(join);
   return (
     <figure data-panel={n} className={`relative ${first || join ? "" : GAP[p.gapBefore]}`} style={js.figure}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={panelSrc(p.image)} alt="" className="block w-full" style={js.img} loading={first ? "eager" : "lazy"} />
+      <img src={panelSrc(p.image)} alt={panelAlt(p, locale)} className="block w-full" style={js.img} loading={first ? "eager" : "lazy"} />
       <EffectLayer kind={p.effect} seed={p.index} />
       {p.bubbles.map((b, i) => (
         <BubbleView key={i} b={b} gloss={gloss} />

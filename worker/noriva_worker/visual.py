@@ -180,6 +180,8 @@ PLAN_SCHEMA = _obj(
                     # 효과 레이어: 그림 모델이 그리면 'AI 그림' 티가 나는 집중선·속도선·번쩍임은 뷰어가 직접 얹어요
                     "effect": {"type": "string", "enum": ["none", "focus", "speed", "flash"]},
                     "description": _STR,
+                    # 화면낭독기용 장면 설명 (독자 화면 그림 대체텍스트). 그림 모델에는 넘기지 않아요
+                    "alt": _STR,
                     "character_ids": _arr(_STR),
                     "dialogue": _arr(_obj({"speaker": _STR, "text": _STR})),
                     "sfx": _STR,
@@ -196,6 +198,8 @@ PLAN_TASK = """# 과제: ⑦ 작화 준비 — 승인된 콘티를 컷 목록으
 - panels: 콘티의 컷 순서를 지킨다. index는 1부터. 최대 {max_panels}컷.
 - description: 영어로, 대본 없이도 그릴 수 있게 구체적으로(장소, 시대 고증, 조명, 구도, 자세, 표정). 글자나 말풍선은 쓰지 않는다.
   ③+ 고증 자료가 있으면 옷, 머리, 무기, 건물, 동물·요괴는 그 자료 항목의 영어 생김새 문구를 그대로 쓴다. 금지 단어 목록은 쓰지 않는다.
+- alt: 그림을 볼 수 없는 독자가 화면낭독기로 듣는 장면 설명. 한국어 한두 문장(60자 안팎). 누가(인물 이름), 어디서, 무엇을 하는지, 표정·분위기를
+  독자 말로 쓴다. 대사·효과음·카메라 용어(클로즈업, 로우 앵글 등)·그림 지시어는 쓰지 않고, 그림에 보이지 않는 내용이나 뒤 이야기는 미리 말하지 않는다.
 - camera: 콘티의 카메라 각도를 그림 모델이 실제로 그릴 수 있는 영어 한 줄로 옮긴다. 한 컷에 카메라 생각은 하나만
   (예: low angle from knee height looking up / high angle from above the roof / over-the-shoulder from behind Suro / bird's-eye view straight down).
   · 화면 기울이기(frame tilted N degrees, Dutch angle)는 쓰지 않는다. 그림 모델이 컷 자체를 비스듬히 돌려 흰 여백이 생긴다.
@@ -1514,6 +1518,7 @@ TRANSLATE_SCHEMA = _obj(
     {
         "lines": _arr(_obj({"id": _STR, "en": _STR, "note": _STR})),
         "sfx": _arr(_obj({"panel": _INT, "en": _STR})),
+        "alts": _arr(_obj({"panel": _INT, "en": _STR})),
         "glossary": _arr(_obj({"ko": _STR, "en": _STR, "note": _STR})),
     }
 )
@@ -1523,6 +1528,7 @@ TRANSLATE_TASK = """# 과제: ⑧ 말풍선 준비 — 영어 대사
 아래 한국어 대사를 미국 독자가 읽는 자연스러운 영어 구어체로 다시 써라. 직역하지 말고 인물 말투를 지켜라.
 - lines: 모든 id에 하나씩. en은 25단어 이내. note에는 의미가 빠지거나 더해진 곳, 없으면 빈 문자열.
 - sfx: 효과음이 있는 컷마다 영어 의성어.
+- alts: 장면 설명이 있는 컷마다 영어 한두 문장(화면낭독기용 그림 설명). 인물 이름은 용어집 표기를 따른다.
 - glossary: 이번 회에 나온 인물 이름(로마자 표기), 호칭(어떻게 옮겼는지. 예: 선배 → 이름으로 부름), 한국 고유 용어의 한국어 → 영어와 짧은 풀이. 지난 회 용어집 항목도 이어 쓴다.
 {banned}
 {rules}
@@ -1532,6 +1538,9 @@ TRANSLATE_TASK = """# 과제: ⑧ 말풍선 준비 — 영어 대사
 
 ## 효과음 (컷: 한국어)
 {sfx}
+
+## 장면 설명 (컷: 한국어)
+{alts}
 """
 
 LAYOUT_SCHEMA = _obj(
@@ -1585,10 +1594,13 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
         for li, d in enumerate(p.get("dialogue") or []):
             lines.append((f"{p['index']}-{li}", d["speaker"], d["text"]))
     sfx_in = [(p["index"], p["sfx"]) for p in panels if p.get("sfx")]
+    # 화면낭독기용 장면 설명 (예전 작화 준비 결과에는 없어요)
+    alt_in = [(p["index"], p["alt"].strip()) for p in panels if (p.get("alt") or "").strip()]
 
     en: dict[str, str] = {}
     notes: list[dict[str, str]] = []
     sfx_en: dict[int, str] = {}
+    alt_en: dict[int, str] = {}
     prev_glossary = ctx.get("prev_glossary") or []
     glossary: list[dict[str, str]] = merge_glossary(prev_glossary, [])
     banned = banned_terms_en(ctx)
@@ -1596,12 +1608,13 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
     # 영어 대사(번역 + 다듬기)는 끝나면 바로 저장해요. 말풍선 배치 중에 끊겨 다시 시작하면 저장된 대사를 그대로 써요 (CLAUDE.md 1-1)
     _ep = ctx["episode"]["number"] if ctx.get("episode") else 0
     ck_base = f"series/{ctx['series']['id']}/ep{_ep:03d}/lettering/{ctx['artifact_id']}/_progress"
-    if lines or sfx_in:
+    if lines or sfx_in or alt_in:
         saved = _load_json(media, f"{ck_base}/english.json")
         draft = _load_json(media, f"{ck_base}/draft.json")
         if saved:
             costs.extend(saved.get("costs") or [])
             en, sfx_en = saved["en"], {int(k): v for k, v in saved["sfx_en"].items()}
+            alt_en = {int(k): v for k, v in (saved.get("alt_en") or {}).items()}
             notes, glossary, polish = saved["notes"], saved["glossary"], saved.get("polish") or {}
         else:
             if draft:
@@ -1614,6 +1627,7 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
                     glossary=glossary_text(prev_glossary),
                     lines="\n".join(f"{i} [{sp}] {t}" for i, sp, t in lines) or "(없음)",
                     sfx="\n".join(f"{i}: {t}" for i, t in sfx_in) or "(없음)",
+                    alts="\n".join(f"{i}: {t}" for i, t in alt_in) or "(없음)",
                 )
                 plot = ctx["input_bodies"].get("plot") or {}
                 if isinstance(plot.get("markdown"), str):
@@ -1628,6 +1642,7 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
             en = {x["id"]: x["en"] for x in data["lines"]}
             notes = [{"id": x["id"], "note": x["note"]} for x in data["lines"] if x.get("note")]
             sfx_en = {x["panel"]: x["en"] for x in data["sfx"]}
+            alt_en = {x["panel"]: x["en"].strip() for x in data.get("alts") or [] if (x.get("en") or "").strip()}
             glossary = merge_glossary(prev_glossary, data.get("glossary") or [])
 
             # 다듬기 검사: 미국 원어민 편집자 눈으로 어색한 대사만 고쳐요. 실패해도 번역은 그대로 써요
@@ -1656,7 +1671,7 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
             _save_json(
                 media,
                 f"{ck_base}/english.json",
-                {"en": en, "sfx_en": {str(k): v for k, v in sfx_en.items()}, "notes": notes, "glossary": glossary, "polish": polish, "costs": list(costs)},
+                {"en": en, "sfx_en": {str(k): v for k, v in sfx_en.items()}, "alt_en": {str(k): v for k, v in alt_en.items()}, "notes": notes, "glossary": glossary, "polish": polish, "costs": list(costs)},
             )
         # 금지 표현이 남았는지 코드로 세요 (돈이 들지 않는 검사)
         for lid, text in en.items():
@@ -1674,6 +1689,7 @@ def run_lettering(ctx: dict[str, Any], llm: JSONModel, media: Media, s: ArtSetti
             "height": p.get("height", "normal"),
             "gap_before": "none" if p.get("join") else p.get("gap_before", "normal"),
             "description": p.get("description", ""),
+            **({"alt": {"ko": p["alt"].strip(), "en": alt_en.get(p["index"], "")}} if (p.get("alt") or "").strip() else {}),
             "score": p.get("score"),
             "defects": p.get("defects", []),
             "bubbles": [],

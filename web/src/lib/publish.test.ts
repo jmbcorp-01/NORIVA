@@ -119,3 +119,32 @@ describe("공개본 수정 이력", () => {
     expect(snapshotChanges({ ko: ["a"] }, { ko: ["a"] })).toEqual([]);
   });
 });
+
+describe("컷 대체텍스트 (화면낭독기)", () => {
+  const withAlt = {
+    kind: "lettered",
+    panels: [
+      { index: 1, image: "a.png", bubbles: [], sfx: { text: { ko: "쾅", en: "BANG" }, x: 1, y: 1, size: 10, angle: 0 }, alt: { ko: "수로가 젖은 갯벌을 달린다.", en: "Suro runs across the wet mudflat." } },
+      { index: 2, image: "b.png", bubbles: [], sfx: null, alt: { ko: "등불 아래 빈 방." } },
+      { index: 3, image: "c.png", bubbles: [], sfx: null },
+    ],
+  };
+  it("언어에 맞는 장면 설명을 공개본에 넣어요", async () => {
+    const { toPublishedPanels } = await import("./publish");
+    expect(toPublishedPanels(withAlt, "ko")[0].alt).toBe("수로가 젖은 갯벌을 달린다.");
+    expect(toPublishedPanels(withAlt, "en")[0].alt).toBe("Suro runs across the wet mudflat.");
+  });
+  it("영어 설명이 없으면 영어판에 한국어를 넣지 않고, 예전 결과는 그대로 공개돼요", async () => {
+    const { toPublishedPanels } = await import("./publish");
+    expect(toPublishedPanels(withAlt, "en")[1].alt).toBeUndefined();
+    expect(toPublishedPanels(withAlt, "ko")[2].alt).toBeUndefined();
+  });
+  it("대체텍스트는 장면 설명과 효과음을 합쳐요", async () => {
+    const { toPublishedPanels, panelAlt } = await import("./publish");
+    const ko = toPublishedPanels(withAlt, "ko");
+    const en = toPublishedPanels(withAlt, "en");
+    expect(panelAlt(ko[0], "ko")).toBe("수로가 젖은 갯벌을 달린다. 효과음: 쾅");
+    expect(panelAlt(en[0], "en")).toBe("Suro runs across the wet mudflat. Sound effect: BANG");
+    expect(panelAlt(ko[2], "ko")).toBe("");
+  });
+});

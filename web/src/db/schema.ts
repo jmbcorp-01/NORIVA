@@ -337,6 +337,8 @@ export type PublishedPanel = {
   effect?: "focus" | "speed" | "flash";
   bubbles: PublishedBubble[];
   sfx: { text: string; x: number; y: number; size: number; angle: number } | null;
+  /** 화면낭독기용 장면 설명 (그림 대체텍스트). 예전 공개본에는 없어요 */
+  alt?: string;
 };
 
 export const episodeAssets = pgTable(

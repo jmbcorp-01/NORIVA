@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Logo } from "@/components/logo";
+import { SkipLink } from "@/components/reader/skip-link";
 import { HeaderTools } from "@/components/reader/header-tools";
 import { IconSearch } from "@/components/reader/icons";
 import { LangToggle } from "@/components/reader/lang-toggle";
@@ -34,6 +35,7 @@ export default async function BrowseLayout({
   ) as Record<string, string>;
   return (
     <div className="hanji min-h-dvh pb-[calc(84px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] md:pb-0">
+      <SkipLink label={t.skipToMain} />
       <ReaderHeader
         labels={headerLabels}
         full={
@@ -42,7 +44,7 @@ export default async function BrowseLayout({
               <Logo height={22} />
             </Link>
             <nav
-              aria-label="Main"
+              aria-label={t.mainMenu}
               className="ml-6 hidden items-center gap-6 text-[15px] md:flex"
             >
               {nav.map((n) => (
@@ -76,9 +78,9 @@ export default async function BrowseLayout({
           </div>
         }
       />
-      <main className="mx-auto max-w-[1200px] md:px-2">{children}</main>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[1200px] outline-none md:px-2">{children}</main>
       <footer className="mx-auto max-w-[1200px] px-4 pb-8 pt-12 text-[11.5px] leading-relaxed text-ink-faint md:px-6">
-        <nav className="flex flex-wrap gap-x-4 gap-y-1 text-ink-soft">
+        <nav aria-label={t.footerMenu} className="flex flex-wrap gap-x-4 text-ink-soft [&>a]:inline-flex [&>a]:min-h-8 [&>a]:items-center">
           <Link href="/legal/terms">{t.terms}</Link>
           <Link href="/legal/privacy" className="font-semibold">
             {t.privacy}
@@ -108,6 +110,7 @@ export default async function BrowseLayout({
           library: t.library,
           me: t.me,
         }}
+        menuLabel={t.mainMenu}
       />
     </div>
   );
