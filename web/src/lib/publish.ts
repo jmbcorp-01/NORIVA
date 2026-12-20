@@ -18,6 +18,8 @@ type LetteredPanel = {
   effect?: string;
   bubbles: LetteredBubble[];
   sfx: { text: { ko: string; en: string }; x: number; y: number; size: number; angle: number } | null;
+  /** 화면낭독기용 장면 설명. ⑦ 작화 준비에서 한국어로, 말풍선 단계에서 영어로 써요 (예전 결과에는 없어요) */
+  alt?: { ko?: string; en?: string };
 };
 
 export class PublishError extends Error {}
@@ -40,6 +42,17 @@ export function joinStyles(join: PublishedPanel["join"] | undefined) {
   };
 }
 
+/**
+ * 컷 그림의 대체텍스트: 장면 설명 + 효과음. 말풍선 글은 그림 위 글자로 따로 읽히니 넣지 않아요.
+ * 둘 다 없으면 빈 문자열(꾸밈 그림 취급)이에요.
+ */
+export function panelAlt(p: Pick<PublishedPanel, "alt" | "sfx">, locale: Locale): string {
+  const parts = [(p.alt ?? "").trim()];
+  const sfx = p.sfx?.text.trim();
+  if (sfx) parts.push(locale === "en" ? `Sound effect: ${sfx}` : `효과음: ${sfx}`);
+  return parts.filter(Boolean).join(" ");
+}
+
 const GAPS = ["none", "normal", "long"] as const;
 
 /** 검수를 통과한 말풍선 결과를 언어 하나의 독자용 공개본으로 바꿔요. 빈 번역이 있으면 공개하지 않아요. */
@@ -56,6 +69,8 @@ export function toPublishedPanels(body: Record<string, unknown>, locale: Locale)
     });
     const sfxText = p.sfx ? (p.sfx.text[locale] || p.sfx.text.ko).trim() : "";
     const join = toJoin(p.join);
+    // 영어판에 영어 설명이 없으면 한국어를 쓰지 않고 비워 둬요 (영어 화면에서 한국어를 읽으면 안 돼요)
+    const alt = (p.alt?.[locale] ?? "").trim();
     return {
       index: p.index,
       image: p.image,
@@ -64,6 +79,7 @@ export function toPublishedPanels(body: Record<string, unknown>, locale: Locale)
       ...(p.effect === "focus" || p.effect === "speed" || p.effect === "flash" ? { effect: p.effect } : {}),
       bubbles,
       sfx: p.sfx && sfxText ? { text: sfxText, x: p.sfx.x, y: p.sfx.y, size: p.sfx.size, angle: p.sfx.angle } : null,
+      ...(alt ? { alt } : {}),
     };
   });
 }

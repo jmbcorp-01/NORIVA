@@ -3,6 +3,7 @@ import { unlockAction } from "@/app/reader-actions";
 import { formatCountdown, type Access } from "@/lib/access-rules";
 import type { Dict } from "@/lib/i18n";
 import { LanternIcon } from "./icons";
+import { ModalFocus } from "./modal-focus";
 import { btn } from "./parts";
 
 type Locked = Extract<Access, { kind: "locked" }>;
@@ -35,11 +36,26 @@ export function UnlockSheet(p: {
   const opt = "flex items-center gap-3 rounded-[8px] border p-3.5";
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center md:items-center" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
-      <Link href={p.closeHref} replace scroll={false} aria-label={t.close} className="absolute inset-0 bg-[rgba(20,18,16,.52)]" />
-      <div className="relative w-full max-w-[480px] rounded-t-[18px] bg-paper-raised px-5 pb-[calc(24px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2.5 md:rounded-[14px] md:pb-6">
+      <Link href={p.closeHref} replace scroll={false} tabIndex={-1} aria-hidden="true" className="absolute inset-0 bg-[rgba(20,18,16,.52)]" />
+      <ModalFocus
+        titleId="unlock-title"
+        closeHref={p.closeHref}
+        className="relative w-full max-w-[480px] rounded-t-[18px] bg-paper-raised px-5 pb-[calc(24px+var(--safe-area-inset-bottom,env(safe-area-inset-bottom)))] pt-2.5 outline-none md:rounded-[14px] md:pb-6"
+      >
         <div className="mx-auto mb-4 h-[5px] w-[38px] rounded-full bg-line-strong md:hidden" />
-        <p className="text-[12px] text-ink-faint">{p.seriesTitle}</p>
-        <h2 id="unlock-title" className="mb-4 mt-0.5 text-[19px] font-bold">
+        <Link
+          href={p.closeHref}
+          replace
+          scroll={false}
+          aria-label={t.close}
+          className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-full text-ink-soft hover:bg-paper-sunk"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </Link>
+        <p className="pr-10 text-[12px] text-ink-faint">{p.seriesTitle}</p>
+        <h2 id="unlock-title" className="mb-4 mt-0.5 pr-10 text-[19px] font-bold">
           {t.episodes(p.ep.number)}
           {p.ep.title ? ` · ${p.ep.title}` : ""}
         </h2>
@@ -117,7 +133,7 @@ export function UnlockSheet(p: {
             ) : null}
           </div>
         )}
-      </div>
+      </ModalFocus>
     </div>
   );
 }

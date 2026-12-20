@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type TrailerLabels = { watch: string; soundOn: string; soundOff: string; close: string };
+export type TrailerLabels = { watch: string; soundOn: string; soundOff: string; close: string; pause: string; play: string };
 
 /**
  * 넷플릭스처럼: 처음엔 표지를 보여 주다가, 잠시 뒤 예고편이 소리 없이 저절로 재생돼요.
  * 오른쪽 아래 스피커로 소리를 켜고, '예고편 보기'를 누르면 화면 가득 처음부터 소리와 함께 봐요.
  * 화면 밖으로 나가면 멈추고, 움직임 줄이기·데이터 절약을 켠 독자에게는 저절로 재생하지 않아요.
+ * 저절로 도는 영상은 멈춤 버튼으로 언제든 멈출 수 있어요 (접근성: 5초 넘게 움직이는 화면은 멈출 수 있어야 해요).
  */
 export function TrailerHero({
   video,
@@ -31,6 +32,7 @@ export function TrailerHero({
   const [shown, setShown] = useState(false); // 영상이 실제로 재생돼 표지를 가렸는지
   const [muted, setMuted] = useState(true);
   const [full, setFull] = useState(false);
+  const [paused, setPaused] = useState(false); // 독자가 멈춤 버튼으로 멈췄는지
 
   useEffect(() => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -51,7 +53,7 @@ export function TrailerHero({
     if (!auto || !v || !el) return;
     let visible = true;
     const sync = () => {
-      if (visible && !full && !document.hidden) v.play().catch(() => setAuto(false));
+      if (visible && !full && !document.hidden && !paused) v.play().catch(() => setAuto(false));
       else v.pause();
     };
     const io = new IntersectionObserver(([e]) => {
@@ -65,14 +67,17 @@ export function TrailerHero({
       io.disconnect();
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [auto, full]);
+  }, [auto, full, paused]);
 
   const toggleSound = useCallback(() => {
     const v = vid.current;
     if (!v) return;
     v.muted = !v.muted;
     setMuted(v.muted);
-    if (!v.muted && v.paused) v.play().catch(() => {});
+    if (!v.muted && v.paused) {
+      setPaused(false);
+      v.play().catch(() => {});
+    }
   }, []);
 
   const band = variant === "band";
@@ -115,6 +120,18 @@ export function TrailerHero({
           {labels.watch}
         </button>
         {shown ? (
+          <span className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPaused((x) => !x)}
+            aria-label={paused ? labels.play : labels.pause}
+            title={paused ? labels.play : labels.pause}
+            className="grid h-9 w-9 place-items-center rounded-full border border-white/60 bg-[rgba(18,22,26,.45)] text-white backdrop-blur-sm"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              {paused ? <path d="M7 4.5v15l13-7.5z" /> : <path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z" />}
+            </svg>
+          </button>
           <button
             type="button"
             onClick={toggleSound}
@@ -124,6 +141,7 @@ export function TrailerHero({
           >
             <SpeakerIcon muted={muted} />
           </button>
+          </span>
         ) : null}
       </div>
 

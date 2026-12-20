@@ -78,7 +78,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
         video: mediaUrl(trailer.small),
         poster: mediaUrl(trailer.poster),
         cover: heroSrc || mediaUrl(trailer.poster),
-        labels: { watch: t.trailerWatch, soundOn: t.soundOn, soundOff: t.soundOff, close: t.trailerClose },
+        labels: { watch: t.trailerWatch, soundOn: t.soundOn, soundOff: t.soundOff, close: t.trailerClose, pause: t.videoPause, play: t.videoPlay },
       }
     : null;
 

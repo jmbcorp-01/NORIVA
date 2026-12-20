@@ -203,7 +203,8 @@ class FakeModel:
             data = {"fixes": getattr(self, "polish_fixes", []), "verdict": "자연스러워요"}
         elif "glossary" in props:
             self.translate_tasks = getattr(self, "translate_tasks", []) + [task]
-            data = {"lines": [{"id": "1-0", "en": "That night, the salt would not melt.", "note": ""}, {"id": "2-0", "en": "Why won't this melt?", "note": ""}], "sfx": [{"panel": 2, "en": "skritch"}], "glossary": []}
+            data = {"lines": [{"id": "1-0", "en": "That night, the salt would not melt.", "note": ""}, {"id": "2-0", "en": "Why won't this melt?", "note": ""}], "sfx": [{"panel": 2, "en": "skritch"}], "glossary": [],
+                    **({"alts": getattr(self, "alts_en")} if hasattr(self, "alts_en") else {})}
         elif "bubbles" in props:
             data = {"bubbles": [{"line": 0, "shape": "speech", "x": 10, "y": 5, "w": 40, "h": 12, "has_tail": True, "tail_x": 50, "tail_y": 40}], "sfx": {"present": True, "x": 70, "y": 20, "size": 12, "angle": -10}}
         elif "items" in props:
@@ -1484,3 +1485,31 @@ def test_lettering_polish_glossary_banned_and_resume(store, tmp_path):
     assert len(model.translate_tasks) == n_translate and len(model.polish_tasks) == n_polish
     assert body2["panels"][1]["bubbles"][0]["text"]["en"] == "Why isn't it melting?"
     assert len(costs2) == len(costs)
+
+
+def test_lettering_carries_scene_alt_text_in_both_languages_and_resume_keeps_it(store, tmp_path):
+    """화면낭독기용 장면 설명: 작화 준비의 한국어 alt를 영어로 옮겨 말풍선 결과에 담고, 다시 시작해도 번역을 다시 하지 않아요."""
+    from noriva_worker.visual import PLAN_SCHEMA, run_lettering
+
+    assert "alt" in PLAN_SCHEMA["properties"]["panels"]["items"]["properties"]
+    media = LocalMedia(str(tmp_path))
+    model = FakeModel()
+    model.alts_en = [{"panel": 2, "en": "Hana kneels by the salt ring, frowning."}]
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 60), "white").save(buf, "PNG")
+    media.put("p.png", buf.getvalue(), content_type="image/png")
+    art = {"kind": "art", "panels": [
+        {"index": 1, "image": "p.png", "dialogue": [{"speaker": "narration", "text": "그날 밤"}], "sfx": ""},
+        {"index": 2, "image": "p.png", "dialogue": [{"speaker": "hana", "text": "이게 왜 안 녹아?"}], "sfx": "사각",
+         "alt": "하나가 소금 원 옆에 무릎 꿇고 얼굴을 찌푸린다."},
+    ]}
+    c = {"guidelines": [], "inputs": [], "input_bodies": {"art": art}, "series": {"id": "s1"}, "episode": {"number": 3}, "artifact_id": "a2"}
+    body, _ = run_lettering(c, model, media, ArtSettings(parallel=1))
+    assert "하나가 소금 원 옆에" in model.translate_tasks[0]
+    assert body["panels"][1]["alt"] == {"ko": "하나가 소금 원 옆에 무릎 꿇고 얼굴을 찌푸린다.", "en": "Hana kneels by the salt ring, frowning."}
+    assert "alt" not in body["panels"][0]  # 예전 작화 준비 결과처럼 설명이 없으면 넣지 않아요
+    n = len(model.translate_tasks)
+    body2, _ = run_lettering(c, model, media, ArtSettings(parallel=1))
+    assert len(model.translate_tasks) == n and body2["panels"][1]["alt"]["en"] == "Hana kneels by the salt ring, frowning."
