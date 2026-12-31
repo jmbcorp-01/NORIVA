@@ -10,6 +10,8 @@ import { protectSeriesPanels } from "@/lib/panel-media";
 import { setDefaultFreeEpisodes } from "@/lib/sale-defaults";
 import { setWebPaySettings } from "@/lib/web-pay-mode";
 import { setWebtoonOnReader } from "@/lib/reader-visibility";
+import { saveRentalSettings } from "@/lib/rental";
+import { packWarning, RENTAL_SIZES, type RentalSize } from "@/lib/rental-packs";
 import { usdCents } from "@/lib/usd";
 import { PASS_OFFER_KEYS } from "@/lib/web-pass-offer";
 
@@ -111,6 +113,21 @@ export async function updateSaleDefaults(fd: FormData) {
   done();
 }
 
+/** 대여권 가격(등불)과 어느 작품에 쓸지 */
+export async function updateRental(fd: FormData) {
+  await requireOwner();
+  const price = z.coerce.number().int().min(1).max(10000);
+  const parsed = RENTAL_SIZES.map((n) => [n, price.safeParse(fd.get(`price${n}`))] as const);
+  if (parsed.some(([, p]) => !p.success)) done("대여권 가격은 등불 1~10,000개 사이로 적어 주세요");
+  const prices = Object.fromEntries(parsed.map(([n, p]) => [n, p.data!])) as Record<RentalSize, number>;
+  const warn = packWarning(RENTAL_SIZES.map((size) => ({ size, price: prices[size] })));
+  if (warn) done(warn);
+  await saveRentalSettings(prices, fd.get("forNew") === "on");
+  if (fd.get("applyAll") === "on") await db.update(schema.series).set({ rental: true, updatedAt: new Date() }).where(eq(schema.series.isDummy, false));
+  revalidatePath("/", "layout");
+  done();
+}
+
 /** 웹 결제 방식: Creem 패스 판매 또는 '앱에서 등불 충전' 안내, 그리고 안내에 붙일 스토어 주소 */
 export async function updateWebPay(fd: FormData) {
   await requireOwner();
@@ -151,6 +168,7 @@ export async function updateSeriesSale(fd: FormData) {
       paid: z.boolean(),
       freeEpisodes: z.coerce.number().int().min(0).max(999),
       waitFree: z.boolean(),
+      rental: z.boolean(),
       priceCoins: z.coerce.number().int().min(0).max(100),
       earlyPrice: z.coerce.number().int().min(0).max(100),
       waitFreeExclude: z.coerce.number().int().min(0).max(100),
@@ -159,12 +177,13 @@ export async function updateSeriesSale(fd: FormData) {
       paid: fd.get("paid") === "on",
       freeEpisodes: fd.get("freeEpisodes"),
       waitFree: fd.get("waitFree") === "on",
+      rental: fd.get("rental") === "on",
       priceCoins: fd.get("priceCoins"),
       earlyPrice: fd.get("earlyPrice") ?? 5,
       waitFreeExclude: fd.get("waitFreeExclude") ?? 3,
     });
   await db.transaction(async (tx) => {
-    await tx.update(schema.series).set({ paid: v.paid, freeEpisodes: v.freeEpisodes, waitFree: v.waitFree, earlyPrice: v.earlyPrice, waitFreeExclude: v.waitFreeExclude, updatedAt: new Date() }).where(eq(schema.series.id, id));
+    await tx.update(schema.series).set({ paid: v.paid, freeEpisodes: v.freeEpisodes, waitFree: v.waitFree, rental: v.rental, earlyPrice: v.earlyPrice, waitFreeExclude: v.waitFreeExclude, updatedAt: new Date() }).where(eq(schema.series.id, id));
     await tx.update(schema.episodes).set({ priceCoins: v.priceCoins }).where(eq(schema.episodes.seriesId, id));
   });
   // 그림 보호는 웹툰만 (웹소설 공개본은 글이라 서버가 잠금을 확인한 뒤에만 보내요)

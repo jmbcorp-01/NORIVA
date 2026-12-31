@@ -1,3 +1,4 @@
+import { newlyLocked } from "@/lib/free-episodes";
 import { ErrorNotice } from "@/components/error-notice";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,7 +19,7 @@ import { voiceOf, voiceSummary } from "@/lib/voice";
 import { authorOf } from "@/lib/author";
 import { PROMO_STATUS_LABEL } from "@/lib/promo";
 import { latestPromo } from "@/lib/promo-store";
-import { createEpisode, fillSeriesMeta, pickCoverAI, saveSeriesPublic, startCoverAI, uploadCover } from "../../../actions";
+import { createEpisode, fillSeriesMeta, pickCoverAI, saveFreeEpisodes, saveSeriesPublic, startCoverAI, uploadCover } from "../../../actions";
 
 const DAYS = [
   ["mon", "월"],
@@ -37,15 +38,61 @@ const TAG_KO: Record<string, string> = Object.fromEntries(TAGS.map((t) => [t.key
 
 const EP_STATUS: Record<string, string> = { draft: "제작 중", review: "검수", approved: "승인", scheduled: "예약", published: "공개" };
 
+/** 처음 무료 회차: 새 작품에서 정한 값을 여기서도 바꿔요 (판매 관리와 같은 값) */
+function FreeEpisodesForm({ seriesId, paid, isDummy, free, ask, saved, published }: { seriesId: string; paid: boolean; isDummy: boolean; free: number; ask?: string; saved: boolean; published: number[] }) {
+  const next = ask && /^\d{1,3}$/.test(ask) ? Number(ask) : null;
+  const lock = next === null ? [] : newlyLocked({ paid, free, isDummy }, next, published);
+  return (
+    <Card id="free" className="mb-5 px-4 py-3.5">
+      <form action={saveFreeEpisodes} className="flex flex-wrap items-end gap-3">
+        <input type="hidden" name="seriesId" value={seriesId} />
+        <label className="w-[130px]">
+          <Label>처음 무료 회차</Label>
+          <Input type="number" name="freeEpisodes" min={0} max={999} required defaultValue={next ?? free} key={next ?? free} />
+        </label>
+        <Button type="submit">무료 회차 저장</Button>
+        <p className="min-w-[240px] flex-1 text-[11.5px] leading-relaxed text-ink-faint">
+          1화부터 이 회차까지 무료예요. {paid ? "저장하면 공개된 회차에도 바로 적용돼요." : "지금은 이 작품의 모든 회차가 무료라서, 유료로 바꾼 뒤부터 적용돼요."} 유료 전환과 가격은{" "}
+          <Link href="/studio/store" className="text-indigo underline-offset-4 hover:underline">
+            판매 관리
+          </Link>
+          에서 정해요. 이미 만든 예고편 끝 화면은 영상을 다시 만들면 바뀌어요.
+        </p>
+      </form>
+      {saved ? <p className="mt-2 text-[12.5px] text-pine">무료 회차를 {free}화로 저장했어요.</p> : null}
+      {lock.length ? (
+        <div role="alert" className="mt-3 rounded-[6px] bg-plum-soft px-3 py-2.5 text-[13px] text-plum">
+          <p>
+            {free}화에서 {next}화로 줄이면, 지금 무료로 공개된 {lock.length}개 회차({lock[0]}화{lock.length > 1 ? `~${lock[lock.length - 1]}화` : ""})가 잠겨요. 읽던 독자도 다시 열어야 해요.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <form action={saveFreeEpisodes}>
+              <input type="hidden" name="seriesId" value={seriesId} />
+              <input type="hidden" name="freeEpisodes" value={next!} />
+              <input type="hidden" name="confirm" value="1" />
+              <Button type="submit" variant="danger">
+                잠그고 {next}화로 바꾸기
+              </Button>
+            </form>
+            <Link href={`/studio/series/${seriesId}?tab=info`} className="inline-flex items-center px-2 text-[13px] text-ink-soft underline-offset-4 hover:underline">
+              그대로 두기
+            </Link>
+          </div>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
 export default async function SeriesPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; metaFilling?: string; tab?: string; open?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; metaFilling?: string; tab?: string; open?: string; free?: string; freeSaved?: string }>;
 }) {
   const { id } = await params;
-  const { error, saved, metaFilling, tab: tabParam, open: openParam } = await searchParams;
+  const { error, saved, metaFilling, tab: tabParam, open: openParam, free: freeAsk, freeSaved } = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const [s] = await db.select().from(schema.series).where(eq(schema.series.id, id));
   if (!s) notFound();
@@ -388,6 +435,15 @@ export default async function SeriesPage({
               {metaJob?.status === "failed" ? <p className="w-full text-[12px] text-plum">채우기 실패: {metaJob.error}</p> : null}
             </form>
           ) : null}
+          <FreeEpisodesForm
+            seriesId={id}
+            paid={s.paid}
+            isDummy={s.isDummy}
+            free={s.freeEpisodes}
+            ask={freeAsk}
+            saved={!!freeSaved}
+            published={episodes.filter((e) => e.status === "published" || e.status === "scheduled").map((e) => e.number)}
+          />
           <form action={saveSeriesPublic} className="space-y-4">
             <input type="hidden" name="seriesId" value={id} />
             <input type="hidden" name="tab" value="info" />

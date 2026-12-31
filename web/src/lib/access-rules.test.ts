@@ -17,6 +17,15 @@ describe("episodeAccess", () => {
     expect(episodeAccess(paid, ep(5), 20, { ...none, passActive: true }).kind).toBe("pass");
     expect(episodeAccess(paid, ep(21, true), 20, { ...none, passActive: true }).kind).toBe("locked");
   });
+  it("대여한 회차는 끝나는 시각까지만 열리고, 선공개도 돼요", () => {
+    const r: SeriesSale = { ...paid, rental: true };
+    const until = new Date(now.getTime() + 1000);
+    const rights = { ...none, rented: new Map([[5, until], [21, until]]) };
+    expect(episodeAccess(r, ep(5), 20, rights, now)).toEqual({ kind: "rented", until });
+    expect(episodeAccess(r, ep(21, true), 20, rights, now).kind).toBe("rented");
+    expect(episodeAccess(r, ep(5), 20, rights, until)).toMatchObject({ kind: "locked", rental: true });
+    expect(episodeAccess(r, ep(5), 20, { ...rights, owned: new Set([5]) }, now).kind).toBe("owned");
+  });
   it("최신 3화와 선공개는 기다무에서 빠지고, 선공개는 등불 5개 이상", () => {
     const a = episodeAccess(paid, ep(18), 20, none, now);
     expect(a).toMatchObject({ kind: "locked", waitFree: "excluded" });

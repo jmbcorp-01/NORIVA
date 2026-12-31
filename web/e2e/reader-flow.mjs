@@ -26,6 +26,8 @@ const slug = `e2e-${randomUUID().slice(0, 8)}`;
 const panel = (i) => ({ index: i, image: `e2e/${slug}/${i}.png`, gapBefore: "normal", bubbles: [{ shape: "speech", text: `대사 ${i}`, box: { x: 10, y: 10, w: 40, h: 12 }, tail: null }], sfx: null });
 
 async function setup() {
+  // 웹툰은 기본으로 숨겨져 있어요 (판매 관리 '독자 화면에 웹툰 보이기'). 시험 작품이 웹툰이라 시험 DB에서 켜요
+  await q(`insert into studio_settings (key, value) values ('reader_webtoon', 'on') on conflict (key) do update set value = 'on'`);
   const [s] = await q(
     `insert into series (slug, title, title_en, genre, status, brief, logline, root_note, cover_url, auto_approve, logline_en, root_note_en, schedule_days, paid, free_episodes, wait_free, is_dummy)
      values ($1, '시험 작품 E2E', 'E2E Test', 'fantasy', 'serializing', '{"ageRating":"15"}', '시험', '', '', '{}', '', '', '[]', true, 1, false, false) returning id`,

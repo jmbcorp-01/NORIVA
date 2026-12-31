@@ -133,6 +133,10 @@ export type SeriesBrief = {
   coverAI?: { jobId: string; prompt: string; idea: string; images: string[]; direction?: string; done?: boolean; at: string };
   /** 문체·난이도 설정. 없으면 예전처럼 작품 톤만 따라요 */
   voice?: VoiceProfile;
+  /** 문체 프로필이 없는 작품의 용어 풀이 (프로필이 있으면 voice.glossary를 써요) */
+  glossary?: { term: string; meaning: string }[];
+  /** 대표가 이 작품에서 지운 단어 풀이. 기본 사전 말도 숨기고, 자동으로 다시 넣지 않아요. meaning은 되돌릴 때 써요 (기본 사전 말이면 빈칸) */
+  glossHidden?: { term: string; meaning: string }[];
   /** 웹소설 작가 스타일 설계서 (docs/08). 정하면 집필·다듬기·퇴고·점검·영어판이 이 목소리를 따라요. 없으면 예전과 같아요 */
   authorStyle?: AuthorStyle;
   /** 작가 스타일 후보 (작업기가 후보·시험 문단 하나마다 바로 저장해요). 대표가 하나를 고르면 authorStyle이 돼요 */
@@ -272,6 +276,8 @@ export const series = pgTable("series", {
   // 기다무에서 빼는 최신 회차 수 (웹툰 3, 매일 연재 웹소설 10). 선공개 등불 값 (웹툰 5, 웹소설 2)
   waitFreeExclude: integer("wait_free_exclude").notNull().default(3),
   earlyPrice: integer("early_price").notNull().default(5),
+  // 대여권 작품: 유료 회차를 등불 소장 대신 대여권(24시간)·패스·기다무로만 열어요. 이미 소장한 회차는 그대로예요
+  rental: boolean("rental").notNull().default(false),
   // 스튜디오 '더미 채우기'로 만든 IR용 샘플 작품. '더미 모두 삭제'가 이 표시만 보고 지워요
   isDummy: boolean("is_dummy").notNull().default(false),
   ...ts(),
@@ -812,7 +818,7 @@ export const coinTransactions = pgTable(
       .references(() => readers.id, { onDelete: "cascade" }),
     deltaPaid: integer("delta_paid").notNull().default(0),
     deltaFree: integer("delta_free").notNull().default(0),
-    reason: text("reason").notNull(), // charge | unlock | refund | event | expire
+    reason: text("reason").notNull(), // charge | unlock | refund | event | expire | rental | rental_cancel | pass
     refId: text("ref_id"),
     balanceAfter: integer("balance_after").notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
@@ -875,6 +881,52 @@ export const episodeUnlocks = pgTable(
       .references(() => episodes.id, { onDelete: "cascade" }),
     method: text("method").notNull(), // coin | wait_free | event
     coinsSpent: integer("coins_spent").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.readerId, t.episodeId] })],
+);
+
+/** 독자가 가진 대여권 수. 한 장으로 회차 하나를 24시간 볼 수 있어요. 기한은 없어요 */
+export const rentalWallets = pgTable("rental_wallets", {
+  readerId: uuid("reader_id")
+    .primaryKey()
+    .references(() => readers.id, { onDelete: "cascade" }),
+  tickets: integer("tickets").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** 대여권 장부: 사기·쓰기·구매 취소마다 한 줄. 같은 요청 키는 한 번만 들어가요 */
+export const rentalTransactions = pgTable(
+  "rental_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    readerId: uuid("reader_id")
+      .notNull()
+      .references(() => readers.id, { onDelete: "cascade" }),
+    delta: integer("delta").notNull(),
+    reason: text("reason").notNull(), // buy | use | cancel
+    refId: text("ref_id"), // use: 회차 번호(id), cancel: 취소한 구매 줄
+    // 살 때 쓴 등불 (구매를 취소하면 이 만큼 그대로 돌려줘요)
+    coinsPaid: integer("coins_paid").notNull().default(0),
+    coinsFree: integer("coins_free").notNull().default(0),
+    balanceAfter: integer("balance_after").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("rental_transactions_idem").on(t.readerId, t.idempotencyKey), index("rental_transactions_reader_at").on(t.readerId, t.createdAt)],
+);
+
+/** 빌린 회차. expiresAt이 지나면 다시 잠기고, 다시 빌리면 시각만 새로 적어요 */
+export const episodeRentals = pgTable(
+  "episode_rentals",
+  {
+    readerId: uuid("reader_id")
+      .notNull()
+      .references(() => readers.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.readerId, t.episodeId] })],

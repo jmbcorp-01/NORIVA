@@ -1,13 +1,14 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Badge, Button, Card, Input, Label, Notice, PageHeader } from "@/components/ui";
-import { createProduct, deleteProduct, updateProduct, updateSaleDefaults, updateSeriesSale, updateWebPay, updateReaderWebtoon } from "@/app/studio/store-actions";
+import { createProduct, deleteProduct, updateProduct, updateRental, updateSaleDefaults, updateSeriesSale, updateWebPay, updateReaderWebtoon } from "@/app/studio/store-actions";
 import { webtoonOnReader } from "@/lib/reader-visibility";
 import { creemConfigured, creemEnv } from "@/lib/creem";
 import { webPaySettings } from "@/lib/web-pay-mode";
 import { livePassOffer, savedPassOffer } from "@/lib/web-pass-offer";
 import { defaultFreeEpisodes } from "@/lib/sale-defaults";
 import { freeCta } from "@/lib/free-episodes";
+import { rentalForNewSeries, rentalPacks } from "@/lib/rental";
 import { storeConfigured } from "@/lib/store-verify";
 import { testPaymentsEnabled } from "@/lib/commerce";
 
@@ -26,6 +27,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
         paid: series.paid,
         freeEpisodes: series.freeEpisodes,
         waitFree: series.waitFree,
+        rental: series.rental,
         waitFreeExclude: series.waitFreeExclude,
         earlyPrice: series.earlyPrice,
         format: series.format,
@@ -40,6 +42,7 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
       .orderBy(asc(series.isDummy), asc(series.title)),
     defaultFreeEpisodes(),
   ]);
+  const [packs, rentalNew] = await Promise.all([rentalPacks(), rentalForNewSeries()]);
   const webPay = await webPaySettings();
   const webtoonOn = await webtoonOnReader();
   // 독자에게 공개된 회차가 있는 웹툰 작품 수 (실제 작품 / 샘플)
@@ -210,10 +213,33 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
         </p>
       </Card>
 
+      <h2 className="mb-3 text-[16px] font-semibold">대여권</h2>
+      <Card className="mb-6 p-5">
+        <form action={updateRental} className="flex flex-wrap items-end gap-4">
+          {packs.map((p) => (
+            <label key={p.size} className="w-[120px]">
+              <Label>{p.size}회권 (등불)</Label>
+              <Input type="number" name={`price${p.size}`} min={1} max={10000} required defaultValue={p.price} />
+            </label>
+          ))}
+          <label className="flex items-center gap-1.5 text-[13px]">
+            <input type="checkbox" name="forNew" defaultChecked={rentalNew} /> 새 작품도 대여권으로 시작
+          </label>
+          <label className="flex items-center gap-1.5 text-[13px]">
+            <input type="checkbox" name="applyAll" /> 지금 있는 작품에 모두 켜기 (샘플 제외)
+          </label>
+          <Button variant="primary">저장</Button>
+        </form>
+        <p className="mt-3 text-[12.5px] leading-relaxed text-ink-faint">
+          독자가 등불로 대여권을 사서, 한 장으로 회차 하나를 연 때부터 24시간 봐요. 선공개 회차도 열 수 있어요. 대여권을 켠 작품은 등불 소장을 팔지 않고
+          대여권·패스·기다무로만 열려요 (이미 소장한 회차는 그대로 볼 수 있어요). &lsquo;유료&rsquo;인 작품의 무료 회차 다음부터 적용돼요.
+        </p>
+      </Card>
+
       <h2 className="mb-3 text-[16px] font-semibold">작품별 판매 설정</h2>
       <p className="mb-3 text-[12.5px] text-ink-faint">
         유료를 끄면 모든 회차가 무료예요 (오픈 베타). 이때 예고편 끝 화면은 &lsquo;무료로 보기&rsquo;로 나와요. 선공개 회차는 기다무로 열 수 없어요. 웹소설 기본값은 1화 등불 1개, 선공개
-        등불 2개, 최신 10화 기다무 제외예요.
+        등불 2개, 최신 10화 기다무 제외예요. 대여권을 켠 작품은 &lsquo;1화 등불&rsquo;과 &lsquo;선공개 등불&rsquo;을 쓰지 않아요.
       </p>
       <div className="space-y-2">
         {seriesRows.map((s) => (
@@ -234,6 +260,9 @@ export default async function Store({ searchParams }: { searchParams: Promise<{ 
               <label className="w-[110px]">
                 <Label>처음 무료 회차</Label>
                 <Input type="number" name="freeEpisodes" min={0} defaultValue={s.freeEpisodes} />
+              </label>
+              <label className="flex items-center gap-1.5 text-[13px]">
+                <input type="checkbox" name="rental" defaultChecked={s.rental} /> 대여권
               </label>
               <label className="w-[100px]">
                 <Label>1화 등불</Label>

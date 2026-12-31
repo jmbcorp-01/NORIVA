@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { unlockAction } from "@/app/reader-actions";
+import { rentAction, unlockAction } from "@/app/reader-actions";
 import { formatCountdown, type Access } from "@/lib/access-rules";
+import type { RentalPack } from "@/lib/rental-packs";
 import type { Dict } from "@/lib/i18n";
 import { LanternIcon } from "./icons";
 import { ModalFocus } from "./modal-focus";
 import { btn } from "./parts";
+import { RentalPacks } from "./rental-packs";
 
 type Locked = Extract<Access, { kind: "locked" }>;
 
@@ -22,6 +24,8 @@ export function UnlockSheet(p: {
   loggedIn: boolean;
   closeHref: string;
   error?: string;
+  /** 대여권 작품일 때: 가진 대여권 수와 묶음 가격 */
+  rental?: { tickets: number; packs: RentalPack[]; bought: number } | null;
   waitFreeExclude?: number;
   /** 패스를 팔고 있을 때만 패스 안내를 보여요 (lib/web-pay-mode-rules.ts passOnSale) */
   passOnSale: boolean;
@@ -29,6 +33,7 @@ export function UnlockSheet(p: {
   passTrialDays: number;
 }) {
   const { t, access: a } = p;
+  const rental = a.rental ? (p.rental ?? null) : null;
   const canWait = a.waitFree === "ready";
   const enough = p.coins !== null && p.coins >= a.price;
   const waitSub =
@@ -65,6 +70,12 @@ export function UnlockSheet(p: {
           </p>
         ) : null}
 
+        {rental?.bought ? (
+          <p role="status" className="mb-3 rounded-[6px] bg-pine-soft px-3 py-2 text-[13px] text-pine">
+            {t.rentBought(rental.bought)}
+          </p>
+        ) : null}
+
         {!p.loggedIn ? (
           <Link href={`/login?next=${encodeURIComponent(`/series/${p.slug}?open=${p.ep.number}`)}`} className={`${btn.ink} w-full`}>
             {t.loginToOpen}
@@ -88,28 +99,52 @@ export function UnlockSheet(p: {
               </form>
             ) : null}
 
-            <form action={unlockAction} className={`${opt} border-ink`}>
-              <input type="hidden" name="slug" value={p.slug} />
-              <input type="hidden" name="ep" value={p.ep.number} />
-              <input type="hidden" name="method" value="coin" />
-              <div className="flex-1">
-                <p className="text-[14.5px] font-semibold">{t.optCoin}</p>
-                <p className="mt-0.5 text-[12px] text-ink-faint">{t.optCoinSub}</p>
-                <label className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-soft">
-                  <input type="checkbox" name="auto" value="1" className="h-4 w-4 accent-[var(--ink)]" />
-                  {t.autoUnlock}
-                </label>
-              </div>
-              {enough ? (
-                <button type="submit" className={`${btn.small} gap-1 bg-seal text-white`}>
-                  <LanternIcon size={15} /> {a.price}
-                </button>
+            {rental ? (
+              rental.tickets > 0 ? (
+                <form action={rentAction} className={`${opt} border-ink`}>
+                  <input type="hidden" name="slug" value={p.slug} />
+                  <input type="hidden" name="ep" value={p.ep.number} />
+                  <div className="flex-1">
+                    <p className="text-[14.5px] font-semibold">{t.rentUse}</p>
+                    <p className="mt-0.5 text-[12px] text-ink-faint">{t.rentUseSub(rental.tickets)}</p>
+                  </div>
+                  <button type="submit" className={`${btn.small} bg-seal text-white`}>
+                    {t.rentUseBtn}
+                  </button>
+                </form>
               ) : (
-                <span className="flex items-center gap-1 font-bold">
-                  <LanternIcon size={16} /> {a.price}
-                </span>
-              )}
-            </form>
+                <section aria-labelledby="rent-title" className="rounded-[8px] border border-ink p-3.5">
+                  <h3 id="rent-title" className="text-[14.5px] font-semibold">
+                    {t.rentBuyTitle}
+                  </h3>
+                  <p className="mb-2.5 mt-0.5 text-[12px] leading-relaxed text-ink-faint">{t.rentBuySub}</p>
+                  <RentalPacks t={t} packs={rental.packs} coins={p.coins ?? 0} back={`/series/${p.slug}?open=${p.ep.number}`} />
+                </section>
+              )
+            ) : (
+              <form action={unlockAction} className={`${opt} border-ink`}>
+                <input type="hidden" name="slug" value={p.slug} />
+                <input type="hidden" name="ep" value={p.ep.number} />
+                <input type="hidden" name="method" value="coin" />
+                <div className="flex-1">
+                  <p className="text-[14.5px] font-semibold">{t.optCoin}</p>
+                  <p className="mt-0.5 text-[12px] text-ink-faint">{t.optCoinSub}</p>
+                  <label className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-soft">
+                    <input type="checkbox" name="auto" value="1" className="h-4 w-4 accent-[var(--ink)]" />
+                    {t.autoUnlock}
+                  </label>
+                </div>
+                {enough ? (
+                  <button type="submit" className={`${btn.small} gap-1 bg-seal text-white`}>
+                    <LanternIcon size={15} /> {a.price}
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1 font-bold">
+                    <LanternIcon size={16} /> {a.price}
+                  </span>
+                )}
+              </form>
+            )}
 
             {!a.early && p.passOnSale ? (
               <Link href="/pass" className={`${opt} border-line bg-paper hover:border-line-strong`}>
@@ -123,10 +158,10 @@ export function UnlockSheet(p: {
 
             <div className="flex justify-between px-0.5 pt-1 text-[13px] text-ink-soft">
               <span>{t.haveCoins(p.coins ?? 0)}</span>
-              {enough ? <span>{t.afterUse(p.coins! - a.price)}</span> : null}
+              {enough && !rental ? <span>{t.afterUse(p.coins! - a.price)}</span> : null}
             </div>
-            <p className="px-0.5 text-[11.5px] leading-relaxed text-ink-faint">{t.unlockNotice}</p>
-            {!enough ? (
+            <p className="px-0.5 text-[11.5px] leading-relaxed text-ink-faint">{rental ? (rental.tickets > 0 ? t.rentNotice : t.rentBuyRefund) : t.unlockNotice}</p>
+            {!enough && !rental ? (
               <Link href={`/coins?next=${encodeURIComponent(`/series/${p.slug}?open=${p.ep.number}`)}`} className={`${btn.seal} w-full`}>
                 {t.needCoins(a.price - (p.coins ?? 0))}
               </Link>

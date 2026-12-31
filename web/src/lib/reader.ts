@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { Locale } from "./publish";
 import type { Credit } from "./credits";
 import { analysisVocab, voiceOf } from "./voice";
+import { seriesGloss } from "./gloss";
 import { TAGS } from "./labels";
 import { visibleFormats } from "./reader-visibility";
 
@@ -181,7 +182,7 @@ export async function getSeries(slug: string, locale: Locale) {
     tags: s.tags,
     ageRating: s.brief.ageRating,
     level: voiceOf(s.brief)?.level ?? null,
-    glossary: voiceOf(s.brief)?.glossary ?? [],
+    ...seriesGloss(s.brief), // glossary, glossHidden
     // 어휘를 쉽게 정한 작품은 독자 밑줄도 더 쉬운 말까지 그어요 (lib/voice.ts glossaryFor)
     vocab: analysisVocab(voiceOf(s.brief)),
     logline: pick(s.logline, s.loglineEn, locale),
@@ -191,7 +192,7 @@ export async function getSeries(slug: string, locale: Locale) {
     status: s.status,
     roots,
     format: s.format,
-    sale: { id: s.id, paid: s.paid, freeEpisodes: s.freeEpisodes, waitFree: s.waitFree, isDummy: s.isDummy, waitFreeExclude: s.waitFreeExclude, earlyPrice: s.earlyPrice },
+    sale: { id: s.id, paid: s.paid, freeEpisodes: s.freeEpisodes, waitFree: s.waitFree, isDummy: s.isDummy, waitFreeExclude: s.waitFreeExclude, earlyPrice: s.earlyPrice, rental: s.rental },
     episodes: eps.map((e) => ({
       id: e.id,
       number: e.number,

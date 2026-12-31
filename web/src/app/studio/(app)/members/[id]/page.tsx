@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { Badge, Button, Card, formatDate, Input, Label, Notice, PageHeader, Select } from "@/components/ui";
-import { grantAction, refundAction, restrictAction } from "@/app/studio/member-actions";
+import { cancelTicketsAction, grantAction, refundAction, restrictAction } from "@/app/studio/member-actions";
 import { requireOwner } from "@/lib/auth";
 import { audit, memberDetail } from "@/lib/members";
+import { ticketCount, ticketPurchases } from "@/lib/rental";
 import { quoteWebRefund } from "@/lib/web-pay";
 
 export const dynamic = "force-dynamic";
 
 const STORE: Record<string, string> = { web: "웹(토스)", creem: "웹(Creem)", paddle: "웹(Paddle)", app_store: "App Store", play: "Google Play", test: "시험" };
 const STATUS: Record<string, string> = { paid: "결제 완료", refunded: "환불", partial_refunded: "부분 환불", failed: "실패" };
-const REASON: Record<string, string> = { charge: "충전", unlock: "회차 열기", refund: "환불", event: "지급", expire: "소멸" };
+const REASON: Record<string, string> = { charge: "충전", unlock: "회차 열기", refund: "환불", event: "지급", expire: "소멸", rental: "대여권 구매", rental_cancel: "대여권 구매 취소", pass: "패스 혜택" };
 
 export default async function Member({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; error?: string }> }) {
   const owner = await requireOwner();
@@ -19,6 +20,7 @@ export default async function Member({ params, searchParams }: { params: Promise
   const m = await memberDetail(id);
   if (!m) notFound();
   await audit(owner.email, "view_member", id);
+  const [tickets, bought] = await Promise.all([ticketCount(id), ticketPurchases(id)]);
   const r = m.reader;
   const restricted = r.restrictedUntil && r.restrictedUntil > new Date();
   // 환불할 수 있는 결제마다 규정대로 계산한 금액을 미리 보여줘요
@@ -41,7 +43,7 @@ export default async function Member({ params, searchParams }: { params: Promise
           <p className="text-[12px] text-ink-faint">등불</p>
           <p className="mt-1 text-[18px] font-semibold">{(m.wallet.paid + m.wallet.free).toLocaleString()}</p>
           <p className="text-ink-faint">
-            충전 {m.wallet.paid} · 보너스 {m.wallet.free}
+            충전 {m.wallet.paid} · 보너스 {m.wallet.free} · 대여권 {tickets}장
           </p>
         </Card>
         <Card className="p-4 text-[13px]">
@@ -140,6 +142,32 @@ export default async function Member({ params, searchParams }: { params: Promise
           </form>
         </Card>
       </div>
+
+      {bought.length ? (
+        <>
+          <h2 className="mb-2 text-[15px] font-semibold">대여권 구매</h2>
+          <Card className="mb-6 divide-y divide-line text-[12.5px]">
+            {bought.map((b) => (
+              <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
+                <span>
+                  {b.delta}회권 · 등불 {b.coinsPaid + b.coinsFree}개 <span className="text-ink-faint">· {formatDate(b.createdAt)}</span>
+                </span>
+                {b.canceled ? (
+                  <Badge>취소함</Badge>
+                ) : (
+                  <form action={cancelTicketsAction}>
+                    <input type="hidden" name="readerId" value={r.id} />
+                    <input type="hidden" name="purchaseId" value={b.id} />
+                    <Button variant="danger" disabled={tickets < b.delta}>
+                      {tickets < b.delta ? "이미 써서 취소 불가" : "취소하고 등불 돌려주기"}
+                    </Button>
+                  </form>
+                )}
+              </div>
+            ))}
+          </Card>
+        </>
+      ) : null}
 
       <h2 className="mb-2 text-[15px] font-semibold">등불 내역 (최근 50건)</h2>
       <Card className="mb-6 divide-y divide-line text-[12.5px]">

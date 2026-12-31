@@ -11,7 +11,7 @@ from noriva_worker.config import Config
 from noriva_worker.handlers import Tools
 from noriva_worker.llm import JSONResult, LLMResult
 from noriva_worker.main import process
-from noriva_worker.novel import char_count, run_copyedit, run_manuscript, stats
+from noriva_worker.novel import char_count, clean_terms, known_terms, run_copyedit, run_manuscript, stats
 from noriva_worker.prompts import render_guidelines, render_task
 from noriva_worker.store import Store
 
@@ -355,6 +355,14 @@ def test_manuscript_task_has_rhythm_rules_and_previous_habits():
     assert "## 문장 리듬" not in render_task("plot", c)
 
 
+def test_terms_hidden_inside_other_words_or_deleted_by_owner_are_not_added():
+    text = "김은 이래 쎄빠지게 나는데. 전조등이 켜졌다. 향도계가 모였다."
+    raw = [{"term": "지게", "meaning": "짐 도구"}, {"term": "조등", "meaning": "초상집 등"}, {"term": "향도계", "meaning": "상여 모임"}]
+    assert [t["term"] for t in clean_terms(raw, text, [])] == ["향도계"]
+    known = known_terms({"series": {"brief": {"glossHidden": [{"term": "향도계", "meaning": ""}]}}}, text)
+    assert clean_terms(raw, text, known) == []
+
+
 def test_glossary_terms_added_once_and_owner_edits_kept(store):
     c = store.conn
     voice = {"level": 3, "glossary": [{"term": "향도계", "meaning": "대표가 적은 뜻"}]}
@@ -370,6 +378,9 @@ def test_glossary_terms_added_once_and_owner_edits_kept(store):
     # 대표가 지운 자동 용어는 다시 넣지 않아요
     c.execute("update series set brief = jsonb_set(brief, '{voice,glossary}', %s) where id=%s", (Jsonb([{"term": "향도계", "meaning": "대표가 적은 뜻"}]), sid))
     assert store.add_glossary_terms(sid, [{"term": "검계", "meaning": "비밀 무리"}]) == []
+    # 회차 화면에서 지운 말(glossHidden)도 다시 넣지 않아요
+    c.execute("update series set brief = brief || %s where id=%s", (Jsonb({"glossHidden": [{"term": "상두꾼", "meaning": ""}]}), sid))
+    assert store.add_glossary_terms(sid, [{"term": "상두꾼", "meaning": "x"}]) == []
     # 문체 프로필이 없는 작품은 건드리지 않아요
     sid2 = c.execute(
         "insert into series (slug, title, genre, brief, format) values (%s, '프로필 없음', '로맨스', '{}', 'novel') returning id", (f"g-{uuid.uuid4().hex[:8]}",)

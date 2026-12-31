@@ -46,7 +46,7 @@ describe("웹소설 듣기: 회차가 끝나면", () => {
     expect(listenNextFrom(13, { kind: "free" })).toEqual({ kind: "continue", ep: 13 });
     expect(listenNextFrom(13, { kind: "owned" })).toEqual({ kind: "continue", ep: 13 });
     expect(listenNextFrom(13, { kind: "pass" })).toEqual({ kind: "continue", ep: 13 });
-    expect(listenNextFrom(13, { kind: "locked", price: 3, waitFree: "off", waitFreeAt: null, early: false })).toEqual({ kind: "locked", ep: 13, price: 3 });
+    expect(listenNextFrom(13, { kind: "locked", price: 3, waitFree: "off", waitFreeAt: null, early: false, rental: false })).toEqual({ kind: "locked", ep: 13, price: 3 });
     expect(listenNextFrom(null, null)).toEqual({ kind: "end" });
   });
 

@@ -82,6 +82,21 @@ describe("문체·난이도", () => {
     expect(out.map((ps) => ps.filter((p) => p.g).map((p) => p.t))).toEqual([["포도청"], ["검계"], []]);
   });
 
+  it("다른 말 속에 숨은 글자에는 풀이를 붙이지 않아요 (할매 이사 5화 '쎄빠지게')", () => {
+    const own = [{ term: "지게", meaning: "짐을 지는 도구" }, { term: "조등", meaning: "초상집 등" }];
+    const text = "김은 이래 쎄빠지게 나는데. 뚫어지게 봤다. 전조등이 켜졌다. 자기소개를 했다. 달수의 목소리.";
+    expect(glossaryFor(text, own)).toEqual([]);
+    const both = "늘어지게 하품하고 지게를 졌다.";
+    const p = splitGlossOnce([both], glossaryFor(both, own))[0];
+    expect(p.map((x) => x.t).join("")).toBe(both);
+    expect(p.filter((x) => x.g)).toHaveLength(1);
+    expect(p[0].t).toBe("늘어지게 하품하고 "); // 앞의 가짜가 '처음 한 번'을 써 버리지 않아요
+    // 어미는 붙어 있는 게 원래 모습이에요
+    expect(glossaryFor("동헌이 정갈하옵니다.").map((g) => g.term)).toEqual(["하옵니다"]);
+    // 직접 적은 합친 말은 돼요
+    expect(glossaryFor(text, [...own, { term: "쎄빠지게", meaning: "몹시 힘들게" }]).map((g) => g.term)).toEqual(["쎄빠지게"]);
+  });
+
   it("문체 저장은 자동으로 넣었던 용어 기록을 지켜요", () => {
     const v = cleanVoice({ level: 3, glossaryAutoSeen: ["검계", "", "향도계"] } as never);
     expect(v.glossaryAutoSeen).toEqual(["검계", "향도계"]);

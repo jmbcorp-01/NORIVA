@@ -197,6 +197,13 @@
       "when": 1797032508241,
       "tag": "0027_series_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798683140743,
+      "tag": "0028_rental_tickets",
+      "breakpoints": true
     }
   ]
 }

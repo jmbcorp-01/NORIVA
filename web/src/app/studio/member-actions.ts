@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requireOwner } from "@/lib/auth";
 import { audit, grantCoins, restrictMember } from "@/lib/members";
 import { PayError, reconcileWebPayment, refundWebPayment } from "@/lib/web-pay";
+import { cancelTicketPurchase } from "@/lib/rental";
 import { TossError } from "@/lib/toss";
 
 const uuid = (v: FormDataEntryValue | null) => {
@@ -48,6 +49,17 @@ export async function grantAction(fd: FormData) {
   const delta = await grantCoins(id, amount, note, key);
   await audit(owner.email, "grant_coins", id, { amount: delta, note });
   back(id, { done: delta ? `보너스 등불 ${delta > 0 ? "+" : ""}${delta}개를 반영했어요.` : "이미 처리한 요청이에요." });
+}
+
+/** 대여권 구매 취소: 대여권을 거두고 쓴 등불을 돌려줘요 */
+export async function cancelTicketsAction(fd: FormData) {
+  const owner = await requireOwner();
+  const id = uuid(fd.get("readerId"));
+  const purchase = uuid(fd.get("purchaseId"));
+  if (!id || !purchase) redirect("/studio/members");
+  const ok = await cancelTicketPurchase(id, purchase);
+  if (ok) await audit(owner.email, "cancel_tickets", id, { purchase });
+  back(id, ok ? { done: "대여권 구매를 취소하고 등불을 돌려줬어요." } : { error: "취소하지 못했어요. 대여권을 이미 썼거나 취소한 구매예요." });
 }
 
 /** 이용 제한·해제 */

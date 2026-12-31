@@ -658,7 +658,8 @@ class Store:
                 return []
             gloss = [g for g in voice.get("glossary") or [] if isinstance(g, dict)]
             seen = [str(t) for t in voice.get("glossaryAutoSeen") or []]
-            have = {str(g.get("term") or "") for g in gloss} | set(seen)
+            hidden = {str(h.get("term") or "") for h in brief.get("glossHidden") or [] if isinstance(h, dict)}
+            have = {str(g.get("term") or "") for g in gloss} | set(seen) | hidden
             added: list[str] = []
             for t in terms or []:
                 term, meaning = str(t.get("term") or "").strip(), str(t.get("meaning") or "").strip()

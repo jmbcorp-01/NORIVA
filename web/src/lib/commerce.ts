@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { episodeAccess, latestRegularNumber, splitSpend, WAIT_FREE_HOURS, type Access, type ReaderRights } from "./access-rules";
 
-const { coinWallets, coinTransactions, coinProducts, episodeUnlocks, episodes, series, waitFreeTimers, subscriptions, payments } = schema;
+const { coinWallets, coinTransactions, coinProducts, episodeRentals, episodeUnlocks, episodes, series, waitFreeTimers, subscriptions, payments } = schema;
 
 /** 독자에게 보이는 회차 조건 (reader.ts와 같아요) */
 const visible = sql`${episodes.status} in ('published','scheduled') and ${episodes.publishAt} <= now()`;
@@ -12,7 +12,7 @@ const visible = sql`${episodes.status} in ('published','scheduled') and ${episod
 export const WEB_STORE = "creem";
 
 export class CommerceError extends Error {
-  constructor(public code: "not_found" | "no_coins" | "wait" | "excluded" | "sample" | "not_paid" | "disabled" | "store_managed") {
+  constructor(public code: "not_found" | "no_coins" | "wait" | "excluded" | "sample" | "not_paid" | "disabled" | "store_managed" | "rental_only" | "no_tickets" | "price_changed") {
     super(code);
   }
 }
@@ -35,8 +35,16 @@ export async function passInfo(readerId: string) {
   return s && s.expiresAt > new Date() ? s : null;
 }
 
+/** 이 작품에서 빌린 회차와 끝나는 시각 */
+const rentedQuery = (q: Pick<typeof db, "select">, readerId: string, seriesId: string) =>
+  q
+    .select({ number: episodes.number, until: episodeRentals.expiresAt })
+    .from(episodeRentals)
+    .innerJoin(episodes, eq(episodes.id, episodeRentals.episodeId))
+    .where(and(eq(episodeRentals.readerId, readerId), eq(episodes.seriesId, seriesId), gt(episodeRentals.expiresAt, sql`now()`)));
+
 export async function readerRights(readerId: string, seriesId: string): Promise<ReaderRights> {
-  const [owned, [timer], pass] = await Promise.all([
+  const [owned, [timer], pass, rented] = await Promise.all([
     db
       .select({ number: episodes.number })
       .from(episodeUnlocks)
@@ -44,12 +52,13 @@ export async function readerRights(readerId: string, seriesId: string): Promise<
       .where(and(eq(episodeUnlocks.readerId, readerId), eq(episodes.seriesId, seriesId))),
     db.select({ nextAt: waitFreeTimers.nextAt }).from(waitFreeTimers).where(and(eq(waitFreeTimers.readerId, readerId), eq(waitFreeTimers.seriesId, seriesId))),
     passActive(readerId),
+    rentedQuery(db, readerId, seriesId),
   ]);
-  return { owned: new Set(owned.map((o) => o.number)), passActive: pass, waitFreeReadyAt: timer?.nextAt ?? null };
+  return { owned: new Set(owned.map((o) => o.number)), rented: new Map(rented.map((r) => [r.number, r.until])), passActive: pass, waitFreeReadyAt: timer?.nextAt ?? null };
 }
 
 type SaleRow = { id: string; number: number; priceCoins: number; earlyAccess: boolean };
-type SeriesRow = { id: string; paid: boolean; freeEpisodes: number; waitFree: boolean; isDummy: boolean; waitFreeExclude: number; earlyPrice: number };
+type SeriesRow = { id: string; paid: boolean; freeEpisodes: number; waitFree: boolean; isDummy: boolean; waitFreeExclude: number; earlyPrice: number; rental: boolean };
 
 /** 작품의 회차마다 볼 수 있는지 계산해요. 로그인하지 않았으면 rights 없이 계산해요. */
 export function accessMap(s: SeriesRow, eps: SaleRow[], rights: ReaderRights | null): Map<number, Access> {
@@ -57,7 +66,7 @@ export function accessMap(s: SeriesRow, eps: SaleRow[], rights: ReaderRights | n
   return new Map(eps.map((e) => [e.number, episodeAccess(s, e, latest, rights)]));
 }
 
-async function loadSeriesForSale(slug: string) {
+export async function loadSeriesForSale(slug: string) {
   const [s] = await db
     .select({
       id: series.id,
@@ -67,6 +76,7 @@ async function loadSeriesForSale(slug: string) {
       isDummy: series.isDummy,
       waitFreeExclude: series.waitFreeExclude,
       earlyPrice: series.earlyPrice,
+      rental: series.rental,
     })
     .from(series)
     .where(eq(series.slug, slug));
@@ -121,6 +131,8 @@ export async function unlockEpisode(readerId: string, slug: string, number: numb
       return { access: { kind: "owned" } as Access, spent: 0 };
     }
 
+    // 대여권 작품은 등불 소장을 팔지 않아요 (대여권·패스·기다무로만)
+    if (access.rental) throw new CommerceError("rental_only");
     const split = splitSpend(w, access.price);
     if (!split) throw new CommerceError("no_coins");
     const paid = w.paid - split.paid;
@@ -145,9 +157,16 @@ export async function unlockEpisode(readerId: string, slug: string, number: numb
   });
 }
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function readerRightsTx(tx: Tx, readerId: string, seriesId: string): Promise<ReaderRights> {
+/** 등불 지갑 행을 잠그고 잔액을 읽어요. 같은 독자의 동시 요청(등불·대여권)을 줄 세워요 */
+export async function lockWallet(tx: Tx, readerId: string): Promise<{ paid: number; free: number }> {
+  await tx.insert(coinWallets).values({ readerId }).onConflictDoNothing();
+  const [w] = await tx.execute<{ paid: number; free: number }>(sql`select paid, free from ${coinWallets} where reader_id = ${readerId} for update`).then((r) => r.rows);
+  return w;
+}
+
+export async function readerRightsTx(tx: Tx, readerId: string, seriesId: string): Promise<ReaderRights> {
   const owned = await tx
     .select({ number: episodes.number })
     .from(episodeUnlocks)
@@ -158,7 +177,8 @@ async function readerRightsTx(tx: Tx, readerId: string, seriesId: string): Promi
     .select({ x: sql`1` })
     .from(subscriptions)
     .where(and(eq(subscriptions.readerId, readerId), eq(subscriptions.status, "active"), gt(subscriptions.expiresAt, sql`now()`)));
-  return { owned: new Set(owned.map((o) => o.number)), passActive: Boolean(pass), waitFreeReadyAt: timer?.nextAt ?? null };
+  const rented = await rentedQuery(tx, readerId, seriesId);
+  return { owned: new Set(owned.map((o) => o.number)), rented: new Map(rented.map((r) => [r.number, r.until])), passActive: Boolean(pass), waitFreeReadyAt: timer?.nextAt ?? null };
 }
 
 /**
@@ -347,13 +367,13 @@ export async function readerByWebSubscription(externalId: string): Promise<strin
 /**
  * 웹 결제 환불 반영. keys 가운데 결제 기록이 있는 번호를 찾아요.
  *  - 등불 결제 전액 환불: 그 결제로 넣은 등불을 거둬요 (이미 쓴 만큼은 남은 것만, refundPayment)
- *  - 일부 환불이나 패스 결제: 결제 기록 상태만 바꿔요 (패스는 구독 해지 알림으로 꺼지고, 일부 환불 등불은 운영자가 판단해요)
+ *  - 일부 환불이나 패스 결제: 결제 기록 상태를 바꿔요 (패스 전액 환불은 그 달 보너스 등불도 거두고, 패스는 구독 해지 알림으로 꺼지고, 일부 환불 등불은 운영자가 판단해요)
  * 찾은 결제가 없으면 false예요.
  */
 export async function markWebRefund(r: { keys: string[]; status: "refunded" | "partial_refunded" }): Promise<boolean> {
   if (r.keys.length === 0) return false;
   const [pay] = await db
-    .select({ id: payments.id, kind: payments.kind, storeTransactionId: payments.storeTransactionId })
+    .select({ id: payments.id, kind: payments.kind, readerId: payments.readerId, storeTransactionId: payments.storeTransactionId })
     .from(payments)
     .where(and(eq(payments.store, WEB_STORE), inArray(payments.storeTransactionId, r.keys)))
     .limit(1);
@@ -362,7 +382,16 @@ export async function markWebRefund(r: { keys: string[]; status: "refunded" | "p
     await refundPayment(WEB_STORE, pay.storeTransactionId);
     return true;
   }
-  await db.update(payments).set({ status: r.status, updatedAt: new Date() }).where(eq(payments.id, pay.id));
+  await db.transaction(async (tx) => {
+    await tx.update(payments).set({ status: r.status, updatedAt: new Date() }).where(eq(payments.id, pay.id));
+    // 패스 결제를 전액 환불하면 그 달에 준 보너스 등불도 남은 만큼 거둬요 (준 기록이 있을 때만)
+    if (pay.kind !== "pass" || r.status !== "refunded" || !pay.readerId) return;
+    const [given] = await tx
+      .select({ n: coinTransactions.deltaFree })
+      .from(coinTransactions)
+      .where(and(eq(coinTransactions.readerId, pay.readerId), eq(coinTransactions.idempotencyKey, `pass:${pay.storeTransactionId}`)));
+    if (given) await addBonus(tx, pay.readerId, -given.n, "refund", pay.id, `refund:${pay.id}`);
+  });
   return true;
 }
 
@@ -393,22 +422,44 @@ export async function creditWebCoins(o: { readerId: string; creemProductId: stri
   return { result: res.duplicate ? ("duplicate" as const) : ("ok" as const), credited: res.credited };
 }
 
-/** 웹 결제 완료 기록 (결제 내역 화면·법정 보관용). 같은 거래는 한 번만 적어요. */
+/** 패스 혜택: 결제한 달마다 주는 선공개용 보너스 등불 (독자 화면 passPerks와 같은 수) */
+export const PASS_MONTHLY_COINS = 10;
+
+/**
+ * 웹 패스 결제 완료 기록 (결제 내역 화면·법정 보관용)과 이번 달 보너스 등불 지급.
+ * 같은 거래는 한 번만 적고 한 번만 줘요. 무료 체험 시작(0원)은 결제가 아니라 여기로 오지 않아서 등불도 첫 결제부터예요.
+ */
 export async function recordWebPayment(p: { readerId: string; transactionId: string; currency: string; amountMinor: number; amountKrw: number; raw: Record<string, unknown> }) {
   const [r] = await db.select({ id: schema.readers.id }).from(schema.readers).where(eq(schema.readers.id, p.readerId));
-  await db
-    .insert(payments)
-    .values({
-      readerId: r ? p.readerId : null,
-      kind: "pass",
-      productId: "pass_monthly",
-      amountKrw: p.amountKrw,
-      currency: p.currency,
-      amountMinor: p.amountMinor,
-      store: WEB_STORE,
-      storeTransactionId: p.transactionId,
-      status: "paid",
-      raw: p.raw,
-    })
-    .onConflictDoNothing({ target: [payments.store, payments.storeTransactionId] });
+  await db.transaction(async (tx) => {
+    const ins = await tx
+      .insert(payments)
+      .values({
+        readerId: r ? p.readerId : null,
+        kind: "pass",
+        productId: "pass_monthly",
+        amountKrw: p.amountKrw,
+        currency: p.currency,
+        amountMinor: p.amountMinor,
+        store: WEB_STORE,
+        storeTransactionId: p.transactionId,
+        status: "paid",
+        raw: p.raw,
+      })
+      .onConflictDoNothing({ target: [payments.store, payments.storeTransactionId] })
+      .returning({ id: payments.id });
+    if (ins.length && r) await addBonus(tx, p.readerId, PASS_MONTHLY_COINS, "pass", ins[0].id, `pass:${p.transactionId}`);
+  });
+}
+
+/** 보너스 등불을 더하거나(양수) 남은 만큼만 거둬요(음수). 같은 키는 한 번만 */
+async function addBonus(tx: Tx, readerId: string, amount: number, reason: string, refId: string, key: string) {
+  const w = await lockWallet(tx, readerId);
+  const delta = Math.max(-w.free, amount);
+  const ins = await tx
+    .insert(coinTransactions)
+    .values({ readerId, deltaFree: delta, reason, refId, balanceAfter: w.paid + w.free + delta, idempotencyKey: key })
+    .onConflictDoNothing()
+    .returning({ id: coinTransactions.id });
+  if (ins.length) await tx.update(coinWallets).set({ free: w.free + delta, updatedAt: new Date() }).where(eq(coinWallets.readerId, readerId));
 }
