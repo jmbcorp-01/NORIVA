@@ -22,3 +22,9 @@ export function freeEpisodesShown(s: FreeSale, episodeCount: number): number {
   if (s.isDummy || !s.paid) return 0;
   return Math.max(0, Math.min(Math.floor(s.freeEpisodes || 0), episodeCount));
 }
+
+/** 무료 회차를 next로 바꾸면 새로 잠기는 공개 회차 번호 (무료 작품이면 잠기는 게 없어요) */
+export function newlyLocked(s: { paid: boolean; free: number; isDummy?: boolean }, next: number, published: number[]): number[] {
+  if (!s.paid || s.isDummy) return [];
+  return published.filter((n) => n > next && n <= s.free).sort((a, b) => a - b);
+}

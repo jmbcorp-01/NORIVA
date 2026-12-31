@@ -289,16 +289,32 @@ export function analyzeText(text: string, target = 3, vocab: Vocab | null = null
 
 export type GlossEntry = { term: string; meaning: string; key: string };
 
+const HANGUL = /[가-힣]/;
+/** 다른 말 뒤에 붙어 쓰이는 게 원래 모습인 말 (어미). 낱말 중간이어도 풀이를 붙여요 */
+const SUFFIX_TERMS = new Set(["하옵니다"]);
+
+/** 낱말의 처음인지: '쎄빠지게'의 '지게', '전조등'의 '조등'처럼 다른 말 속에 숨은 글자에는 풀이를 붙이지 않아요 */
+function startsWord(text: string, at: number, key: string): boolean {
+  return at === 0 || !HANGUL.test(key[0]) || !HANGUL.test(text[at - 1]) || SUFFIX_TERMS.has(key);
+}
+
+/** 글에 이 말이 낱말로 한 번이라도 나오는지 */
+export function hasTerm(text: string, key: string): boolean {
+  for (let i = text.indexOf(key); i >= 0; i = text.indexOf(key, i + 1)) if (startsWord(text, i, key)) return true;
+  return false;
+}
+
 /**
  * 독자가 길게 눌러 뜻을 볼 말: 작품 용어 + 사전의 어려운 말(3단계 이상).
  * 어휘를 쉽게 정한 작품(어휘 1단계, 또는 '더 쉽게'로 1단계가 된 종류)은 2단계 말에도 밑줄을 그어요.
- * 글에 실제로 나오는 말만, 긴 말부터 돌려줘요.
+ * 글에 실제로 나오는 말만, 긴 말부터 돌려줘요. hidden은 대표가 이 작품에서 지운 풀이예요.
  */
-export function glossaryFor(text: string, series: { term: string; meaning: string }[] = [], vocab: Vocab | null = null): GlossEntry[] {
+export function glossaryFor(text: string, series: { term: string; meaning: string }[] = [], vocab: Vocab | null = null, hidden: string[] = []): GlossEntry[] {
   const seen = new Set<string>();
+  const hide = new Set(hidden);
   const out: GlossEntry[] = [];
   const add = (term: string, meaning: string, key: string) => {
-    if (!key || seen.has(key) || !text.includes(key)) return;
+    if (!key || hide.has(term) || seen.has(key) || !hasTerm(text, key)) return;
     seen.add(key);
     out.push({ term, meaning, key });
   };
@@ -309,14 +325,17 @@ export function glossaryFor(text: string, series: { term: string; meaning: strin
 
 export type Piece = { t: string; g?: GlossEntry };
 
-/** 글을 뜻풀이가 있는 말과 아닌 부분으로 나눠요 (긴 말 먼저) */
-export function splitGloss(text: string, gloss: GlossEntry[]): Piece[] {
+/**
+ * 글을 뜻풀이가 있는 말과 아닌 부분으로 나눠요 (긴 말 먼저). 낱말의 처음에서만 찾아요.
+ * anywhere: 낱말 중간도 찾아요 (집필 도우미가 난이도 계산과 같은 곳에 밑줄을 그을 때).
+ */
+export function splitGloss(text: string, gloss: GlossEntry[], anywhere = false): Piece[] {
   if (!gloss.length || !text) return [{ t: text }];
   const out: Piece[] = [];
   let i = 0;
   let plain = "";
   while (i < text.length) {
-    const g = gloss.find((x) => text.startsWith(x.key, i));
+    const g = gloss.find((x) => text.startsWith(x.key, i) && (anywhere || startsWord(text, i, x.key)));
     if (g) {
       if (plain) out.push({ t: plain });
       plain = "";
@@ -348,6 +367,9 @@ export function splitGlossOnce(texts: string[], gloss: GlossEntry[]): Piece[][] 
 }
 
 /* ─── 스튜디오 저장 ─── */
+
+/** 작품 하나에 둘 수 있는 용어 풀이 수 */
+export const GLOSSARY_MAX = 200;
 
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
@@ -406,7 +428,7 @@ export function cleanVoice(raw: Partial<VoiceProfile> & Record<string, unknown>)
     glossary: (raw.glossary ?? [])
       .map((g) => ({ term: str(g?.term, 30), meaning: str(g?.meaning, 160) }))
       .filter((g) => g.term && g.meaning)
-      .slice(0, 60),
+      .slice(0, GLOSSARY_MAX),
     glossaryAutoSeen: (Array.isArray(raw.glossaryAutoSeen) ? raw.glossaryAutoSeen : [])
       .map((t) => str(t, 30))
       .filter(Boolean)

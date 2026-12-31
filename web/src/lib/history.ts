@@ -32,6 +32,8 @@ const ACTION_LABEL: Record<string, string> = {
   credit_add: "크레딧 추가",
   credit_edit: "크레딧 수정",
   credit_delete: "크레딧 삭제",
+  voice: "문체·난이도",
+  gloss: "단어 풀이",
   cover_upload: "표지 올림",
   cover_pick: "AI 표지 고름",
 };

@@ -53,3 +53,4 @@
 - 작업기: `cd worker && TEST_DATABASE_URL=postgres://... .venv/bin/python -m pytest -q`
 - 웹: `cd web && npx tsc --noEmit -p . && npx vitest run`
 - 독자 흐름 전체(로그인 → 무료 회차 → 코인 회차 열기 → 관심 작품 → 서재): 시험 DB로 `READER_DEV_LOGIN=1 npx next dev -p 3100`을 띄우고 `cd web && DATABASE_URL=postgres://... node e2e/reader-flow.mjs`
+- 대여권·단어 풀이·무료 회차: 같은 웹에 스튜디오 계정(`STUDIO_OWNER_*`)을 넣고 `node e2e/rental-flow.mjs`, 패스 보너스 등불은 `npx tsx --conditions=react-server e2e/pass-bonus.ts` (사용법은 파일 맨 위)

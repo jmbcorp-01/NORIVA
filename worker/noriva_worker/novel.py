@@ -330,8 +330,14 @@ def known_terms(ctx: dict[str, Any], text: str) -> list[str]:
     voice = ((ctx.get("series") or {}).get("brief") or {}).get("voice") or {}
     out = [str(g.get("term") or "") for g in voice.get("glossary") or [] if isinstance(g, dict)]
     out += [str(t) for t in voice.get("glossaryAutoSeen") or []]
+    out += [str(h.get("term") or "") for h in ((ctx.get("series") or {}).get("brief") or {}).get("glossHidden") or [] if isinstance(h, dict)]
     out += [w["word"] for w in find_words(text) if w.get("level", 0) >= 3]
     return [t for t in dict.fromkeys(out) if t.strip()]
+
+
+def in_text(term: str, text: str) -> bool:
+    """본문에 낱말로 나오는지. '쎄빠지게' 속의 '지게'처럼 다른 말에 숨은 글자는 아니에요 (web lib/voice.ts hasTerm과 같은 기준)"""
+    return re.search(r"(?<![가-힣])" + re.escape(term), text) is not None
 
 
 def clean_terms(raw: Any, text: str, known: list[str], limit: int = 8) -> list[dict[str, str]]:
@@ -343,7 +349,7 @@ def clean_terms(raw: Any, text: str, known: list[str], limit: int = 8) -> list[d
             continue
         term = str(t.get("term") or "").strip()[:30]
         meaning = " ".join(str(t.get("meaning") or "").split())[:160]
-        if len(term) < 2 or not meaning or term in seen or term not in text:
+        if len(term) < 2 or not meaning or term in seen or not in_text(term, text):
             continue
         seen.add(term)
         out.append({"term": term, "meaning": meaning})

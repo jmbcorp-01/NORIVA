@@ -11,16 +11,17 @@ import { StageBadge } from "@/components/stage-badge";
 import { StageBoard } from "../../../stage-board";
 import { episodeRevisions } from "@/lib/history";
 import { RevisionHistory } from "./revisions";
+import { GlossCard } from "./gloss-card";
 
 export default async function EpisodePage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string; number: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; gloss?: string }>;
 }) {
   const { id, number } = await params;
-  const { error } = await searchParams;
+  const { error, gloss } = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(id) || !/^\d+$/.test(number)) notFound();
   const [s] = await db.select().from(schema.series).where(eq(schema.series.id, id));
   const [ep] = await db
@@ -84,6 +85,7 @@ export default async function EpisodePage({
         metaError={metaJob?.error ?? null}
       />
       <RevisionHistory rows={revisions} />
+      <GlossCard series={s} episodeId={ep.id} novel={format === "novel"} draft={latest.copyedit?.body ?? latest.manuscript?.body} back={back} open={!!gloss} />
       {orderBlock ? (
         <p className="mb-4 rounded-md border border-line bg-paper-sunk px-4 py-3 text-[13px] text-plum">
           {orderBlock}{" "}

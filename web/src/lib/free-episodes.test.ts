@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PromoState } from "@/db/schema";
-import { freeCta, freeEpisodesShown } from "./free-episodes";
+import { freeCta, freeEpisodesShown, newlyLocked } from "./free-episodes";
 import { ctaStale, estimateRender, withFreeCta } from "./promo";
 
 describe("무료 회차 → 예고편 끝 화면 (작업기 free_cta와 같게)", () => {
@@ -48,5 +48,13 @@ describe("무료 회차를 바꾸면 만든 예고편의 끝 화면만 다시", 
     const e = estimateRender(withFreeCta(st, sale));
     expect(e.clips).toBe(0);
     expect(e.chars).toBeGreaterThan(0);
+  });
+});
+
+describe("무료 회차 줄이기", () => {
+  it("유료 작품에서 새로 잠기는 공개 회차만 알려 줘요", () => {
+    expect(newlyLocked({ paid: true, free: 5 }, 3, [6, 5, 4, 1])).toEqual([4, 5]);
+    expect(newlyLocked({ paid: true, free: 5 }, 8, [6, 7])).toEqual([]);
+    expect(newlyLocked({ paid: false, free: 5 }, 0, [1, 2])).toEqual([]);
   });
 });

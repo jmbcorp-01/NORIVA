@@ -6,6 +6,8 @@ import { IconChevron, IconClock } from "@/components/reader/icons";
 import { LinkTabs, PageTitle, SeriesGrid } from "@/components/reader/parts";
 import { formatCountdown } from "@/lib/access-rules";
 import { ownedEpisodes, waitFreeStatus } from "@/lib/commerce";
+import { activeRentals, ticketCount } from "@/lib/rental";
+import { rentalLeft } from "@/lib/rental-packs";
 import { DICT, getLocale } from "@/lib/i18n";
 import { bookmarkedSeries, continueReading } from "@/lib/library";
 import { isFresh, listSeries } from "@/lib/reader";
@@ -14,7 +16,7 @@ import { currentReader } from "@/lib/reader-auth";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Library" };
 
-const TABS = ["recent", "saved", "owned", "wait"] as const;
+const TABS = ["recent", "saved", "owned", "rented", "wait"] as const;
 type Tab = (typeof TABS)[number];
 
 export default async function Library({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -96,6 +98,35 @@ export default async function Library({ searchParams }: { searchParams: Promise<
     ) : (
       empty(t.emptyOwned)
     );
+  } else if (tab === "rented") {
+    const [rows, tickets] = await Promise.all([activeRentals(reader.id), ticketCount(reader.id)]);
+    body = (
+      <>
+        <p className="px-4 pt-3 text-[13px] font-semibold text-indigo md:px-0">{t.rentHave(tickets)}</p>
+        {rows.length ? (
+          <ul>
+            {rows.map((r) => {
+              const left = rentalLeft(r.expiresAt);
+              return (
+                <li key={`${r.slug}-${r.number}`} className="border-b border-line">
+                  <Link href={`/series/${r.slug}/${r.number}`} className="flex items-center gap-3 px-4 py-3 hover:bg-paper-sunk md:px-0">
+                    <Cover src={r.cover} title={r.title} className="w-[52px] flex-none" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold">{locale === "en" ? r.titleEn || r.title : r.title}</span>
+                      <span className="mt-0.5 block text-[12px] text-ink-faint">
+                        {t.episodes(r.number)} · {t.rentLeft(left.h, left.m)}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          empty(t.emptyRented)
+        )}
+      </>
+    );
   } else {
     const [timers, all] = await Promise.all([waitFreeStatus(reader.id), listSeries(locale)]);
     const by = new Map(all.map((s) => [s.id, s]));
@@ -135,7 +166,7 @@ export default async function Library({ searchParams }: { searchParams: Promise<
         className="mx-4 mt-3 md:mx-0"
         items={TABS.map((k) => ({
           href: k === "recent" ? "/library" : `/library?tab=${k}`,
-          label: { recent: t.tabRecent, saved: t.tabSaved, owned: t.tabOwned, wait: t.tabWait }[k],
+          label: { recent: t.tabRecent, saved: t.tabSaved, owned: t.tabOwned, rented: t.tabRented, wait: t.tabWait }[k],
           active: tab === k,
         }))}
       />

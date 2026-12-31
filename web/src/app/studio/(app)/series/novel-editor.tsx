@@ -99,7 +99,7 @@ export function NovelEditor({ name = "body", defaultValue, target, vocab = null 
               <div key={i} aria-label="빈 줄" title="일부러 띄운 빈 줄" className="h-[1.8em] border-l-2 border-dashed border-line-strong" />
             ) : (
               <p key={i} className={sentences(p).some((x) => [...x].length > info.maxSentence) ? "bg-ochre-soft" : ""}>
-                {splitGloss(p, marks).map((x, j) =>
+                {splitGloss(p, marks, true).map((x, j) =>
                   x.g ? (
                     <mark key={j} title={`쉬운 말: ${x.g.meaning}`} className="bg-transparent text-ink underline decoration-plum decoration-wavy underline-offset-4">
                       {x.t}

@@ -8,6 +8,8 @@ import { UnlockSheet } from "@/components/reader/unlock-sheet";
 import { toggleBookmark, unlockAction } from "@/app/reader-actions";
 import { formatCountdown, type Access } from "@/lib/access-rules";
 import { accessMap, readerRights, testPaymentsEnabled, wallet } from "@/lib/commerce";
+import { rentalPacks, ticketCount } from "@/lib/rental";
+import { rentalLeft } from "@/lib/rental-packs";
 import { isAppRequest } from "@/lib/app-shell";
 import { passOnSale, webPaySettings } from "@/lib/web-pay-mode";
 import { webPassOffer } from "@/lib/web-pass-offer";
@@ -30,7 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return s ? { title: s.title, description: s.logline } : {};
 }
 
-export default async function SeriesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ open?: string; sort?: string; error?: string }> }) {
+export default async function SeriesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ open?: string; sort?: string; error?: string; rented?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const locale = await getLocale();
@@ -204,7 +206,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
             const href = a.kind === "locked" ? `/series/${s.slug}?open=${e.number}${sort === "old" ? "&sort=old" : ""}` : `/series/${s.slug}/${e.number}`;
             const row = `flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-paper-sunk md:px-1 ${isRead ? "opacity-55" : ""}`;
             // '다음부터 바로 열기'를 켠 독자는 시트 없이 등불로 바로 열어요 (서버가 다시 확인)
-            const direct = a.kind === "locked" && reader?.autoUnlock && (coins?.total ?? 0) >= a.price;
+            const direct = a.kind === "locked" && !a.rental && reader?.autoUnlock && (coins?.total ?? 0) >= a.price;
             const body = (
               <>
                 <span className="h-[56px] w-[84px] flex-none overflow-hidden rounded-[4px] bg-[#2f3a40]">
@@ -285,6 +287,7 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
           passOnSale={passOnSale({ app: await isAppRequest(), mode: (await webPaySettings()).mode, testPayments: testPaymentsEnabled() })}
           passTrialDays={(await webPassOffer()).trialDays}
           error={sp.error}
+          rental={openAccess.rental ? { tickets: reader ? await ticketCount(reader.id) : 0, packs: await rentalPacks(), bought: Number(sp.rented) || 0 } : null}
         />
       ) : null}
     </>
@@ -294,7 +297,21 @@ export default async function SeriesPage({ params, searchParams }: { params: Pro
 function EpisodeTag({ a, t, read }: { a: Access; t: Dict; read: boolean }) {
   const cls = "flex items-center gap-1 whitespace-nowrap text-[12px] font-semibold";
   if (a.kind === "owned") return <span className={`${cls} text-pine`}>{t.owned}</span>;
+  if (a.kind === "rented") {
+    const left = rentalLeft(a.until);
+    return (
+      <span className={`${cls} text-indigo`}>
+        <IconClock size={13} /> {t.rentLeft(left.h, left.m)}
+      </span>
+    );
+  }
   if (a.kind === "locked") {
+    if (a.rental && a.waitFree !== "ready")
+      return (
+        <span className={`${cls} ${a.early ? "text-indigo" : ""}`}>
+          <IconLock /> {a.early ? t.lockRentEarly : t.lockRent}
+        </span>
+      );
     if (a.early)
       return (
         <span className={`${cls} text-indigo`}>

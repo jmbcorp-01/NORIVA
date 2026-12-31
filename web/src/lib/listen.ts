@@ -70,7 +70,7 @@ export type ListenNext = { kind: "continue"; ep: number } | { kind: "locked"; ep
 export function listenNextFrom(next: number | null, access: Access | null): ListenNext {
   if (next === null) return { kind: "end" };
   if (access && access.kind !== "locked") return { kind: "continue", ep: next };
-  return { kind: "locked", ep: next, price: access?.kind === "locked" ? access.price : 0 };
+  return { kind: "locked", ep: next, price: access?.kind === "locked" && !access.rental ? access.price : 0 };
 }
 
 /** 회차 안내 말 ("12화. 상여 소리.") */

@@ -27,6 +27,7 @@ import { cookies } from "next/headers";
 import { GlossText } from "@/components/reader/gloss";
 import { GlossLayer } from "@/components/reader/gloss-layer";
 import { ListenBar, ListenButton } from "@/components/reader/listen-player";
+import { rentalLeft } from "@/lib/rental-packs";
 import { glossaryFor, splitGlossOnce, type GlossEntry } from "@/lib/voice";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +64,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
   const reader = await currentReader();
   const gate = await canRead(reader?.id ?? null, s.slug, episode.number);
   if (!gate.ok) redirect(`/series/${s.slug}?open=${episode.number}`);
+  const rentLeft = gate.access?.kind === "rented" ? rentalLeft(gate.access.until) : null;
   await recordView(s.id, episode.id, reader?.id ?? null);
   const react = await reactions(episode.id, reader?.id ?? null);
   const saved = !next && reader ? await isBookmarked(reader.id, s.id) : false;
@@ -78,7 +80,7 @@ export default async function Viewer({ params, searchParams }: { params: Promise
   const resumeAt = seen ? resumeParagraph(seen.max, paragraphs.length) : null;
   // 어휘 풀이: 작품 용어와 어려운 말(무속·민속·고어)을 누르면 뜻이 떠요. 한국어 글에만 붙여요
   const koText = data.kind === "novel" ? (data.textLocale === "ko" ? paragraphs.join("\n") : "") : locale === "ko" ? panels.flatMap((p) => p.bubbles.map((b) => b.text)).join("\n") : "";
-  const gloss = koText ? glossaryFor(koText, s.glossary, s.vocab) : [];
+  const gloss = koText ? glossaryFor(koText, s.glossary, s.vocab, s.glossHidden) : [];
   const easyHref = data.kind === "novel" && data.hasEasy ? `/series/${s.slug}/${episode.number}${data.easy ? "" : "?v=easy"}` : null;
   const nav = "flex h-12 flex-1 items-center justify-center rounded-[6px] border border-line bg-paper-raised text-[14px]";
 
@@ -152,6 +154,11 @@ export default async function Viewer({ params, searchParams }: { params: Promise
           <h1 className="sr-only">
             {s.title} {t.epNo(episode.number)} {episode.title}
           </h1>
+          {rentLeft ? (
+            <p className="mx-4 mt-4 rounded-[6px] bg-paper-sunk px-3 py-2 text-[12.5px] text-ink-soft">
+              {t.renting} · {t.rentLeft(rentLeft.h, rentLeft.m)}
+            </p>
+          ) : null}
           {gloss.length ? <GlossLayer closeLabel={t.glossClose} /> : null}
           {data.kind === "novel" ? (
             <>

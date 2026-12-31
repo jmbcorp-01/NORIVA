@@ -8,6 +8,8 @@ import { btn, PageTitle } from "@/components/reader/parts";
 import { startWebCoinAction, startWebPayAction, testChargeAction } from "@/app/commerce-actions";
 import { PassPendingRefresh } from "@/components/reader/pass-pending";
 import { RowSubmit } from "@/components/reader/row-submit";
+import { RentalPacks } from "@/components/reader/rental-packs";
+import { rentalOnSale, rentalPacks, ticketCount } from "@/lib/rental";
 import { isAppRequest } from "@/lib/app-shell";
 import { tossConfigured } from "@/lib/toss";
 import { activeProducts, testPaymentsEnabled, wallet, webCoinProducts } from "@/lib/commerce";
@@ -20,7 +22,7 @@ import { webPassOffer } from "@/lib/web-pass-offer";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Lanterns" };
 
-export default async function Coins({ searchParams }: { searchParams: Promise<{ charged?: string; next?: string; error?: string; webpaid?: string }> }) {
+export default async function Coins({ searchParams }: { searchParams: Promise<{ charged?: string; next?: string; error?: string; webpaid?: string; rented?: string }> }) {
   const reader = await currentReader();
   if (!reader) redirect("/login?next=/coins");
   const locale = await getLocale();
@@ -34,6 +36,8 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
     webPassOffer(),
     webtoonOnReader(),
   ]);
+  // 대여권: 대여권 작품을 팔고 있거나 이미 가진 사람에게만 보여요. 등불로 사니 앱과 웹이 같아요
+  const [rentOn, tickets, packs] = await Promise.all([rentalOnSale(), ticketCount(reader.id), rentalPacks()]);
   // 앱 안: 스토어 결제(애플·구글 규정상 웹 결제나 앱 설치 안내는 하지 않아요)
   // 웹: 토스 결제 → Creem 결제(판매 관리에서 켜고, Creem 상품 ID·달러 가격을 적은 묶음만) → 시험 결제(개발·시험 서버만) → 그 밖에는 앱에서 충전하도록 안내
   const app = await isAppRequest();
@@ -49,6 +53,11 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       {sp.charged ? (
         <p role="status" className="mt-4 rounded-[6px] bg-pine-soft px-3 py-2.5 text-[13px] text-pine">
           {t.charged(Number(sp.charged) || 0)}
+        </p>
+      ) : null}
+      {sp.rented ? (
+        <p role="status" className="mt-4 rounded-[6px] bg-pine-soft px-3 py-2.5 text-[13px] text-pine">
+          {t.rentBought(Number(sp.rented) || 0)}
         </p>
       ) : null}
       {sp.webpaid ? (
@@ -71,7 +80,7 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       </div>
 
       <h2 className="mt-6 text-[16px] font-bold">{t.charge}</h2>
-      <p className="mt-0.5 text-[12px] text-ink-faint">{webtoonOn ? t.coinRule : t.coinRuleNovel}</p>
+      <p className="mt-0.5 text-[12px] text-ink-faint">{rentOn ? t.coinRuleRent : webtoonOn ? t.coinRule : t.coinRuleNovel}</p>
       {mode === "appOnly" ? (
         <AppGetCard t={t} iosUrl={webPay.iosUrl} androidUrl={webPay.androidUrl} className="mt-3" />
       ) : (
@@ -107,6 +116,20 @@ export default async function Coins({ searchParams }: { searchParams: Promise<{ 
       {mode === "app" ? <AppPurchaseRecovery readerId={reader.id} /> : null}
       {test ? <p className="mt-2 text-[12px] text-ochre">{t.testPayNote}</p> : null}
       <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">{mode === "toss" ? t.coinPayWeb : mode === "creem" ? t.coinPayCreem : mode === "app" ? t.coinPayApp : mode === "appOnly" && webPass ? t.coinPayAppOnly : null}</p>
+
+      {rentOn || tickets ? (
+        <section aria-labelledby="rent" className="mt-7">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="rent" className="text-[16px] font-bold">
+              {t.rentTitle}
+            </h2>
+            <span className="text-[13px] font-semibold text-indigo">{t.rentHave(tickets)}</span>
+          </div>
+          <p className="mb-3 mt-0.5 text-[12px] leading-relaxed text-ink-faint">{t.rentRule}</p>
+          {rentOn ? <RentalPacks t={t} packs={packs} coins={w.total} back="/coins" /> : null}
+          <p className="mt-2 text-[11.5px] leading-relaxed text-ink-faint">{t.rentBuyRefund}</p>
+        </section>
+      ) : null}
 
       {/* 패스: 웹은 Creem 결제가 켜졌을 때, 그 밖에는 시험 결제가 켜진 서버에서만 보여요 */}
       {passOnSale({ app, mode: webPay.mode, testPayments: testPaymentsEnabled() }) ? (

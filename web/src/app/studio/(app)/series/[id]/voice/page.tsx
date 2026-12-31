@@ -199,12 +199,12 @@ export default async function VoicePage({
           <h2 className="mb-1 text-[14px] font-semibold">작품 용어 풀이</h2>
           <p className="mb-3 text-[12px] text-ink-soft">
             이 작품에만 나오는 말과 뜻을 적어 두면, 독자가 본문이나 말풍선에서 그 말을 길게 누를 때 뜻이 떠요. 무속·민속 용어는 NORIVA 기본 사전에
-            있어서 따로 적지 않아도 돼요. 한 줄에 &lsquo;용어: 뜻&rsquo;.
+            있어서 따로 적지 않아도 돼요. 한 줄에 &lsquo;용어: 뜻&rsquo;. 회차에 실제로 뜨는 풀이를 보면서 고치려면 회차 화면의 &lsquo;단어 풀이&rsquo;를 쓰세요.
           </p>
           <Textarea
             name="glossary"
             rows={6}
-            defaultValue={(v?.glossary ?? []).map((g) => `${g.term}: ${g.meaning}`).join("\n")}
+            defaultValue={(v?.glossary ?? s.brief.glossary ?? []).map((g) => `${g.term}: ${g.meaning}`).join("\n")}
             placeholder={"소금 고리: 귀신이 넘지 못하게 소금으로 그린 원\n향불지기: 신당의 향을 꺼뜨리지 않고 지키는 사람"}
           />
         </Card>

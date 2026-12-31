@@ -37,13 +37,16 @@ import { verifyTotp } from "@/lib/totp";
 import type { GuidelineBody } from "@/db/schema";
 import { cleanVoice, clampLevel, parsePair, type VocabMode, type VoiceStyle } from "@/lib/voice";
 import { AUTHOR_MAX_DRAFT, AUTHOR_MAX_PER_RUN, cleanAuthor, presetByKey } from "@/lib/author";
+import { applyGlossEdit, GlossError, type GlossEdit } from "@/lib/gloss";
+import { newlyLocked } from "@/lib/free-episodes";
+import { rentalForNewSeries } from "@/lib/rental";
 import { cleanTags } from "@/lib/labels";
 
 /** 새 작품 판매 기본값. 무료 회차는 새 작품 화면에서 적은 값 > 판매 관리의 기본값 > 정책표 기본값 */
 const seriesSale = async (format: "webtoon" | "novel", freeInput: FormDataEntryValue | null) => {
   const d = saleDefaults(format);
   const freeEpisodes = parseFree(typeof freeInput === "string" ? freeInput.trim() : null, (await defaultFreeEpisodes())[format]);
-  return { freeEpisodes, waitFreeExclude: d.waitFreeExclude, earlyPrice: d.earlyPrice };
+  return { freeEpisodes, waitFreeExclude: d.waitFreeExclude, earlyPrice: d.earlyPrice, rental: await rentalForNewSeries() };
 };
 
 const lines = (v: FormDataEntryValue | null) =>
@@ -1404,7 +1407,10 @@ export async function saveVoice(formData: FormData) {
       glossaryAutoSeen: s.brief.voice?.glossaryAutoSeen,
     });
     await db.transaction(async (tx) => {
-      await tx.update(schema.series).set({ brief: { ...s.brief, voice }, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
+      // 이 화면에 다시 적은 말은 지운 풀이 목록에서 빼요 (안 그러면 적어도 안 보여요)
+      const again = new Set((voice.glossary ?? []).map((g) => g.term));
+      const glossHidden = (s.brief.glossHidden ?? []).filter((h) => !again.has(h.term));
+      await tx.update(schema.series).set({ brief: { ...s.brief, voice, glossHidden }, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
       await tx.insert(schema.decisionLedger).values({ seriesId, actor: owner.email, action: "voice", before: s.brief.voice ?? null, after: voice, note: "문체·난이도 설정" });
     });
   } catch (e) {
@@ -1621,4 +1627,53 @@ export async function clearAuthorStyle(formData: FormData) {
   revalidatePath(path);
   revalidatePath(`/studio/series/${seriesId}`);
   redirect(`${path}?saved=cleared`);
+}
+
+/** 회차 화면의 단어 풀이: 추가·수정·지우기·되돌리기. 작품 전체에 쓰이고, 공개된 회차에도 바로 보여요 (공개본을 다시 만들지 않아도 돼요) */
+export async function editGloss(formData: FormData) {
+  const owner = await requireOwner();
+  const path = String(formData.get("back"));
+  const seriesId = String(formData.get("seriesId"));
+  const op = String(formData.get("op"));
+  const term = String(formData.get("term") ?? "");
+  const edit: GlossEdit = op === "hide" || op === "restore" ? { op, term } : { op: "save", term, meaning: String(formData.get("meaning") ?? "") };
+  try {
+    await db.transaction(async (tx) => {
+      // 작업기가 같은 순간에 용어를 더할 수 있어서 작품 행을 잠그고 고쳐요
+      const [s] = await tx.select({ brief: schema.series.brief }).from(schema.series).where(eq(schema.series.id, seriesId)).for("update");
+      if (!s) throw new StudioError("작품을 찾을 수 없어요");
+      const brief = applyGlossEdit(s.brief, edit);
+      await tx.update(schema.series).set({ brief, updatedAt: new Date() }).where(eq(schema.series.id, seriesId));
+      const word = edit.op === "save" ? "저장" : edit.op === "hide" ? "지움" : "되돌림";
+      await tx.insert(schema.decisionLedger).values({ seriesId, actor: owner.email, action: "gloss", note: `단어 풀이 ${word}: ${term.trim().slice(0, 30)}` });
+    });
+  } catch (e) {
+    back(path, e instanceof GlossError ? new StudioError(e.message) : e);
+  }
+  revalidatePath(path);
+  redirect(`${path}?gloss=1#gloss`);
+}
+
+/**
+ * 작품 정보 탭의 '처음 무료 회차'. 판매 관리와 같은 값(series.free_episodes)이에요.
+ * 유료 작품에서 줄여서 이미 공개한 무료 회차가 잠기게 되면, 바꾸기 전에 한 번 더 물어요.
+ */
+export async function saveFreeEpisodes(formData: FormData) {
+  await requireOwner();
+  const id = z.string().uuid().parse(formData.get("seriesId"));
+  const n = parseFree(String(formData.get("freeEpisodes") ?? "").trim(), -1);
+  if (n < 0) back(seriesTabHref(id, "info"), new StudioError("무료 회차는 0~999 사이 숫자로 적어 주세요"));
+  const [s] = await db.select({ paid: schema.series.paid, free: schema.series.freeEpisodes, isDummy: schema.series.isDummy }).from(schema.series).where(eq(schema.series.id, id));
+  if (!s) redirect("/studio");
+  if (formData.get("confirm") !== "1") {
+    const eps = await db
+      .select({ number: schema.episodes.number })
+      .from(schema.episodes)
+      .where(and(eq(schema.episodes.seriesId, id), inArray(schema.episodes.status, ["published", "scheduled"])));
+    if (newlyLocked(s, n, eps.map((e) => e.number)).length) redirect(`${seriesTabHref(id, "info", { free: String(n) })}#free`);
+  }
+  await db.update(schema.series).set({ freeEpisodes: n, updatedAt: new Date() }).where(eq(schema.series.id, id));
+  revalidatePath(`/studio/series/${id}`);
+  revalidatePath("/", "layout");
+  redirect(`${seriesTabHref(id, "info", { freeSaved: "1" })}#free`);
 }
